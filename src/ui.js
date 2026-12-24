@@ -125,7 +125,7 @@ export function notify(message) {
   timeout = setTimeout(() => toast.classList.remove('show'), 3600)
 }
 export const liveries = [
-  { name: 'Works Red', accent: 0xe61024, paint: 0xf2f3f6, graphite: 0x181a21 },
-  { name: 'Arctic Blue', accent: 0x24bbff, paint: 0x0c2049, graphite: 0xf2f3f5 },
-  { name: 'Night Shift', accent: 0xffb316, paint: 0x292a2d, graphite: 0x030406 },
+  { name: 'Shortest Path', accent: 0x006bde },
+  { name: 'Spanning Tree', accent: 0x00bf66 },
+  { name: 'Euler Circuit', accent: 0x8671ff },
 ]

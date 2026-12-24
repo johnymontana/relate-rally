@@ -57,7 +57,10 @@ export function disposeTree(obj) {
       for (const x of Object.values(m)) if (x?.isTexture) items.add(x)
     }
   })
-  for (const item of items) item.dispose?.()
+  for (const item of items) {
+    if (item.isTexture) item.image?.close?.()
+    item.dispose?.()
+  }
 }
 export async function texture(name) {
   const t = await new T.TextureLoader().loadAsync('/textures/' + name)
@@ -81,7 +84,12 @@ export async function vehicle(index) {
   let brake
   car.traverse((o) => {
     if (!o.isMesh) return
-    o.castShadow = o.receiveShadow = true
+    o.castShadow = !o.material.transparent
+    o.receiveShadow = true
+    if (o.material.name === 'Livery') {
+      if (!o.material.map?.image) throw new Error('The car livery could not be decoded.')
+      o.material.map.anisotropy = low() ? 2 : 8
+    }
     if (o.material.name === 'Brake') brake = o.material
   })
   const wheels = ['FL', 'FR', 'RL', 'RR'].map((s) => car.getObjectByName('Wheel' + s))

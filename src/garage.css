@@ -58,6 +58,7 @@
 }
 .orbit {
   position: absolute;
+  white-space: nowrap;
   bottom: 21%;
   left: 62.5%;
   transform: translateX(-50%);
@@ -133,6 +134,7 @@
   .orbit {
     left: 50%;
     bottom: 29%;
+    font-size: 13px;
   }
   .swatches {
     right: var(--pad);

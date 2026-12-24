@@ -44,7 +44,7 @@ Relate loads all eligible mapped roads in the selected area. Cypher searches for
 
 Check the elevation profile and data sources, reverse the direction if desired, then name the course and select **Save & select**. Custom courses and best times are local to the current browser and origin. Clearing site storage removes them. Courses can be removed under Saved.
 
-**Garage** lets you rotate the car and select the Works, Alpine or Tarmac setup. The choice carries into the next race. The three variants share one chassis with different suspension heights, tires, bodywork, mass and surface grip. The fixed main-menu illustration is separate from the rendered race.
+**Garage** lets you rotate the car and zoom with a pinch or scroll. Choose Works **Shortest Path**, Alpine **Spanning Tree** or Tarmac **Euler Circuit**. The fictional Relate and Neo4j liveries highlight each graph on the hood. The choice carries into the next race. The three variants share one chassis with different suspension heights, tires, bodywork, mass and surface grip. The fixed main-menu illustration is separate from the rendered race.
 
 | Action | Keyboard | Touch |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ The clock starts on throttle after the countdown. Pace notes show distance and a
 - [Architecture decisions](docs/adr/README.md) explains why the game uses two Relate graphs, how course ranking works and which code each decision governs. Search the Markdown vault with the [agent guide](AGENTS.md) and run `node --test tests/adr.test.js` to check it. The Relate CLI is optional for game development.
 - [Graph and persistence](src/graph/README.md) covers the road network, Cypher routing and scoring, stage traversal, pace calls, splits and best times.
 - [Geodata](src/geo/README.md) covers source selection, road clipping, terrain sampling and the offline pack. [Map credits](public/geo/credits.html) contains attribution and the downloadable OpenStreetMap road extract.
-- [Blender models](art/README.md) documents the editable scene, procedural generator, GLB export and wheel bindings.
+- [Blender models](art/README.md) documents the three editable scenes, wrap artwork, procedural generator, GLB export and wheel bindings.
 - [Third-party notices](public/licenses.txt) includes the Poly Haven ground and sky assets, fonts and runtime libraries. Menu artwork and the tree cutout were created for this project with ImageGen. The engine sound uses a Sound-generated engine recording with runtime pitch and gain changes.
 
 ```sh

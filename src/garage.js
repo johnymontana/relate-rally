@@ -14,7 +14,7 @@ export function garage(view, back) {
   view.innerHTML = `<div class="showroom">
     <div class="bay"></div>
     <div class="specs"></div>
-    <div class="orbit">${icon('Rotate3d', 18)} Drag to rotate</div>
+    <div class="orbit">${icon('Rotate3d', 18)} Drag to rotate · Pinch or scroll to zoom</div>
     <div class="swatches"></div>
     <button id="choose" class="primary">Quick race ${icon('ChevronsRight', 24)}</button>
   </div>`
@@ -29,32 +29,51 @@ export function garage(view, back) {
   lights.dispose()
   pmrem.dispose()
   scene.environment = reflections.texture
-  scene.environmentIntensity = 0.8
-  const light = new T.DirectionalLight(0xfff7ed, 2.4)
-  light.position.set(5, 7, -4)
+  scene.environmentIntensity = 0.61
+  scene.environmentRotation.y = 0.52
+  const light = new T.DirectionalLight(0xfff7ed, 2.1)
+  light.position.set(4, 6, -5)
   light.castShadow = true
   light.shadow.mapSize.set(1024, 1024)
   light.shadow.normalBias = 0.01
-  const edge = new T.DirectionalLight(0xa8cbff, 3.6)
-  edge.position.set(-6, 2, 2)
-  scene.add(new T.HemisphereLight(0xd5deef, 0x585765, 1.1), light, edge)
+  const edge = new T.DirectionalLight(0xbbdbff, 3.2)
+  edge.position.set(-3, 4, 6)
+  scene.add(new T.HemisphereLight(0xd5deef, 0x585765, 0.76), light, edge)
   const floor = new T.Mesh(new T.PlaneGeometry(60, 60), new T.ShadowMaterial({ opacity: 0.52 }))
   floor.rotation.x = -Math.PI / 2
   floor.receiveShadow = true
   scene.add(floor)
   const ctl = new OrbitControls(camera, renderer.domElement)
   ctl.target.set(0, 0.75, 0)
-  camera.position.set(4.95, 2.25, -5.65)
+  camera.position.set(5.7, 2.48, -4.89)
   ctl.maxPolarAngle = 1.53
   ctl.minPolarAngle = 0.48
   ctl.enablePan = false
-  ctl.enableZoom = false
+  ctl.minDistance = 4.2
+  ctl.maxDistance = 8.6
   ctl.enableDamping = true
+  ctl.dampingFactor = 0.15
+  // Draw only while the camera is moving or the selected car changes.
+  // OrbitControls requests the next frame as long as it is still damping.
+  let frame
+  const draw = () => {
+    if (frame) return
+    frame = requestAnimationFrame(() => {
+      frame = undefined
+      ctl.update()
+      renderer.render(scene, camera)
+    })
+  }
+  ctl.addEventListener('change', draw)
+  window.addEventListener('resize', draw)
+  renderer.domElement.addEventListener('webglcontextrestored', draw)
+  renderer.domElement.setAttribute('role', 'img')
   const resize = () => {
     camera.aspect = bay.clientWidth / Math.max(bay.clientHeight, 1)
     camera.fov = (2 * Math.atan(Math.max(0.27, 0.375 / camera.aspect)) * 180) / Math.PI
     camera.updateProjectionMatrix()
     renderer.setSize(bay.clientWidth, bay.clientHeight, false)
+    draw()
   }
   const observer = new ResizeObserver(resize)
   observer.observe(bay)
@@ -86,6 +105,8 @@ export function garage(view, back) {
       }
       item = v.root
       scene.add(item)
+      renderer.domElement.setAttribute('aria-label', `${name} #${no} · ${liveries[i].name}`)
+      draw()
       prefs.livery = i
       save()
     } catch (e) {
@@ -95,12 +116,12 @@ export function garage(view, back) {
   }
   root.querySelector('#choose').onclick = back
   choose(prefs.livery)
-  renderer.setAnimationLoop(() => {
-    ctl.update()
-    renderer.render(scene, camera)
-  })
   return () => {
     version++
+    cancelAnimationFrame(frame)
+    window.removeEventListener('resize', draw)
+    renderer.domElement.removeEventListener('webglcontextrestored', draw)
+    ctl.removeEventListener('change', draw)
     ctl.dispose()
     observer.disconnect()
     reflections.dispose()

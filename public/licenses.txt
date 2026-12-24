@@ -8,6 +8,10 @@ https://polyhaven.com/a/gravel_road
 https://polyhaven.com/a/gray_rocks
 https://polyhaven.com/a/kloppenheim_06_puresky
 
+Relate and Neo4j names and logos belong to their respective owners.
+Vector marks sourced from https://relatedb.ai/. The racing liveries are
+fictional and do not indicate sponsorship or endorsement.
+
 See Map credits in Settings for roads, imagery and elevation data.
 
 

@@ -27,6 +27,12 @@ try {
   })
   await page.goto(url)
   assert.equal(await page.locator('h1').textContent(), 'Col de Turini')
+  await page.click('[data-go=garage]')
+  for (const [index, livery] of ['Shortest Path', 'Spanning Tree', 'Euler Circuit'].entries()) {
+    if (index) await page.locator('.swatches button').nth(index).click()
+    await page.getByRole('img', { name: new RegExp(livery) }).waitFor()
+  }
+  await page.click('#choose')
   await page.click('#next')
   assert.equal(await page.locator('h1').textContent(), 'Camp d’Argent')
   await page.click('#detail')
@@ -110,7 +116,7 @@ try {
   await page.waitForSelector('#start')
   assert.deepEqual(errors, [])
   console.log(
-    'Offline menu, settings, Cypher routing, preferences, reverse, save, reload, mixed surfaces, touch driving and restart passed.',
+    'Offline menu, three garage liveries, settings, Cypher routing, preferences, reverse, save, reload, mixed surfaces, touch driving and restart passed.',
   )
 } finally {
   await browser?.close()

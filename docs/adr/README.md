@@ -21,6 +21,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0013](ADR/0013.md) | Tooling | Keep architecture decisions in a versioned Relate Markdown vault |
 | [0014](ADR/0014.md) | Distribution | Build the production site on Vercel from GitHub main |
 | [0015](ADR/0015.md) | Distribution | Gate Vercel builds on the full GitHub Actions suite |
+| [0016](ADR/0016.md) | Assets | Pack each livery into its Blender scene and game model |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 
