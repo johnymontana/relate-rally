@@ -1,5 +1,7 @@
 # Relate Rally
 
+[Play Relate Rally](https://relate-rally.vercel.app/)
+
 A single-player browser rally game. Race a time trial in the French Alps or make a stage from a map selection. Three.js renders the race, Blender supplies the cars, and Relate runs Cypher locally in WebAssembly. All course generation, simulation and storage run on the player's device.
 
 ## Run
@@ -19,9 +21,9 @@ Run `npm run portable` to generate a self-contained `dist/Relate-Rally.html`. Ru
 
 ## Deploy to Vercel
 
-Connect the existing GitHub repository `johnymontana/relate-rally` through Vercel's Git integration, use the repository root and set **Settings → Environments → Production → Branch Tracking** to `main`. Leave automatic assignment of production domains enabled. The game needs no environment variables or GitHub Actions secrets.
+Vercel's GitHub integration connects `johnymontana/relate-rally` to the `relate-rally` project. Pushes to `main` trigger production builds. Each successful release updates [relate-rally.vercel.app](https://relate-rally.vercel.app/). The game needs no environment variables or GitHub Actions secrets.
 
-Once connected, pushes to `main` trigger production builds. [vercel.json](vercel.json) limits automatic deployments to that branch, runs `npm ci` and `npm run build`, and publishes `dist/`. Only Vite's content-hashed files under `/assets/` get immutable caching. See [ADR 0014](docs/adr/ADR/0014.md).
+[vercel.json](vercel.json) limits automatic deployments to `main`, runs `npm ci` and `npm run build` from the repository root, and publishes `dist/`. Only Vite's content-hashed files under `/assets/` get immutable caching. Keep **Settings → Environments → Production → Branch Tracking** set to `main` with automatic domain assignment enabled. See [ADR 0014](docs/adr/ADR/0014.md).
 
 To verify a release, match the latest production deployment's commit to GitHub `main`, open its production domain, generate a Turini course and start a race. This exercises the WebAssembly worker, terrain pack and vehicle assets.
 
