@@ -17,6 +17,14 @@ Open the URL printed by Vite. On the same network a phone or tablet can use the 
 
 Run `npm run portable` to generate a self-contained `dist/Relate-Rally.html`. Run this after the regular build, which empties dist. A standalone file embeds all race assets and uses more startup memory. The web build loads assets on demand.
 
+## Deploy to Vercel
+
+Connect the existing GitHub repository `johnymontana/relate-rally` through Vercel's Git integration, use the repository root and set **Settings → Environments → Production → Branch Tracking** to `main`. Leave automatic assignment of production domains enabled. The game needs no environment variables or GitHub Actions secrets.
+
+Once connected, pushes to `main` trigger production builds. [vercel.json](vercel.json) limits automatic deployments to that branch, runs `npm ci` and `npm run build`, and publishes `dist/`. Only Vite's content-hashed files under `/assets/` get immutable caching. See [ADR 0014](docs/adr/ADR/0014.md).
+
+To verify a release, match the latest production deployment's commit to GitHub `main`, open its production domain, generate a Turini course and start a race. This exercises the WebAssembly worker, terrain pack and vehicle assets.
+
 ## Play
 
 **Quick Race** starts on Col de Turini. Pick another stage using the cards or arrow keys. Open the map button beside Start Race to see the route, elevation change, personal best and source credits. Green marks the start and red marks the finish.

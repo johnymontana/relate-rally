@@ -19,6 +19,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0011](ADR/0011.md) | Assets | Export Blender cars as GLBs with shared wheel and brake bindings |
 | [0012](ADR/0012.md) | Audio | Drive a local Web Audio engine loop from the car’s RPM and throttle |
 | [0013](ADR/0013.md) | Tooling | Keep architecture decisions in a versioned Relate Markdown vault |
+| [0014](ADR/0014.md) | Distribution | Build the production site on Vercel from GitHub main |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 

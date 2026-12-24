@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.vercel/
 *.log
 
 # Relate ADR vault runtime files and generated views
