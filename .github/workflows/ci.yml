@@ -1,0 +1,68 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Vercel requires the main-push check by name for this exact commit.
+    name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'Relate Rally tests' || 'Relate Rally tests (non-production)' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install Relate CLI for the ADR graph tests
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/relatedb/relate/releases/download/v1.7.0/relate-linux-amd64 -o relate
+          echo '9568b11f59f7755b77d0d4cb631d221cddedec65c47a3e3d287fa5d2dd5ca1e1  relate' | sha256sum --check
+          install -Dm755 relate "$RUNNER_TEMP/bin/relate"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Run all Node tests
+        run: |
+          relate --version
+          npm test -- --test-isolation=none
+      - run: npx playwright install --with-deps chromium
+      - name: Build and smoke-test the website
+        run: |
+          npm run build
+          npm run smoke
+      - name: Package and smoke-test the standalone game
+        run: |
+          npm run portable
+          npm run smoke -- --portable
+
+  deploy:
+    name: Publish tested main to Vercel
+    needs: test
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'johnymontana/relate-rally' && needs.test.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency: relate-rally-production
+    steps:
+      - name: Fast-forward the Vercel production branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/git"
+          main=$(gh api "$api/ref/heads/main" --jq .object.sha)
+          if [[ "$main" != "$GITHUB_SHA" ]]; then
+            echo "Skipping this release because main has moved."
+            exit 0
+          fi
+          gh api --method PATCH "$api/refs/heads/vercel-production" \
+            -f sha="$GITHUB_SHA" -F force=false --jq .object.sha

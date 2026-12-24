@@ -21,11 +21,11 @@ Run `npm run portable` to generate a self-contained `dist/Relate-Rally.html`. Ru
 
 ## Deploy to Vercel
 
-Vercel's GitHub integration connects `johnymontana/relate-rally` to the `relate-rally` project. Pushes to `main` trigger production builds. Each successful release updates [relate-rally.vercel.app](https://relate-rally.vercel.app/). The game needs no environment variables or GitHub Actions secrets.
+[GitHub Actions](.github/workflows/ci.yml) runs the Node tests, including the Relate vault checks, and exercises the website and standalone HTML game in Chromium on every push and pull request. [View the runs](https://github.com/johnymontana/relate-rally/actions/workflows/ci.yml).
 
-[vercel.json](vercel.json) limits automatic deployments to `main`, runs `npm ci` and `npm run build` from the repository root, and publishes `dist/`. Only Vite's content-hashed files under `/assets/` get immutable caching. Keep **Settings → Environments → Production → Branch Tracking** set to `main` with automatic domain assignment enabled. See [ADR 0014](docs/adr/ADR/0014.md).
+Only a passing push to the current tip of `main` can advance `vercel-production`. Leave that branch to the workflow. Its release job uses GitHub's temporary token. [vercel.json](vercel.json) enables automatic builds only for that branch. Vercel runs `npm ci` and `npm run build` and publishes `dist/` at [relate-rally.vercel.app](https://relate-rally.vercel.app/).
 
-To verify a release, match the latest production deployment's commit to GitHub `main`, open its production domain, generate a Turini course and start a race. This exercises the WebAssembly worker, terrain pack and vehicle assets.
+In the Vercel project, track `vercel-production` under **Settings → Environments → Production** with automatic domain assignment enabled. Keep the GitHub deployment check **Relate Rally tests** required for production. To verify a release, compare the passing `main` run's commit with the production deployment, generate a Turini course and start a race. See [ADR 0015](docs/adr/ADR/0015.md).
 
 ## Play
 
