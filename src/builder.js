@@ -1,0 +1,834 @@
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+import {
+  createElement,
+  Search,
+  Bookmark,
+  Route,
+  SquareDashed,
+  Pentagon,
+  MapPin,
+  ChevronRight,
+  ChevronDown,
+  Network,
+  RotateCcw,
+  Trash2,
+  ArrowLeft,
+  ArrowLeftRight,
+  Crosshair,
+  Plus,
+  Minus,
+  X,
+  Undo2,
+  Check,
+  Layers,
+  Flag,
+  LoaderCircle,
+} from 'lucide'
+import { buildStage, presets, turiniBounds } from './geo/index.js'
+import { clipWays, localNetwork } from './geo/network.js'
+import { turiniRoads } from './geo/presets.js'
+import { reverseSurfaces } from './graph/course.js'
+import { listCourses, deleteCourse, saveCourse, loadCourse, buildGraph } from './graph/index.js'
+import { distance as formatLength, esc, prefs, percentage, surfaceSummary } from './ui.js'
+import './builder.css'
+
+const icon = (shape) => createElement(shape, { 'aria-hidden': true, width: 18, height: 18 }).outerHTML
+const latLng = ([lng, lat]) => [lat, lng]
+const ring = (bounds) => [
+  bounds.getSouthWest(),
+  bounds.getNorthWest(),
+  bounds.getNorthEast(),
+  bounds.getSouthEast(),
+]
+const localBounds = L.latLngBounds([turiniBounds[1], turiniBounds[0]], [turiniBounds[3], turiniBounds[2]])
+const localPlaces = presets.map(({ name, route, ref }) => ({
+  name,
+  location: 'Alpes-Maritimes, France',
+  detail: ref + ' · France',
+  bounds: L.latLngBounds(route.map(latLng)).pad(0.085),
+}))
+const normalize = (text) =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f’']/g, '')
+    .toLowerCase()
+const searches = new Map()
+let lastRequest = 0
+
+// Only send explicitly submitted names. Cache results and cap requests to
+// Nominatim's public service at one per second across all open/closed editors.
+async function geocode(term, signal) {
+  if (searches.has(term)) return searches.get(term)
+  if (Date.now() - lastRequest < 1050) throw new Error('Please wait a second before searching again.')
+  lastRequest = Date.now()
+  const params = new URLSearchParams({ q: term, format: 'jsonv2', limit: 5 })
+  const response = await fetch('https://nominatim.openstreetmap.org/search?' + params, { signal })
+  if (!response.ok) throw new Error('Place search unavailable. Try a local pass or draw on the map.')
+  const matches = (await response.json()).map(({ lat, lon, name, display_name, boundingbox }) => {
+    const center = L.latLng(+lat, +lon)
+    const [south, north, west, east] = boundingbox.map(Number)
+    let bounds = L.latLngBounds([south, west], [north, east])
+    const diagonal = bounds.getSouthWest().distanceTo(bounds.getNorthEast())
+    if (diagonal < 1200 || diagonal > 10000) bounds = center.toBounds(4000)
+    const detail = display_name.split(', ').slice(1).join(', ')
+    return { name: name || display_name.split(',')[0], location: detail, detail, bounds }
+  })
+  searches.set(term, matches)
+  return matches
+}
+
+function installLayers(map, container, signal) {
+  const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    noWrap: true,
+    className: 'rrb-streets',
+  })
+  const aerial = L.layerGroup()
+  // Keep the route above the backdrop even after toggling map layers.
+  map.createPane('aerial').style.zIndex = '350'
+  L.imageOverlay(import.meta.env.BASE_URL + 'geo/turini.jpg', localBounds, {
+    pane: 'aerial',
+    className: 'rrb-imagery',
+    attribution: 'IGN LiDAR HD & BD ORTHO',
+  }).addTo(aerial)
+  // Draw the local road network beneath the highlighted mountain passes.
+  const roads = L.polyline([], {
+    pane: 'aerial',
+    weight: 1.65,
+    color: '#f2ebd9',
+    opacity: 0.7,
+    interactive: false,
+  }).addTo(aerial)
+  localNetwork().then(
+    (ways) => {
+      if (signal.aborted) return
+      const boundary = ring(localBounds).map((p) => [p.lng, p.lat])
+      roads.setLatLngs(clipWays(ways, boundary).map((way) => way.line.map(latLng)))
+    },
+    () => {
+      // The bundled pass outlines still work if the larger network is offline.
+    },
+  )
+  for (const road of Object.values(turiniRoads)) {
+    const line = road.map(latLng)
+    for (const [weight, color] of [
+      [5, '#1b1919'],
+      [2.5, '#ede9d8'],
+    ]) {
+      L.polyline(line, { pane: 'aerial', weight, color, opacity: 0.85, interactive: false }).addTo(aerial)
+    }
+  }
+  for (const { route, ref } of presets) {
+    const position = latLng(route[Math.round(route.length * 0.6)])
+    L.marker(position, {
+      zIndexOffset: -5000,
+      icon: L.divIcon({ className: 'rrb-ref', html: ref, iconSize: [48, 18] }),
+      interactive: false,
+      keyboard: false,
+    }).addTo(aerial)
+  }
+
+  const toggle = container.querySelector('[data-layer]')
+  let satellite = true
+  function update() {
+    const view = map.getBounds()
+    toggle.hidden = !view.intersects(localBounds)
+    toggle.innerHTML = icon(Layers) + (satellite ? 'Streets' : 'Aerial')
+    if (!satellite || !localBounds.contains(view)) tiles.addTo(map)
+    else tiles.remove()
+    if (satellite) aerial.addTo(map)
+    else aerial.remove()
+  }
+  toggle.onclick = () => {
+    satellite = !satellite
+    update()
+  }
+  map.on('moveend', update)
+  L.control
+    .attribution({ prefix: false })
+    .addTo(map)
+    .addAttribution(
+      '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>' +
+        ' · <a href="' +
+        import.meta.env.BASE_URL +
+        'geo/credits.html" target="_blank" rel="noopener">Credits</a>',
+    )
+  L.control.scale({ imperial: false }).addTo(map)
+  update()
+}
+
+// The selected distance is always stored in metres. Converting the visible
+// units never changes the route target.
+const distanceLabel = (meters) => (prefs.units === 'km' ? meters / 1000 + ' km' : formatLength(meters))
+
+const areaHint = () => 'Search or draw up to ' + (prefs.units === 'km' ? '15 × 15 km.' : '9.3 × 9.3 mi.')
+
+const preferenceFields = [
+  ['distance', 'Target distance', [0, ...Array.from({ length: 16 }, (_, i) => (i + 1) * 500)]],
+  ['elevation', 'Elevation', ['any', 'flat', 'rolling', 'uphill', 'downhill']],
+  ['surface', 'Surface', ['any', 'asphalt', 'gravel', 'dirt']],
+  ['difficulty', 'Corner difficulty', ['any', 'easy', 'moderate', 'hard']],
+]
+
+function preferenceMarkup() {
+  return preferenceFields
+    .map(([key, title, values]) => {
+      const options = values
+        .map((value) => {
+          const label =
+            typeof value === 'string'
+              ? value[0].toUpperCase() + value.slice(1)
+              : value
+                ? distanceLabel(value)
+                : 'Any'
+          return `<option value="${value}">${label}</option>`
+        })
+        .join('')
+      return `<label>${title}
+      <span><select data-${key} aria-label="${title}">${options}</select>${icon(ChevronDown)}</span>
+    </label>`
+    })
+    .join('')
+}
+
+function drawRoute(layer, route) {
+  layer.clearLayers()
+  const coordinates = route.map(latLng)
+  const bounds = L.latLngBounds(coordinates)
+  for (const [weight, color] of [
+    [9, '#131516'],
+    [5, '#ff3438'],
+  ]) {
+    L.polyline(coordinates, { weight, color, opacity: 1, interactive: false }).addTo(layer)
+  }
+  for (const [point, text] of [
+    [coordinates[0], 'Start'],
+    [coordinates.at(-1), 'Finish'],
+  ]) {
+    const flip = point[1] > bounds.getCenter().lng
+    L.marker(point, {
+      interactive: false,
+      keyboard: false,
+      icon: L.divIcon({
+        className: 'rrb-flag' + (flip ? ' rrb-flip' : ''),
+        html: icon(Flag) + text,
+        iconSize: [74, 27],
+        iconAnchor: [flip ? 66 : 8, 32],
+      }),
+    }).addTo(layer)
+  }
+  return bounds
+}
+
+export function mountBuilder(root, onSelect) {
+  root.innerHTML = `<div class="rrb">
+    <div class="rrb-map">
+      <div class="rrb-leaflet" aria-label="Course map"></div>
+      <div class="rrb-tools">
+        <button data-layer></button>
+        <button data-center title="Center on selection" aria-label="Center on selection">${icon(Crosshair)}</button>
+        <div><button data-in title="Zoom in" aria-label="Zoom in">${icon(Plus)}</button>
+        <button data-out title="Zoom out" aria-label="Zoom out">${icon(Minus)}</button></div>
+      </div>
+    </div>
+    <section class="rrb-panel">
+      <div class="rrb-tabs"><button data-new>${icon(Route)} New course</button><button data-saved>${icon(Bookmark)} Saved <span></span></button></div>
+      <div class="rrb-content">
+        <div data-editor>
+          <form class="rrb-search" role="search">
+            <input aria-label="Search for a location" placeholder="Search for a place" autocomplete="off" maxlength="160">
+            <button title="Search" aria-label="Search">${icon(Search)}</button>
+            <div class="rrb-results" hidden></div>
+          </form>
+          <div class="rrb-line"><h3>Draw area</h3><span data-size></span></div>
+          <div class="rrb-pair">
+            <button data-box>${icon(SquareDashed)} Box</button>
+            <button data-polygon>${icon(Pentagon)} Polygon</button>
+          </div>
+          <p data-hint></p>
+          <div class="rrb-drawing" hidden>
+            <button data-cancel>${icon(X)} Cancel</button>
+            <button data-undo>${icon(Undo2)} Undo</button>
+            <button data-done>${icon(Check)} Finish</button>
+          </div>
+          <div data-options role="group" aria-label="Course preferences">
+            <div class="rrb-preferences">${preferenceMarkup()}</div>
+            <div class="rrb-fit"><p>Find the closest match in this area.</p>
+              <button data-reset aria-label="Reset preferences">${icon(RotateCcw)} Reset</button>
+            </div>
+          </div>
+        </div>
+        <div data-progress hidden><div>${icon(LoaderCircle)} <span role="status"></span></div>
+          <button data-abort>${icon(X)} Cancel</button></div>
+        <div data-preview hidden>
+          <div class="rrb-revise"><button data-back>${icon(ArrowLeft)} Edit course</button>
+          <button data-reverse>${icon(ArrowLeftRight)} Reverse</button></div>
+          <label>Course name<input maxlength="48" aria-label="Course name"></label>
+          <div class="rrb-stats">
+            <div><h3>Distance</h3><b></b></div><div><h3>Elevation</h3><b></b></div>
+            <div><h3>Surface</h3><b></b></div><div><h3>Climb</h3><b></b></div>
+            <div><h3>Turns</h3><b></b></div><div><h3>Difficulty</h3><b></b></div>
+          </div>
+          <p data-match hidden></p>
+          <svg class="rrb-profile" role="img" aria-label="Elevation profile" viewBox="0 0 300 54" preserveAspectRatio="none">
+            <defs><linearGradient id="rrb-height" x2="0" y2="1">
+              <stop stop-color="#ff393f" stop-opacity=".42"/><stop offset="1" stop-color="#ff393f" stop-opacity=".04"/>
+            </linearGradient></defs>
+            <polygon fill="url(#rrb-height)"/><polyline stroke-width="2" stroke="#ff474c" fill="none"/>
+          </svg>
+          <div class="rrb-attribution">
+            <div data-network>${icon(Network)} <span></span></div>
+            <p data-source></p>
+          </div>
+        </div>
+        <div data-library hidden></div>
+        <p class="rrb-error" role="alert" hidden></p>
+      </div>
+      <div class="rrb-footer">
+        <button class="rrb-cta" data-build>Generate course ${icon(ChevronRight)}</button>
+        <button class="rrb-cta" data-save>Save &amp; select ${icon(ChevronRight)}</button>
+      </div>
+    </section>
+  </div>`
+  const $ = (selector) => root.querySelector('.rrb ' + selector)
+  const el = (key) => $('[data-' + key + ']')
+  const input = $('.rrb-search input')
+  const nameInput = $('[data-preview] input')
+  const results = $('.rrb-results')
+  const container = $('.rrb-leaflet')
+  const map = L.map(container, {
+    attributionControl: false,
+    zoomControl: false,
+    minZoom: 3,
+    maxZoom: 19,
+    zoomSnap: 0.05,
+    maxBounds: [
+      [-85, -180],
+      [85, 180],
+    ],
+    maxBoundsViscosity: 1,
+    boxZoom: false,
+  })
+  const overlay = L.layerGroup().addTo(map)
+  const lifetime = new AbortController()
+  let selected = localPlaces[0],
+    area = ring(selected.bounds),
+    tool,
+    vertices = [],
+    drag,
+    draft
+  let request, searchRequest, screen, profile
+
+  const choices = [...$('.rrb-preferences').querySelectorAll('select')]
+  function refreshChoices() {
+    for (const field of choices) field.classList.toggle('selected', field.selectedIndex > 0)
+    el('reset').disabled = choices.every((field) => !field.selectedIndex)
+  }
+  function preferences() {
+    return {
+      distance: Number(el('distance').value),
+      elevation: el('elevation').value,
+      surface: el('surface').value,
+      difficulty: el('difficulty').value,
+    }
+  }
+  el('options').onchange = refreshChoices
+  el('reset').onclick = () => {
+    for (const field of choices) field.selectedIndex = 0
+    refreshChoices()
+  }
+  refreshChoices()
+
+  // The outer settings dialog may change units while the editor is open.
+  const settings = document.querySelector('#modal')
+  settings?.addEventListener(
+    'close',
+    () => {
+      for (const option of el('distance').options) {
+        if (+option.value) option.textContent = distanceLabel(+option.value)
+      }
+      if (screen === 'preview') preview()
+      else if (screen === 'editor') {
+        if (!tool) el('hint').textContent = areaHint()
+        paint(tool ? vertices : area)
+      }
+    },
+    { signal: lifetime.signal },
+  )
+
+  function message(text) {
+    $('.rrb-error').hidden = !text
+    $('.rrb-error').textContent = text || ''
+    if (text) $('.rrb-error').scrollIntoView({ block: 'nearest' })
+  }
+  function actions() {
+    el('build').hidden = screen !== 'editor' || !!tool
+    el('save').hidden = screen !== 'preview'
+    $('.rrb-footer').hidden = el('build').hidden && el('save').hidden
+  }
+  function show(next) {
+    screen = next
+    actions()
+    for (const key of ['editor', 'progress', 'preview', 'library']) el(key).hidden = key !== next
+    el('saved').setAttribute('aria-pressed', next === 'library')
+    el('new').setAttribute('aria-pressed', next !== 'library')
+    results.hidden = true
+    $('.rrb-content').scrollTop = 0
+    message()
+  }
+  function fit(bounds) {
+    const panel = $('.rrb-panel')
+    const left =
+      getComputedStyle($('.rrb-map')).position === 'absolute' ? panel.offsetLeft + panel.offsetWidth + 34 : 24
+    map.invalidateSize({ pan: false })
+    map.fitBounds(bounds, {
+      paddingTopLeft: [left, 43],
+      paddingBottomRight: [left > 24 ? 112 : 68, 34],
+      animate: false,
+      maxZoom: 16,
+    })
+  }
+  function refocus() {
+    if (screen === 'preview') fit(L.latLngBounds(draft.route.map(latLng)))
+    else fit(L.latLngBounds(area))
+  }
+  show('editor')
+  refocus()
+  installLayers(map, root, lifetime.signal)
+  el('in').onclick = () => map.zoomIn()
+  el('out').onclick = () => map.zoomOut()
+  el('center').onclick = refocus
+  let width = container.clientWidth
+  const observer = new ResizeObserver(() => {
+    map.invalidateSize()
+    if (width !== container.clientWidth && !tool) refocus()
+    width = container.clientWidth
+  })
+  observer.observe(container)
+
+  function paint(points) {
+    overlay.clearLayers()
+    if (points.length > 1)
+      L.polygon(points, {
+        color: '#ff3f45',
+        weight: 3,
+        fillOpacity: 0.12,
+        interactive: false,
+        dashArray: tool ? '8 6' : null,
+      }).addTo(overlay)
+    for (const p of points)
+      L.circleMarker(p, {
+        radius: 5,
+        color: '#ff3035',
+        weight: 2,
+        fillColor: '#fff',
+        fillOpacity: 1,
+        interactive: false,
+      }).addTo(overlay)
+    el('size').textContent = ''
+    if (points.length > 1) {
+      const b = L.latLngBounds(points)
+      const width = b.getSouthWest().distanceTo(b.getSouthEast())
+      const height = b.getSouthWest().distanceTo(b.getNorthWest())
+      const unit = prefs.units === 'km' ? 1000 : 1609.344
+      el('size').textContent =
+        (width / unit).toFixed(1) + ' × ' + (height / unit).toFixed(1) + ' ' + prefs.units
+    }
+    el('undo').disabled = !vertices.length
+    el('done').disabled = vertices.length < 3
+  }
+  function drawing(next) {
+    tool = next
+    drag = null
+    vertices = []
+    message()
+    results.hidden = true
+    const action = tool ? 'disable' : 'enable'
+    for (const handler of [map.dragging, map.touchZoom, map.doubleClickZoom]) handler[action]()
+    container.classList.toggle('rrb-draw', !!tool)
+    for (const key of ['polygon', 'box']) el(key).setAttribute('aria-pressed', tool === key)
+    $('.rrb-drawing').hidden = !tool
+    el('options').hidden = !!tool
+    actions()
+    el('done').hidden = el('undo').hidden = tool !== 'polygon'
+    el('hint').textContent =
+      tool === 'box'
+        ? 'Drag a box or tap two opposite corners.'
+        : tool === 'polygon'
+          ? 'Tap the boundary points, then finish the polygon.'
+          : areaHint()
+    paint(tool ? [] : area)
+  }
+  function complete(points) {
+    if (points.length < 3) return
+    area = points
+    input.value = ''
+    selected = null
+    drawing(null)
+    refocus()
+  }
+  function select(place) {
+    selected = place
+    area = ring(place.bounds)
+    input.value = place.name
+    input.blur()
+    drawing(null)
+    refocus()
+  }
+  el('box').onclick = () => drawing('box')
+  el('polygon').onclick = () => drawing('polygon')
+  el('cancel').onclick = () => drawing(null)
+  el('undo').onclick = () => {
+    vertices.pop()
+    paint(vertices)
+  }
+  el('done').onclick = () => complete(vertices)
+
+  const listen = (node, type, fn) => node.addEventListener(type, fn, { signal: lifetime.signal })
+  // Finishing a shape expands the panel under the finger. Suppress the
+  // synthetic tap so it cannot activate one of the newly exposed buttons.
+  listen(container, 'touchstart', (e) => {
+    if (tool && !e.target.closest('.leaflet-control')) e.preventDefault()
+  })
+  listen(container, 'pointerdown', (e) => {
+    if (!tool || !e.isPrimary || e.button !== 0 || e.target.closest('.leaflet-control')) return
+    container.setPointerCapture(e.pointerId)
+    drag = { start: map.mouseEventToLatLng(e), pixel: map.mouseEventToContainerPoint(e) }
+  })
+  listen(container, 'pointermove', (e) => {
+    if (!drag || !e.isPrimary || tool !== 'box') return
+    paint(ring(L.latLngBounds(vertices[0] || drag.start, map.mouseEventToLatLng(e))))
+  })
+  listen(container, 'pointercancel', () => {
+    drag = null
+    if (tool) paint(vertices)
+  })
+  listen(container, 'pointerup', (e) => {
+    if (!drag || !e.isPrimary || !tool) return
+    const end = map.mouseEventToLatLng(e)
+    const pixel = map.mouseEventToContainerPoint(e)
+    const moved = drag.pixel.distanceTo(pixel) > 6
+    const start = drag.start
+    drag = null
+    if (tool === 'box' && (moved || vertices.length)) {
+      return complete(ring(L.latLngBounds(vertices[0] || start, end)))
+    }
+    if (vertices.length > 2 && map.latLngToContainerPoint(vertices[0]).distanceTo(pixel) <= 12)
+      return complete(vertices)
+    vertices.push(end)
+    paint(vertices)
+  })
+  listen(document, 'keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (tool || !results.hidden) e.stopPropagation()
+      searchRequest?.abort()
+      results.hidden = true
+      if (tool) drawing(null)
+    }
+    if (e.key === 'Enter' && tool === 'polygon' && e.target === container) complete(vertices)
+  })
+  drawing(null)
+  input.value = selected.name
+
+  function displayPlaces(places) {
+    results.replaceChildren()
+    for (const place of places) {
+      const option = document.createElement('button')
+      option.type = 'button'
+      option.innerHTML =
+        icon(MapPin) + '<span>' + esc(place.name) + '<small>' + esc(place.detail) + '</small></span>'
+      option.onclick = () => select(place)
+      results.append(option)
+    }
+    results.hidden = !places.length
+  }
+  function localMatches(term) {
+    return localPlaces.filter((p) => normalize(p.name + ' ' + p.detail).includes(normalize(term)))
+  }
+  input.onfocus = () => {
+    input.select()
+    displayPlaces(localPlaces)
+  }
+  input.oninput = () => {
+    searchRequest?.abort()
+    message()
+    displayPlaces(localMatches(input.value.trim()))
+  }
+  listen(document, 'pointerdown', (e) => {
+    if (!e.target.closest('.rrb-search')) {
+      searchRequest?.abort()
+      results.hidden = true
+    }
+  })
+  $('.rrb-search').onsubmit = async (e) => {
+    e.preventDefault()
+    const term = input.value.trim()
+    if (!term) return displayPlaces(localPlaces)
+    const local = localMatches(term)
+    if (local.length === 1) return select(local[0])
+    if (local.length > 1) return displayPlaces(local)
+    searchRequest?.abort()
+    searchRequest = new AbortController()
+    const { signal } = searchRequest
+    message()
+    input.blur()
+    results.hidden = false
+    results.textContent = 'Searching…'
+    const timeout = setTimeout(() => {
+      if (signal.aborted) return
+      searchRequest.abort()
+      results.hidden = true
+      message('Place search timed out. Choose a local pass or draw an area.')
+    }, 12000)
+    try {
+      const matches = await geocode(term, signal)
+      if (signal.aborted) return
+      if (matches.length === 1) return select(matches[0])
+      displayPlaces(matches)
+      if (!matches.length) message('No places found. Try a nearby town or draw an area.')
+    } catch (error) {
+      if (signal.aborted) return
+      results.hidden = true
+      message(
+        error instanceof TypeError
+          ? 'Place search offline. Choose a local pass or draw an area.'
+          : error.message,
+      )
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+
+  function edit() {
+    request?.abort()
+    show('editor')
+    drawing(null)
+    refocus()
+  }
+  el('abort').onclick = el('new').onclick = el('back').onclick = edit
+  function preview() {
+    const { climb, turns, heights } = profile
+    const height = prefs.units === 'km' ? Math.round(climb) + ' m' : Math.round(climb * 3.28084) + ' ft'
+    const { network, match, preferences: wants } = draft
+    const fields = [
+      formatLength(draft.length),
+      match.elevation,
+      draft.surface,
+      height,
+      turns,
+      match.difficulty,
+    ]
+    const missed = []
+    if (wants.distance && Math.abs(draft.length - wants.distance) > wants.distance * 0.1)
+      missed.push(distanceLabel(wants.distance))
+    if (wants.elevation !== 'any' && wants.elevation !== match.elevation)
+      missed.push(wants.elevation + ' terrain')
+    if (wants.difficulty !== 'any' && wants.difficulty !== match.difficulty)
+      missed.push(wants.difficulty + ' corners')
+    const share = match.surfaces[wants.surface] || 0
+    const specificSurface = wants.surface !== 'any'
+    const notice = []
+    if (missed.length) notice.push('Closest match for ' + new Intl.ListFormat('en').format(missed) + '.')
+    if (specificSurface && !share) notice.push('No ' + wants.surface + ' on this route.')
+    if (draft.surfaceSpans.length > 1 || (specificSurface && share))
+      notice.push(surfaceSummary(match.surfaces))
+    el('match').hidden = !notice.length
+    el('match').classList.toggle('rrb-partial', missed.length > 0 || (specificSurface && share < 0.8))
+    el('match').textContent = notice.join(' ')
+    $('[data-network] span').textContent =
+      'Relate · ' +
+      network.edges.toLocaleString() +
+      (network.edges === 1 ? ' link' : ' links') +
+      ' · ' +
+      network.candidates.toLocaleString() +
+      (network.candidates === 1 ? ' route scored' : ' routes scored')
+    el('network').title = network.nodes.toLocaleString() + ' road nodes in the selected area'
+    $('.rrb-stats')
+      .querySelectorAll('b')
+      .forEach((item, i) => {
+        item.textContent = fields[i]
+      })
+    const floor = Math.min(...heights)
+    const scale = 48 / Math.max(10, Math.max(...heights) - floor)
+    const line = heights
+      .map(
+        (h, i) => ((300 * i) / (heights.length - 1)).toFixed(1) + ',' + (51 - (h - floor) * scale).toFixed(1),
+      )
+      .join(' ')
+    $('.rrb-profile polyline').setAttribute('points', line)
+    $('.rrb-profile polygon').setAttribute('points', '0,54 ' + line + ' 300,54')
+    fit(drawRoute(overlay, draft.route))
+  }
+  el('reverse').onclick = () => {
+    draft.route.reverse()
+    draft.surfaceSpans = reverseSurfaces(draft.surfaceSpans)
+    const { match } = draft
+    match.elevation = { uphill: 'downhill', downhill: 'uphill' }[match.elevation] || match.elevation
+    const ascent = match.climb
+    match.climb = match.descent
+    match.descent = ascent
+    profile.heights.reverse()
+    const oldClimb = profile.climb
+    profile.climb = profile.descent
+    profile.descent = oldClimb
+    preview()
+  }
+  el('build').onclick = async () => {
+    if (input.value.trim() && input.value.trim() !== selected?.name) {
+      $('.rrb-search').requestSubmit()
+      return
+    }
+    show('progress')
+    request = new AbortController()
+    const { signal } = request
+    const onProgress = (text) => {
+      if (!signal.aborted) $('[data-progress] span').textContent = text
+    }
+    onProgress('Finding roads…')
+    const polygon = area.map((p) => [p.lng, p.lat])
+    try {
+      const data = await buildStage(polygon, { signal, onProgress, preferences: preferences() })
+      if (signal.aborted) return
+      const location =
+        selected?.location || (localBounds.contains(L.latLngBounds(area)) ? localPlaces[0].location : '')
+      const name = (selected?.name || data.name || 'Custom course').slice(0, 48)
+      const id =
+        'custom-' + Array.from(crypto.getRandomValues(new Uint32Array(4)), (x) => x.toString(36)).join('')
+      onProgress('Building the stage in Relate…')
+      const { project } = await import('./drive.js')
+      if (signal.aborted) return
+      const graph = await buildGraph({
+        id,
+        name,
+        surface: data.surface,
+        surfaceSpans: data.surfaceSpans,
+        points: project(data.route).points,
+      })
+      try {
+        if (signal.aborted) return
+        profile = { ...graph.profile(), heights: graph.points.map((p) => p.y) }
+        draft = { ...data, name, location, id, polygon, length: graph.length }
+      } finally {
+        graph.close()
+      }
+      nameInput.value = name
+      const source = draft.fictional ? 'Simulated road · No mapped route available' : draft.roadSource
+      el('source').textContent = [
+        source,
+        draft.terrain.source + (draft.terrain.resolution ? ' (' + draft.terrain.resolution + ' m grid)' : ''),
+        draft.imagery?.source,
+        draft.match.inferred > 0
+          ? 'Surface estimated for ' + percentage(draft.match.inferred) + ' of route'
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      el('save').disabled = false
+      show('preview')
+      preview()
+    } catch (error) {
+      if (signal.aborted) return
+      edit()
+      message(error.message)
+    }
+  }
+  el('save').onclick = async () => {
+    draft.name = nameInput.value.trim()
+    if (!draft.name) {
+      message('Give this course a name before saving.')
+      nameInput.focus()
+      return
+    }
+    const course = { ...draft, route: draft.route.slice() }
+    el('save').disabled = true
+    el('save').textContent = 'Saving…'
+    try {
+      await saveCourse(course)
+      if (!lifetime.signal.aborted && screen === 'preview' && draft.id === course.id) onSelect(course)
+    } catch {
+      if (lifetime.signal.aborted) return
+      message('Could not save this course. Check that site storage is enabled and has free space.')
+    } finally {
+      if (!lifetime.signal.aborted) {
+        el('save').disabled = false
+        el('save').innerHTML = 'Save &amp; select ' + icon(ChevronRight)
+      }
+    }
+  }
+
+  async function library() {
+    try {
+      const saved = await listCourses()
+      if (lifetime.signal.aborted) return
+      $('[data-saved] span').textContent = saved.length
+      if (screen !== 'library') return
+      el('library').innerHTML = saved.length ? '' : '<p>Save a course to race it again in this browser.</p>'
+      for (const entry of saved) {
+        const row = document.createElement('div')
+        row.className = 'rrb-entry'
+        const select = document.createElement('button')
+        select.innerHTML =
+          icon(Flag) +
+          '<span>' +
+          esc(entry.name) +
+          '<small>' +
+          esc(formatLength(entry.length)) +
+          ' · ' +
+          esc(entry.surface) +
+          '</small></span>' +
+          icon(ChevronRight)
+        select.onclick = async () => {
+          select.disabled = true
+          try {
+            const course = await loadCourse(entry.id)
+            if (lifetime.signal.aborted || screen !== 'library') return
+            if (!course) throw new Error()
+            onSelect(course)
+          } catch {
+            if (lifetime.signal.aborted) return
+            message('This course is unavailable.')
+            select.disabled = false
+          }
+        }
+        const remove = document.createElement('button')
+        remove.setAttribute('aria-label', 'Delete ' + entry.name)
+        remove.innerHTML = icon(Trash2)
+        remove.onclick = () => {
+          row.innerHTML =
+            '<p>Delete ' +
+            esc(entry.name) +
+            ' and its best time?</p><button>Cancel</button><button>Delete</button>'
+          row.children[1].onclick = library
+          row.children[2].onclick = async () => {
+            try {
+              await deleteCourse(entry.id)
+              await library()
+            } catch {
+              if (!lifetime.signal.aborted) message('Could not delete this course.')
+            }
+          }
+        }
+        row.append(select, remove)
+        el('library').append(row)
+      }
+    } catch {
+      if (!lifetime.signal.aborted && screen === 'library') message('Check that browser storage is enabled.')
+    }
+  }
+  el('saved').onclick = () => {
+    request?.abort()
+    drawing(null)
+    show('library')
+    library()
+  }
+  library()
+
+  return () => {
+    request?.abort()
+    searchRequest?.abort()
+    lifetime.abort()
+    observer.disconnect()
+    map.remove()
+  }
+}

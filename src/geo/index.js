@@ -1,0 +1,77 @@
+import { distance, presets, turiniBounds } from './presets.js'
+import { decodeTurini, sampleHeight } from './terrain.js'
+export { sampleHeight, presets, turiniBounds }
+
+export async function raster(url, bounds, source, signal) {
+  const response = await fetch(url, { signal })
+  if (!response.ok) throw new Error('Image unavailable')
+  const image = await createImageBitmap(await response.blob())
+  const canvas = document.createElement('canvas')
+  canvas.width = image.width
+  canvas.height = image.height
+  canvas.getContext('2d').drawImage(image, 0, 0)
+  image.close()
+  return { bounds, source, canvas }
+}
+
+let local
+async function loadTurini() {
+  const base = import.meta.env?.BASE_URL ?? '/'
+  const [terrain, imagery] = await Promise.all([
+    fetch(base + 'geo/turini.dem').then(r => r.blob()).then(decodeTurini),
+    raster(base + 'geo/turini.jpg', turiniBounds, 'IGN BD ORTHO').catch(() => undefined),
+  ])
+  return { terrain, imagery }
+}
+
+export function localTerrain() {
+  return local ??= loadTurini().catch(error => {
+    local = null
+    throw error
+  })
+}
+
+// Keep the original plan geometry, subdividing to sample road grade. Bare-earth
+// lidar dips at bridges and rock cuts, so filter isolated pits and limit grade.
+export function drape(line, terrain) {
+  const route = []
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1], b = line[i]
+    const steps = Math.ceil(distance(a, b) / 4.9)
+    for (let j = 0; j < steps; j++) {
+      const lon = a[0] + (b[0] - a[0]) * j / steps
+      const lat = a[1] + (b[1] - a[1]) * j / steps
+      route.push([lon, lat, sampleHeight(terrain, lon, lat)])
+    }
+  }
+  const [x, y] = line.at(-1)
+  route.push([x, y, sampleHeight(terrain, x, y)])
+  const median = route.map((p, i) => {
+    const n = Math.min(i, route.length - 1 - i, 4)
+    return route.slice(i - n, i + n + 1).map(q => q[2]).sort((a, b) => a - b)[n]
+  })
+  for (let i = 1; i < route.length - 1; i++) {
+    route[i][2] = (median[i - 1] + median[i] * 2 + median[i + 1]) / 4
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 1; i < route.length; i++) {
+      const a = route[i - 1], b = route[i]
+      const max = 0.22 * distance(a, b)
+      b[2] = Math.max(a[2] - max, Math.min(a[2] + max, b[2]))
+    }
+    route.reverse()
+  }
+  return route
+}
+
+export async function defaultStage(id = 'turini') {
+  const preset = presets.find(s => s.id === id)
+  if (!preset) throw new Error('Unknown rally stage')
+  const data = await localTerrain()
+  return { ...preset, ...data, route: drape(preset.route, data.terrain), roadSource: 'OpenStreetMap' }
+}
+
+export async function buildStage(polygon, options = {}) {
+  const { build } = await import('./build.js')
+  return build(polygon, options)
+}

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.log
+
+# Relate ADR vault runtime files and generated views
+/docs/adr/.relate/
+/docs/adr/.relate.lock
+/docs/adr/.relate.writer
+/docs/adr/index.md
+/docs/adr/log.md
+/docs/adr/ADR/index.md
+/docs/adr/.obsidian/

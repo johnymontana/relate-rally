@@ -1,0 +1,4 @@
+*.blend[0-9]*
+/front.png
+/rear.png
+/chase.png

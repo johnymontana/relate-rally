@@ -1,0 +1,56 @@
+# Road and stage graphs
+
+The course builder and race use `RelateDb` from `@relate/relate-wasm`. Vite serves the engine binary with the game. All Cypher runs on the player's device.
+
+The architecture records explain [the network graph](../../docs/adr/ADR/0004.md), [route ranking](../../docs/adr/ADR/0005.md), [the separate stage graph](../../docs/adr/ADR/0006.md), [saved courses and records](../../docs/adr/ADR/0007.md) and [surface transitions](../../docs/adr/ADR/0009.md).
+
+## Planning a course
+
+`buildStage(ring, {preferences})` takes a polygon and an optional target in metres, elevation profile, surface and corner difficulty. For example, a player can request a two-kilometre climb on asphalt with hard corners.
+
+```js
+const stage = await buildStage(ring, {
+  preferences: { distance: 2000, elevation: 'uphill', surface: 'asphalt', difficulty: 'hard' },
+})
+```
+
+1. [Geographic preprocessing](../geo/README.md) clips and splits every eligible road returned for the selection. It samples the elevation grid along each link. The [planner](planner.js) creates one indexed `Junction` per endpoint and a `ROAD` relationship for every physical link, including disconnected roads. A junction stores location and elevation. Each relationship stores geometry, source way ID where available, name, surface and inference flag, length, ascent, descent, heading changes and its routing cost. Relate checks the node and relationship counts against the input.
+2. Cypher calculates a positive cost from road length, surface, grade and curvature. JavaScript groups connected components and supplies possible endpoint pairs. Small networks use all viable pairs. Larger ones use a deterministic sample of geographic and elevation extremes, dead ends, preferred surfaces and other junctions. The endpoint budget limits CPU time. It does not truncate the road graph.
+3. Relate computes weighted paths with `CALL apoc.algo.dijkstra(a,b,'ROAD','cost')`. For each path, the browser traces both orientations, cuts the last link at the target or 8 km, and eliminates duplicate prefixes. It samples the full profile, measures the distance on each surface and grades the bends using the game's pace notes, including turns across junctions.
+4. Cypher ranks the resulting candidates using `UNWIND $courses` and `ORDER BY loss, id LIMIT 1`. The planner reads the winner's geometry and surface sections back from the graph. The preview reports the number of links imported and distinct candidates scored.
+
+### Scoring
+
+The lowest total penalty wins. Each preference accepts `any`, represented by 0 for distance. A sparse or flat area can yield a partial match. The preview identifies the actual profile and surface mix. Results describe the best sampled course, with no guarantee of finding the global optimum.
+
+| Preference | Comparison |
+| --- | --- |
+| Distance | Relative shortfall against the requested length. With no target, favour longer stages. The planner requires at least 300 m. |
+| Elevation | Net grade of at least +2% or at most −2% means uphill or downhill. Otherwise, combined ascent and descent below 2.5% of length means flat. Other stages are rolling. |
+| Surface | Fraction of target distance covered by the requested surface, or fraction of actual distance when no target is set. Short sections cannot win solely by being 100% of a preferred surface. |
+| Corner difficulty | Sum grade weights of 4, 2.8, 1.6, 1, 0.45 and 0.15 for pace calls 1 through 6, divided by kilometres. Below 3 is easy, 3 to below 8 is moderate, and 8 or above is hard. |
+
+The preview measures the smoothed 3D racing line, which can differ slightly in distance, climb and turn count from the source used to score candidates. A browser worker owns the temporary area database. Cancelling terminates the worker. On completion the planner frees the graph, and only the chosen course and its metadata pass to the editor. Saving the route keeps it playable without contacting the map services again.
+
+## Preview and race
+
+The editor and race each open a separate in-memory stage graph.
+
+```text
+(Stage)-[:START]->(Point)-[:NEXT]->(Point) ... (Point)<-[:FINISH]-(Stage)
+(Stage)-[:SURFACE_UNTIL {fraction}]->(Surface)
+(Stage)-[:CALLS {start}]->(Note)-[:AT]->(Point)
+(Stage)-[:SPLIT]->(TimingGate)<-[:PASSED {elapsed}]-(Run)-[:ON]->(Stage)
+```
+
+Each stage has one Stage node. The selected road is projected to local metres, smoothed and sampled by `project` in [drive.js](../drive.js) before it enters Relate. Each sample becomes a Point, including those passing through the same coordinates twice. A directed shortest-path query between the designated endpoints traverses the sequence. Its coordinates feed the editor's elevation profile and the race's shared road for rendering and physics.
+
+The game stores surface sections in road order using their end fractions along the course. A Cypher query orders them by fraction. Rendering and physics look up the same sections by distance on the smoothed stage, including when reversing. Older courses with only a surface name get one section covering the entire route.
+
+The preview queries the graph for climb, descent and turn count. The race uses two timing gates at thirds of the route. Pace calls come from changes in heading, graded from 1 for a tight turn to 6 for a gentle bend. A Cypher query returns the upcoming call and the span of road on which it applies. While the car stays in this interval, only the distance to the call needs updating. Crossing a boundary in either direction runs the query again.
+
+`finish(seconds, splits)` writes a Run and its elapsed times at the timing gates. The fastest run supplies both the personal best and its splits. A replacement best is checked again in a single IndexedDB transaction in case another tab has finished the same course.
+
+IndexedDB holds the custom course payload, including preferences, match statistics, surface sections, terrain, compressed imagery and the geographic route, plus a small stage catalog and personal records. Reopening a stage rebuilds the graph and seeds its previous best run. Closing the active graph frees its WebAssembly handle. Clearing this site's data removes saved stages and times. If storage is blocked, the race can retain a personal best in memory for the session.
+
+Run `node --test --test-isolation=none src/graph/*.test.js` to exercise the graph against the installed WebAssembly engine.

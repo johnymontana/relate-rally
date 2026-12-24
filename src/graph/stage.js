@@ -1,0 +1,152 @@
+import { RelateDb } from '@relate/relate-wasm'
+import { measure, paceNotes } from './course.js'
+import { saveRecord } from './storage.js'
+
+// The active stage owns its database. Throwing during construction drops the
+// entire partial graph. Replaying a stage can reuse the same open handle.
+export function openStage({ id, name, surface, points, surfaceSpans }, previous) {
+  if (!id) throw new Error('A stage needs an ID.')
+  const samples = measure(points)
+  const notes = paceNotes(samples)
+  let db = new RelateDb()
+
+  function query(cypher, params) {
+    if (!db) throw new Error('Stage closed.')
+    const result = JSON.parse(db.execute(cypher, params ? JSON.stringify(params) : null))
+    if (result.error) throw new Error(result.error)
+    return result.rows
+  }
+  function close() {
+    db?.free()
+    db = null
+  }
+
+  function addRun({ seconds, splits, date }) {
+    query(
+      `MATCH (s:Stage)
+      CREATE (r:Run {seconds:$seconds, date:$date})-[:ON]->(s)
+      WITH s,r MATCH (s)-[:SPLIT]->(g)
+      WHERE $times[g.sector-1] IS NOT NULL
+      CREATE (r)-[:PASSED {elapsed:$times[g.sector-1]}]->(g)`,
+      { seconds, times: splits ?? [], date },
+    )
+  }
+  function fastest() {
+    const row = query(`MATCH (r:Run)-[:ON]->(:Stage)
+      WITH r ORDER BY r.seconds, r.date LIMIT 1
+      OPTIONAL MATCH (r)-[p:PASSED]->(g)
+      WITH r, p, g ORDER BY g.sector
+      RETURN r.seconds AS seconds, collect(p.elapsed) AS splits`)[0]
+    if (row && !row.splits.length) row.splits = null
+    return row
+  }
+
+  try {
+    query(
+      `CREATE (s:Stage {id:$id, name:$name, surface:$surface})
+      WITH s UNWIND $samples AS sample CREATE (p:Point) SET p = sample
+      WITH s, collect(p) AS ps
+      WITH s, ps, head(ps) AS firstPoint, last(ps) AS lastPoint
+      CREATE (s)-[:START]->(firstPoint), (s)-[:FINISH]->(lastPoint)
+      WITH ps UNWIND range(1, size(ps)-1) AS i
+      WITH ps[i-1] AS a, ps[i] AS b CREATE (a)-[:NEXT]->(b)`,
+      { id, name, surface, samples },
+    )
+
+    query(
+      `MATCH (s:Stage)
+      UNWIND $notes AS call
+      MATCH (p:Point {seq:call.seq})
+      CREATE (s)-[:CALLS {start:call.from}]->(:Note {direction:call.direction, grade:call.grade})-[:AT]->(p)`,
+      { notes },
+    )
+
+    // Recover the actual path from its graph endpoints, not from the input.
+    const [{ route, length }] = query(`MATCH (s:Stage)-[:START]->(a), (s)-[:FINISH]->(b)
+      MATCH p = ANY SHORTEST (a)-[:NEXT]->+(b)
+      RETURN [v IN nodes(p) | {x:v.x, y:v.y, z:v.z}] AS route, b.meters AS length`)
+    if (route.length !== points.length) throw new Error('Incomplete stage in Relate.')
+
+    query(`MATCH (s:Stage)-[:FINISH]->(b)
+      UNWIND [1,2] AS sector
+      CREATE (s)-[:SPLIT]->(:TimingGate {sector:sector, meters:b.meters * sector / 3.0})`)
+    const splits = query(`MATCH (:Stage)-[:SPLIT]->(g)
+      RETURN g.meters AS meters ORDER BY meters`).map((g) => g.meters)
+
+    // Persist normalized surface transitions rather than a single road
+    // type for routes crossing multiple road classes. Old saves use one span.
+    const sections = surfaceSpans?.length ? surfaceSpans : [{ surface, end: 1 }]
+    query(
+      `MATCH (s:Stage)
+      UNWIND $sections AS part
+      CREATE (s)-[:SURFACE_UNTIL {fraction:part.end}]->(:Surface {kind:part.surface})`,
+      { sections },
+    )
+    const roadway = query(`MATCH (:Stage)-[u:SURFACE_UNTIL]->(v:Surface)
+      RETURN v.kind AS surface, u.fraction AS end ORDER BY u.fraction`)
+
+    if (previous) addRun(previous)
+    let best = fastest()
+    let cue
+
+    // Read on crossing a call or reversing past one, never once per frame.
+    function noteAt(distance) {
+      const d = Math.max(0, Math.min(length, distance))
+      if (!cue || d < cue.start || (d >= cue.meters && cue.direction !== 'finish')) {
+        cue = query(
+          `MATCH (:Stage)-[c:CALLS]->(n)-[:AT]->(p)
+          WHERE c.start <= $d AND (p.meters > $d OR n.direction = 'finish')
+          RETURN c.start AS start, n.direction AS direction, n.grade AS grade, p.meters AS meters
+          LIMIT 1`,
+          { d },
+        )[0]
+      }
+      return { direction: cue.direction, grade: cue.grade, distance: cue.meters - d }
+    }
+
+    async function finish(seconds, splits = null) {
+      if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('Invalid finish time.')
+      const run = { id, seconds, splits, date: Date.now() }
+      addRun(run)
+      const prior = best?.seconds ?? Infinity
+      best = fastest()
+      if (seconds >= prior) return false
+      const stored = await saveRecord(run)
+      if (stored !== run) {
+        if (db) addRun(stored)
+        if (best.seconds > stored.seconds) best = stored
+      }
+      return stored === run
+    }
+
+    function profile() {
+      const [{ turns }] = query(`MATCH (:Stage)-[:CALLS]->(n)
+        WHERE n.direction <> 'finish' RETURN count(n) AS turns`)
+      const [{ climb, descent }] = query(`MATCH (a:Point)-[:NEXT]->(b:Point)
+        WITH b.y - a.y AS rise
+        RETURN sum(CASE WHEN rise > 0 THEN rise ELSE 0 END) AS climb,
+               sum(CASE WHEN rise < 0 THEN -rise ELSE 0 END) AS descent`)
+      return { turns, climb, descent }
+    }
+
+    return {
+      points: route,
+      length,
+      splits,
+      surfaceSpans: roadway,
+      get best() {
+        return best?.seconds ?? null
+      },
+      get bestSplits() {
+        return best?.splits ?? null
+      },
+      noteAt,
+      finish,
+      profile,
+      close,
+    }
+  } catch (error) {
+    close()
+    throw error
+  }
+}

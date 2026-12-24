@@ -1,0 +1,202 @@
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import init from '@relate/relate-wasm'
+import { prepareNetwork } from '../geo/network.js'
+import { coursePreferences, planCourse } from './planner.js'
+import { reverseSurfaces } from './course.js'
+
+const wasm = new URL(import.meta.resolve('@relate/relate-wasm/relate_bg.wasm'))
+await init({ module_or_path: await readFile(wasm) })
+
+// Synthetic roads near the equator, expressed in metres for legibility.
+// Each elevation cell centre is exactly 100 m from its neighbours.
+const at = ([x, y]) => [x / 111320, y / 111132]
+const ring = [
+  [-50, -50],
+  [2050, -50],
+  [2050, 1050],
+  [-50, 1050],
+].map(at)
+function dem(height = () => 0) {
+  const row = Array.from({ length: 21 }, (_, i) => height(100 * i))
+  return {
+    bounds: [...ring[0], ...ring[2]],
+    width: row.length,
+    height: 2,
+    data: Float32Array.from([...row, ...row]),
+  }
+}
+const way = (line, surface = 'asphalt', name = 'Test road') => ({ line: line.map(at), surface, name })
+function plan(roads, prefs, terrain = dem()) {
+  return planCourse(prepareNetwork(roads, ring, terrain), terrain, prefs)
+}
+
+test('Cypher chooses a longer gravel branch of a diamond when both end roads are required', () => {
+  const roads = [
+    way([
+      [0, 0],
+      [300, 0],
+    ]),
+    way([
+      [300, 0],
+      [700, 0],
+    ]),
+    way(
+      [
+        [300, 0],
+        [500, 150],
+        [700, 0],
+      ],
+      'gravel',
+    ),
+    way([
+      [700, 0],
+      [1000, 0],
+    ]),
+  ]
+  const paved = plan(roads, { distance: 1000, surface: 'asphalt' })
+  assert.ok(paved.route.every((p) => p[1] === 0))
+  assert.equal(paved.match.surfaces.asphalt, 1)
+  const mixed = plan(roads, { distance: 1100, surface: 'gravel' })
+  assert.equal(mixed.network.edges, 9)
+  assert.equal(mixed.network.nodes, 9)
+  assert.ok(mixed.network.candidates > 2)
+  assert.ok(Math.abs(mixed.length - 1100) < 0.01)
+  assert.ok(mixed.route.some((p) => Math.abs(p[1] * 111132 - 150) < 0.01))
+  assert.ok(Math.abs(mixed.match.surfaces.gravel - 500 / 1100) < 1e-5)
+  assert.deepEqual(
+    mixed.surfaceSpans.map((s) => s.surface),
+    ['asphalt', 'gravel', 'asphalt'],
+  )
+  assert.ok(Math.abs(mixed.surfaceSpans[0].end - 300 / 1100) < 1e-5)
+  assert.equal(mixed.surfaceSpans.at(-1).end, 1)
+})
+
+test('target distance clips the final link and leaves disconnected short roads in Relate', () => {
+  const roads = [
+    way([
+      [0, 0],
+      [2000, 0],
+    ]),
+    way(
+      [
+        [0, 100],
+        [200, 100],
+      ],
+      'dirt',
+    ),
+  ]
+  for (const distance of [500, 1750]) {
+    const result = plan(roads, { distance, surface: 'dirt' })
+    assert.equal(result.network.edges, 11)
+    assert.equal(result.network.nodes, 13)
+    assert.equal(result.length, distance)
+    assert.equal(result.match.surfaces.dirt, 0)
+    assert.equal(result.surface, 'asphalt')
+    assert.ok(result.route.every((p) => p[1] === 0))
+  }
+  assert.equal(plan([roads[1]], {}), null)
+})
+
+test('ranking rewards metres of requested surface over a short, isolated 100% match', () => {
+  const short = way(
+    [
+      [0, 100],
+      [500, 100],
+    ],
+    'gravel',
+  )
+  const start = way(
+    [
+      [0, 0],
+      [750, 0],
+    ],
+    'gravel',
+  )
+  const end = way([
+    [750, 0],
+    [2000, 0],
+  ])
+  const stage = plan([short, start, end], { distance: 2000, surface: 'gravel' })
+  assert.equal(stage.length, 2000)
+  assert.equal(stage.match.surfaces.gravel, 0.375)
+  const reversed = reverseSurfaces(stage.surfaceSpans)
+  assert.equal(reversed[0].surface, stage.surfaceSpans[1].surface)
+  assert.equal(reversed[0].end, 1 - stage.surfaceSpans[0].end)
+  assert.equal(reversed.at(-1).end, 1)
+})
+
+test('the same DEM gives distinct uphill, downhill, rolling and flat courses', () => {
+  const terrain = dem((x) => Math.max(0, 35 - Math.abs(x - 500) * 0.07))
+  const roads = [
+    way([
+      [0, 0],
+      [2000, 0],
+    ]),
+  ]
+  for (const elevation of ['uphill', 'downhill', 'rolling', 'flat']) {
+    const result = plan(roads, { distance: 600, elevation }, terrain)
+    assert.equal(result.match.elevation, elevation)
+    assert.equal(result.length, 600)
+    const { climb, descent } = result.match
+    if (elevation === 'uphill') assert.ok(climb - descent > 20)
+    if (elevation === 'downhill') assert.ok(descent - climb > 20)
+    if (elevation === 'rolling') assert.ok(climb > 10 && descent > 10)
+    if (elevation === 'flat') assert.ok(climb + descent < 1)
+  }
+})
+
+test('weighted pace calls distinguish straight, single-bend and technical roads of equal length', () => {
+  const roads = [
+    way(
+      [
+        [0, 0],
+        [600, 0],
+      ],
+      'asphalt',
+      'easy',
+    ),
+    way(
+      [
+        [0, 100],
+        [300, 100],
+        [300, 400],
+      ],
+      'asphalt',
+      'moderate',
+    ),
+    way(
+      [
+        [0, 500],
+        [100, 500],
+        [100, 600],
+        [200, 600],
+        [200, 700],
+        [300, 700],
+        [300, 800],
+      ],
+      'asphalt',
+      'hard',
+    ),
+  ]
+  for (const difficulty of ['easy', 'moderate', 'hard']) {
+    const result = plan(roads, { distance: 600, difficulty })
+    assert.equal(result.match.difficulty, difficulty)
+    assert.equal(result.name, difficulty)
+    assert.ok(Math.abs(result.length - 600) < 0.01)
+  }
+})
+
+test('preferences default to any and reject unrecognized options', () => {
+  assert.deepEqual(coursePreferences(), { distance: 0, elevation: 'any', surface: 'any', difficulty: 'any' })
+  for (const input of [
+    { distance: 299 },
+    { distance: 8001 },
+    { distance: NaN },
+    { elevation: 'sky' },
+    { difficulty: '1' },
+    { surface: 'sand' },
+  ])
+    assert.throws(() => coursePreferences(input))
+})

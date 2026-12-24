@@ -1,0 +1,557 @@
+import * as T from 'three'
+import { sampleHeight } from './geo/terrain.js'
+import { texture, canvasTexture, low } from './graphics.js'
+import { blend, clamp, wrap } from './drive.js'
+
+// Road cuts only affect the rendered embankment. Preserve the DEM itself
+// and original geographic registration for future course edits.
+function earth(road, course, geo) {
+  const { sx, sz, lon, lat, alt } = geo
+  const cells = new Map(),
+    key = (i, j) => i * 100000 + j
+  const samples = []
+  for (let m = -25; m <= road.length + 40; m += 2.25) {
+    const p = road.at(m)
+    samples.push(p)
+    const i = Math.floor(p.x / 18),
+      j = Math.floor(p.z / 18)
+    for (let a = i - 1; a <= i + 1; a++)
+      for (let b = j - 1; b <= j + 1; b++) {
+        const k = key(a, b)
+        if (!cells.has(k)) cells.set(k, [])
+        cells.get(k).push(p)
+      }
+  }
+  function ground(x, z) {
+    const raw = sampleHeight(course.terrain, lon + x / sx, lat - z / sz) - alt
+    const bucket = cells.get(key(Math.floor(x / 18), Math.floor(z / 18)))
+    if (!bucket) return { y: raw, d: 30 }
+    let min = Infinity,
+      p
+    for (const q of bucket) {
+      const dd = (q.x - x) ** 2 + (q.z - z) ** 2
+      if (dd < min) {
+        min = dd
+        p = q
+      }
+    }
+    const d = Math.sqrt(min)
+    const y = p.y + Math.tan(p.slope) * ((x - p.x) * Math.sin(p.h) - (z - p.z) * Math.cos(p.h))
+    const t = clamp((d - road.width - 1.65) / 6.8, 0, 1)
+    return { d, y: blend(y - 0.11, raw, t * t * (3 - 2 * t)) }
+  }
+  return { ground, samples }
+}
+
+function landscape(scene, road, geo, course, land, maps) {
+  const sat = course.imagery && new T.CanvasTexture(course.imagery.canvas)
+  const material = new T.MeshLambertMaterial({ map: maps.ground, vertexColors: true })
+  if (sat) {
+    sat.colorSpace = T.SRGBColorSpace
+    const [w, s, e, n] = course.imagery.bounds
+    const uv = new T.Vector4(
+      (geo.lon - w) / (e - w),
+      (geo.lat - s) / (n - s),
+      1 / (geo.sx * (e - w)),
+      -1 / (geo.sz * (n - s)),
+    )
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.ortho = { value: sat }
+      shader.uniforms.geo = { value: uv }
+      shader.vertexShader =
+        'varying vec2 geoPos;\n' +
+        shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ngeoPos=position.xz;')
+      shader.fragmentShader =
+        'varying vec2 geoPos; uniform vec4 geo; uniform sampler2D ortho;\n' +
+        shader.fragmentShader.replace(
+          '#include <map_fragment>',
+          `
+        #include <map_fragment>
+        vec2 coord=geo.xy+geo.zw*geoPos;
+        float t=smoothstep(18.,135.,length(vViewPosition));
+        vec3 aerial=texture2D(ortho,coord).rgb;
+        diffuseColor.rgb=mix(diffuseColor.rgb,aerial*1.25,t*.91);
+      `,
+        )
+    }
+    material.addEventListener('dispose', () => sat.dispose())
+  }
+  // Multi-resolution terrain patches with skirts. Concentrate geometry
+  // beside the running surface instead of allocating a dense rectangular DEM.
+  const chunks = new Map(),
+    size = 96
+  const reduced = low()
+  for (let i = 0; i < land.samples.length; i += 14) {
+    const p = land.samples[i],
+      u = Math.floor(p.x / size),
+      v = Math.floor(p.z / size)
+    const count = reduced ? 5 : 8
+    for (let a = -count; a <= count; a++)
+      for (let b = -count; b <= count; b++) {
+        const r = Math.max(Math.abs(a), Math.abs(b)),
+          x = u + a,
+          z = v + b
+        const key = x * 100000 + z
+        const res = r <= 1 ? (reduced ? 40 : 48) : r <= 2 ? 12 : r <= 4 ? 6 : 3
+        if (!chunks.has(key) || chunks.get(key).res < res) chunks.set(key, { x, z, res })
+      }
+  }
+  const basis = new T.Color()
+  const patches = []
+  for (const { x, z, res } of chunks.values()) {
+    const geom = new T.PlaneGeometry(size, size, res + 2, res + 2)
+    geom.rotateX(-Math.PI / 2)
+    const pos = geom.attributes.position,
+      uv = geom.attributes.uv
+    const color = new Float32Array(pos.count * 3)
+    for (let k = 0; k < pos.count; k++) {
+      const i = (k % (res + 3)) - 1,
+        j = Math.floor(k / (res + 3)) - 1
+      const px = size * (x + clamp(i / res, 0, 1)),
+        pz = size * (z + clamp(j / res, 0, 1))
+      const skirt = i < 0 || j < 0 || i > res || j > res
+      const { y, d } = land.ground(px, pz)
+      pos.setXYZ(k, px, y - (skirt ? 9 : 0), pz)
+      uv.setXY(k, px / 8, pz / 8 + y / 9)
+      const a = clamp((d - road.width - 1) / 6, 0, 1)
+      basis.setRGB(0.68 + 0.06 * a, 0.52 + 0.36 * a, 0.45 + 0.39 * a)
+      basis.toArray(color, 3 * k)
+    }
+    geom.setAttribute('color', new T.BufferAttribute(color, 3))
+    geom.computeVertexNormals()
+    geom.computeBoundingSphere()
+    const patch = new T.Mesh(geom, material)
+    patch.receiveShadow = true
+    scene.add(patch)
+    patches.push({ patch, x: (x + 0.5) * size, z: (z + 0.5) * size })
+  }
+  return (center, range) => {
+    for (const { patch, x, z } of patches) {
+      patch.visible = (center.x - x) ** 2 + (center.z - z) ** 2 < range ** 2
+    }
+  }
+}
+
+function track(scene, road, maps) {
+  const w = road.width
+  const surfaces = [...new Set(road.surfaceSpans.map(({ surface }) => surface))]
+  const paved = surfaces.includes('asphalt')
+  // Insert an exact mesh row at each change so the visible surface, lane
+  // markings and tire grip agree, even for sections shorter than a mesh step.
+  const distances = new Set(road.surfaceSpans.slice(0, -1).map(({ end }) => end * road.length))
+  for (let m = -24; m < road.length + 38; m += 1.5) distances.add(m)
+  const rows = [...distances].sort((a, b) => a - b).map((m) => ({ ...road.at(m), m }))
+  function strip(section, material, repeat, asphaltOnly = false) {
+    const deck = Array.isArray(material)
+    const xyz = [],
+      uv = [],
+      colors = [],
+      groups = deck ? surfaces.map(() => []) : [[]]
+    for (let i = 0; i < rows.length; i++) {
+      const p = rows[i]
+      const surface = rows[i - 1]?.surface ?? p.surface
+      const indices = groups[deck ? surfaces.indexOf(surface) : 0]
+      for (let j = 0; j < section.length; j++) {
+        const [d, dy, t, c] = section[j]
+        xyz.push(p.x + Math.cos(p.h) * d, p.y + dy, p.z + Math.sin(p.h) * d)
+        uv.push(t, p.m / repeat)
+        colors.push(c, c, c)
+        if (i && j && (!asphaltOnly || surface === 'asphalt')) {
+          const b = i * section.length + j,
+            a = b - section.length
+          indices.push(a - 1, a, b, b, b - 1, a - 1)
+        }
+      }
+    }
+    const geo = new T.BufferGeometry()
+    geo.setAttribute('position', new T.Float32BufferAttribute(xyz, 3))
+    geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+    geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+    // Batch nonadjacent spans together. Three.js needs at most one draw
+    // call per surface regardless of how often the road changes.
+    if (deck) {
+      let offset = 0
+      groups.forEach((indices, index) => {
+        geo.addGroup(offset, indices.length, index)
+        offset += indices.length
+      })
+    }
+    geo.setIndex(deck ? groups.flat() : groups[0])
+    geo.computeVertexNormals()
+    const obj = new T.Mesh(geo, material)
+    obj.receiveShadow = true
+    scene.add(obj)
+  }
+  const profile = [
+    [-1, 0.7],
+    [-0.94, 0.94],
+    [-0.77, 0.88],
+    [-0.62, 0.68],
+    [-0.55, 0.75],
+    [-0.37, 0.95],
+    [-0.28, 0.74],
+    [-0.22, 0.69],
+    [0, 0.95],
+    [0.22, 0.7],
+    [0.28, 0.72],
+    [0.37, 0.95],
+    [0.55, 0.86],
+    [0.62, 0.65],
+    [0.77, 0.87],
+    [0.94, 0.94],
+    [1, 0.7],
+  ]
+  const colors = { asphalt: 0xc5ced7, gravel: 0xe1dbd1, dirt: 0xf4d9be }
+  const materials = surfaces.map(
+    (surface) =>
+      new T.MeshStandardMaterial({
+        map: maps[surface],
+        roughness: 0.85,
+        bumpMap: maps[surface],
+        bumpScale: 0.025,
+        color: colors[surface],
+        vertexColors: true,
+      }),
+  )
+  strip(
+    profile.map(([offset, c]) => [w * offset, 0, (offset + 1) * 0.5, c]),
+    materials,
+    8,
+  )
+  for (const side of [-1, 1]) {
+    strip(
+      [
+        [w * side, -0.008, 0, 0.9],
+        [(w + 0.8) * side, -0.06, 0.19, 0.7],
+        [(w + 1.7) * side, -0.19, 0.45, 0.65],
+      ],
+      new T.MeshLambertMaterial({
+        map: maps.gravel,
+        side: T.DoubleSide,
+        vertexColors: true,
+        color: 0xb2a18e,
+      }),
+      4,
+    )
+    if (paved) {
+      const d = side * (w - 0.22)
+      strip(
+        [
+          [d - 0.064, 0.008, 0, 1],
+          [d + 0.064, 0.008, 0.1, 1],
+        ],
+        new T.MeshLambertMaterial({ color: 0xf4efde }),
+        4,
+        true,
+      )
+    }
+  }
+  if (paved) {
+    const dash = canvasTexture(32, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#ddd9cf'
+      ctx.fillRect(0, 0, w, h * 0.4)
+    })
+    dash.wrapT = T.RepeatWrapping
+    strip(
+      [
+        [-0.054, 0.012, 0, 1],
+        [0.054, 0.012, 1, 1],
+      ],
+      new T.MeshLambertMaterial({ map: dash, alphaTest: 0.6 }),
+      8,
+      true,
+    )
+  }
+}
+
+function signage(text, accent) {
+  return canvasTexture(1024, 128, (c, w, h) => {
+    c.fillStyle = '#121620'
+    c.fillRect(0, 0, w, h)
+    c.fillStyle = '#e71726'
+    c.fillRect(0, 0, 300, h)
+    c.fillRect(w - 300, 0, 300, h)
+    c.font = 'italic 900 58px Barlow'
+    c.textAlign = 'center'
+    c.fillStyle = '#fff'
+    c.fillText('RELATE', 150, 84)
+    c.fillText('RALLY', w - 150, 84)
+    c.font = 'italic 800 102px Barlow Condensed'
+    c.fillText(text, w / 2, 98)
+    if (accent) {
+      for (let i = 0; i < 4; i++)
+        for (let j = 0; j < 4; j++) {
+          c.fillStyle = (i + j) % 2 ? 'white' : 'black'
+          c.fillRect(i * 32, j * 32, 32, 32)
+        }
+    }
+  })
+}
+
+// Instanced trackside props are grouped in segments, so out-of-view
+// stretches can be skipped entirely, including in the shadow pass.
+function scenery(scene, road, land, maps) {
+  let seed = 19465
+  const rand = () => {
+    seed = (1664525 * seed + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+  const geom = new T.BoxGeometry(),
+    rock = new T.IcosahedronGeometry(1, 1)
+  const plane = new T.PlaneGeometry(1, 1)
+  const grassMat = new T.MeshLambertMaterial({ side: T.DoubleSide })
+  const blades = []
+  for (let i = 0; i < 32; i++) {
+    const x = rand() - 0.5,
+      z = rand() - 0.5,
+      h = rand() * 0.75 + 0.25
+    blades.push(x, 0, z, x + 0.045, 0, z + 0.012, x + (rand() - 0.5) * 0.4, h, z + (rand() - 0.5) * 0.36)
+  }
+  const grass = new T.BufferGeometry()
+  grass.setAttribute('position', new T.Float32BufferAttribute(blades, 3))
+  grass.computeVertexNormals()
+  const rp = rock.getAttribute('position')
+  for (let i = 0; i < rp.count; i++) {
+    const x = rp.getX(i),
+      z = rp.getZ(i),
+      y = rp.getY(i)
+    const n = 1 + Math.sin(x * 3 + z * 7 + y * 11) * 0.18
+    rp.setXYZ(i, x * n, Math.sign(y) * Math.sqrt(Math.abs(y)) * n, z * n)
+  }
+  rock.computeVertexNormals()
+  const postMat = new T.MeshLambertMaterial()
+  const railMat = new T.MeshStandardMaterial({ metalness: 0.52, roughness: 0.38 })
+  const treeMat = new T.MeshLambertMaterial({ map: maps.fir, alphaTest: 0.49, side: T.DoubleSide })
+  const rockMat = new T.MeshLambertMaterial({ map: maps.rock })
+  const banner = new T.MeshLambertMaterial({ map: signage('///', false), side: T.DoubleSide })
+  const arrows = new T.MeshLambertMaterial({
+    map: canvasTexture(128, 128, (c) => {
+      c.fillStyle = 'white'
+      c.fillRect(0, 0, 128, 128)
+      c.fillStyle = '#101216'
+      c.beginPath()
+      c.moveTo(12, 0)
+      c.lineTo(70, 0)
+      c.lineTo(120, 64)
+      c.lineTo(70, 128)
+      c.lineTo(12, 128)
+      c.lineTo(62, 64)
+      c.fill()
+    }),
+    side: T.DoubleSide,
+  })
+  const scratch = new T.Object3D()
+  const reduced = low()
+  const sections = []
+  for (let base = -15; base < road.length + 35; base += 120) {
+    const batches = new Map(),
+      group = new T.Group()
+    function add(mat, shape, x, y, z, w, h, l, yaw = 0, pitch = 0, colour = 0xffffff) {
+      const items = batches.get(mat) || []
+      scratch.position.set(x, y, z)
+      scratch.scale.set(w, h, l)
+      scratch.rotation.set(pitch, -yaw, 0, 'YXZ')
+      scratch.updateMatrix()
+      items.push({ shape, m: scratch.matrix.clone(), colour })
+      batches.set(mat, items)
+    }
+    const end = Math.min(road.length + 35, base + 120)
+    for (let m = base; m < end; m += 3) {
+      for (let side of [-1, 1]) {
+        const d = side * (road.width + 0.64)
+        const p = road.point(m, d),
+          q = road.point(m + 3, d)
+        const diff = wrap(road.at(m + 11).h - road.at(m - 9).h)
+        const downhill =
+          land.ground(p.x + side * Math.cos(p.h) * 7, p.z + side * Math.sin(p.h) * 7).y - p.y < -0.9
+        if (downhill || Math.abs(diff) > 0.17 || m < 45) {
+          const l = Math.hypot(q.x - p.x, q.z - p.z)
+          const h = Math.atan2(q.x - p.x, p.z - q.z)
+          const slope = Math.atan2(q.y - p.y, l)
+          add(postMat, geom, p.x, p.y + 0.18, p.z, 0.12, 1.04, 0.14, h, 0, 0x656666)
+          for (const [dy, height, colour] of [
+            [0.51, 0.29, 0xb4babd],
+            [0.67, 0.065, 0xe6e7df],
+            [0.415, 0.065, 0x858889],
+          ]) {
+            add(
+              railMat,
+              geom,
+              (q.x + p.x) / 2,
+              (q.y + p.y) / 2 + dy,
+              (q.z + p.z) / 2,
+              0.135,
+              height,
+              Math.hypot(l, q.y - p.y) + 0.06,
+              h,
+              slope,
+              colour,
+            )
+          }
+          if (m % 12 === 0) add(postMat, geom, p.x, p.y + 0.71, p.z, 0.18, 0.11, 0.06, p.h, 0, 0xff3010)
+        }
+        if (m % 15 === 0 && Math.abs(diff) > 0.37 && side * diff < 0) {
+          add(postMat, geom, p.x, p.y + 0.8, p.z, 0.085, 2.2, 0.085, p.h, 0, 0x909090)
+          add(arrows, plane, p.x, p.y + 1.56, p.z, -side * 1.05, 1.05, 1, p.h + side * 0.36)
+        } else if (m % 18 === 0) {
+          add(postMat, geom, p.x, p.y + 0.4, p.z, 0.14, 1.15, 0.14, p.h, 0, 0xeae9dc)
+          add(postMat, geom, p.x, p.y + 0.89, p.z, 0.15, 0.16, 0.15, p.h, 0, 0xd01a10)
+        }
+        if ((m % 180 === 0 || m === 18) && m > 0) {
+          const v = road.point(m, side * (road.width + 1.35))
+          add(banner, plane, v.x, v.y + 1.13, v.z, 6.4, 0.8, 1, v.h + side * 1.31)
+        }
+        const tufts = reduced ? 2 : 6
+        for (let i = 0; i < tufts; i++) {
+          const r = road.point(m + rand() * 3, side * (road.width + 0.62 + rand() ** 2 * 4.5))
+          const g = land.ground(r.x, r.z)
+          if (g.d >= road.width + 0.57)
+            add(
+              grassMat,
+              grass,
+              r.x,
+              g.y - 0.06,
+              r.z,
+              0.9,
+              0.14 + rand() * 0.48,
+              0.84,
+              r.h,
+              0,
+              rand() < 0.66 ? 0x7a792f : 0xb69750,
+            )
+        }
+        const trees = reduced ? 3 : 5
+        for (let i = 0; i < trees; i++) {
+          const t = road.point(m + rand() * 3, side * (6.4 + rand() ** 1.6 * 94))
+          const g = land.ground(t.x, t.z)
+          if (g.d < 6.2) continue
+          const height = (7 + rand() * 14) * (g.d < 10 ? 0.8 : 1)
+          const width = height * (0.35 + rand() * 0.26),
+            yaw = rand() * Math.PI
+          const shade = new T.Color().setScalar(0.48 + rand() * 0.65)
+          shade.b *= 1.12
+          for (let j = 0; j < (g.d < 22 ? 2 : 1); j++)
+            add(treeMat, plane, t.x, g.y + height * 0.42, t.z, width, height, 1, yaw + j * 1.57, 0, shade)
+        }
+        for (let i = 0; i < 3; i++) {
+          const t = road.point(m + rand() * 3, side * (4.8 + rand() * 7))
+          const g = land.ground(t.x, t.z)
+          if (g.d < 4.8) continue
+          const size = clamp((g.y - p.y) * 0.64 + rand() ** 3 * 1.4, 0.14, Math.min(3.2, (g.d - 4.2) * 0.76))
+          add(
+            rockMat,
+            rock,
+            t.x,
+            g.y - size * 0.18,
+            t.z,
+            size * 0.8,
+            size * (0.48 + rand() * 0.55),
+            size * 1.36,
+            t.h,
+            rand() * 0.4,
+            0xe6ebf4,
+          )
+        }
+      }
+    }
+    for (const [mat, items] of batches) {
+      const obj = new T.InstancedMesh(items[0].shape, mat, items.length)
+      items.forEach(({ m, colour }, i) => {
+        obj.setMatrixAt(i, m)
+        obj.setColorAt(i, new T.Color(colour))
+      })
+      obj.castShadow = mat !== grassMat
+      obj.receiveShadow = mat !== treeMat
+      group.add(obj)
+    }
+    sections.push({ group, base })
+    scene.add(group)
+  }
+  for (const [s, label] of [
+    [10, 'START'],
+    [road.length, 'FINISH'],
+  ]) {
+    const p = road.at(s)
+    const gate = new T.Group()
+    gate.position.set(p.x, p.y, p.z)
+    gate.rotation.y = -p.h
+    for (const side of [-1, 1]) {
+      const post = new T.Mesh(
+        new T.BoxGeometry(0.48, 5.4, 0.55),
+        new T.MeshStandardMaterial({ color: 0x12141b }),
+      )
+      post.position.set(side * (road.width + 0.35), 2.5, 0)
+      post.castShadow = true
+      gate.add(post)
+      for (let i = 0; i < 3; i++) {
+        const mark = new T.Mesh(
+          new T.BoxGeometry(0.49, 0.24, 0.56),
+          new T.MeshLambertMaterial({ color: 0xf6151c }),
+        )
+        mark.position.set(post.position.x, 1 + i * 0.4, 0)
+        gate.add(mark)
+      }
+    }
+    const sign = new T.Mesh(
+      new T.BoxGeometry(road.width * 2 + 1.25, 1.16, 0.58),
+      new T.MeshLambertMaterial({ map: signage(label, s > 15) }),
+    )
+    sign.position.y = 4.82
+    sign.castShadow = true
+    gate.add(sign)
+    scene.add(gate)
+    const band = new T.Mesh(
+      new T.PlaneGeometry(road.width * 2, 0.3),
+      new T.MeshLambertMaterial({ color: 0xf2eee2 }),
+    )
+    band.rotation.set(-Math.PI / 2 + p.slope, -p.h, 0, 'YXZ')
+    band.position.set(p.x, p.y + 0.022, p.z)
+    band.receiveShadow = true
+    scene.add(band)
+  }
+  return (s) => {
+    for (const { group, base } of sections) group.visible = Math.abs(base + 60 - s) < (reduced ? 300 : 470)
+  }
+}
+
+export async function world(scene, road, geo, course) {
+  const uses = (type) => road.surfaceSpans.some(({ surface }) => surface === type)
+  const list = [
+    'sky.jpg',
+    'fir.webp',
+    'gray_rocks.jpg',
+    'aerial_grass_rock.jpg',
+    'forest_ground_04.jpg',
+    uses('asphalt') && 'aerial_asphalt_01.jpg',
+    uses('dirt') && 'gravel_road.jpg',
+  ]
+  const [sky, fir, rock, ground, gravel, asphalt, dirt] = await Promise.all(
+    list.map((file) => file && texture(file)),
+  )
+  const maps = { fir, rock, ground, gravel, asphalt, dirt }
+  sky.mapping = T.EquirectangularReflectionMapping
+  scene.background = sky
+  scene.environment = sky
+  scene.environmentIntensity = 0.43
+  scene.fog = new T.FogExp2(0xb3c8d3, low() ? 0.0046 : 0.00335)
+  const sun = new T.DirectionalLight(0xffefc8, 3.2)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(2048, 2048)
+  sun.shadow.normalBias = 0.037
+  sun.shadow.bias = -0.00032
+  Object.assign(sun.shadow.camera, { left: -35, right: 35, bottom: -35, top: 35, near: 1, far: 185 })
+  sun.shadow.camera.updateProjectionMatrix()
+  scene.add(sun, sun.target, new T.HemisphereLight(0xd8e8ff, 0x90785f, 1.48))
+  const land = earth(road, course, geo)
+  const showLand = landscape(scene, road, geo, course, land, maps)
+  track(scene, road, maps)
+  const show = scenery(scene, road, land, maps)
+  const range = low() ? 410 : 700
+  return (s) => {
+    show(s)
+    const p = road.at(s + 13)
+    showLand(p, range)
+    sun.target.position.set(p.x, p.y, p.z)
+    sun.position.set(p.x + 39, p.y + 65, p.z - 30)
+  }
+}

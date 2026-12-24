@@ -1,0 +1,181 @@
+.showroom {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 65% 52%, #535967 0%, #282c34 29%, #111418 63%, #0b0d11 92%);
+}
+.showroom:before {
+  content: '';
+  position: absolute;
+  inset: 53% 0 0;
+  background: linear-gradient(180deg, #05070a00, #0002 9%, #0007);
+}
+.bay {
+  position: absolute;
+  inset: 2% 0 10% 25%;
+  cursor: grab;
+}
+.bay:active {
+  cursor: grabbing;
+}
+.specs {
+  position: absolute;
+  left: var(--pad);
+  top: 28%;
+  pointer-events: none;
+}
+.specs .location {
+  color: #e5e5e5;
+}
+.specs h1 {
+  font-size: min(7.3vw, 11vh);
+  line-height: 1.2;
+}
+.specs p {
+  font-weight: 600;
+  font-size: 18px;
+  color: #c1c7d2;
+}
+.carstats {
+  display: flex;
+  margin-top: 3.6vh;
+  gap: 1.4vw;
+}
+.carstats span {
+  font-weight: 600;
+  font-size: 14px;
+  color: #acb1b7;
+}
+.carstats b {
+  font: 700 24px var(--cond);
+  color: white;
+  display: block;
+  margin-top: 3px;
+}
+.carstats span + span {
+  padding-left: 1.4vw;
+  border-left: 1px solid #fff3;
+}
+.orbit {
+  position: absolute;
+  bottom: 21%;
+  left: 62.5%;
+  transform: translateX(-50%);
+  color: #bcbfc7;
+  font-size: 14px;
+  pointer-events: none;
+}
+.orbit svg {
+  margin-right: 7px;
+}
+.swatches,
+#choose {
+  position: absolute;
+  bottom: 7%;
+}
+.swatches {
+  left: var(--pad);
+  display: flex;
+  gap: 12px;
+}
+.swatches button {
+  background: #ffffff09;
+  text-align: left;
+  color: #bbb;
+  padding: 10px 1.7vw;
+  border: 1px solid #fff4;
+  border-radius: 3px;
+  border-left: 5px solid var(--paint);
+  font-weight: 600;
+  font-size: 14px;
+}
+.swatches button:hover {
+  background: #ffffff20;
+}
+.swatches b {
+  display: block;
+  font: italic 800 28px var(--cond);
+  color: white;
+}
+.swatches button[aria-pressed='true'] {
+  background: white;
+  color: #16181d;
+}
+.swatches button[aria-pressed='true'] b {
+  color: #16181d;
+}
+#choose {
+  right: var(--pad);
+}
+@media (orientation: portrait) {
+  .specs {
+    top: 5%;
+  }
+  .specs h1 {
+    font-size: clamp(40px, 8vw, 64px);
+  }
+  .specs p {
+    font-size: 15px;
+  }
+  .carstats {
+    margin-top: 12px;
+    gap: 18px;
+  }
+  .carstats span + span {
+    padding-left: 18px;
+  }
+  .carstats b {
+    font-size: 20px;
+  }
+  .bay {
+    inset: 19% 0 28%;
+  }
+  .orbit {
+    left: 50%;
+    bottom: 29%;
+  }
+  .swatches {
+    right: var(--pad);
+    bottom: 15%;
+    gap: 8px;
+  }
+  .swatches button {
+    flex: 1;
+    padding: 6px 9px;
+  }
+  .swatches b {
+    font-size: 24px;
+  }
+  #choose {
+    bottom: 4%;
+    width: calc(100% - 2 * var(--pad) - 10px);
+    right: calc(var(--pad) + 5px);
+  }
+}
+@media (max-height: 540px) {
+  .specs {
+    top: 8%;
+  }
+  .swatches button {
+    padding: 4px 14px;
+  }
+  .swatches b {
+    font-size: 20px;
+  }
+  .carstats b {
+    font-size: 18px;
+  }
+  .specs p {
+    font-size: 14px;
+  }
+  .orbit {
+    display: none;
+  }
+  .bay {
+    bottom: 18%;
+  }
+  #choose {
+    font-size: 20px;
+    height: 48px;
+  }
+}
