@@ -47,10 +47,26 @@ Each stage has one Stage node. The selected road is projected to local metres, s
 
 The game stores surface sections in road order using their end fractions along the course. A Cypher query orders them by fraction. Rendering and physics look up the same sections by distance on the smoothed stage, including when reversing. Older courses with only a surface name get one section covering the entire route.
 
-The preview queries the graph for climb, descent and turn count. The race uses two timing gates at thirds of the route. Pace calls come from changes in heading, graded from 1 for a tight turn to 6 for a gentle bend. A Cypher query returns the upcoming call and the span of road on which it applies. While the car stays in this interval, only the distance to the call needs updating. Crossing a boundary in either direction runs the query again.
+The preview queries the graph for climb, descent and turn count. The race uses two timing gates at thirds of the route. Pace calls come from changes in heading, graded from 1 for a tight turn to 6 for a gentle bend. A Cypher query returns the upcoming call and the span of road on which it applies. While the car stays in this interval, only the distance to the call needs updating. For a compound bend, `noteAt(distance, true)` keeps a second interval for the following call. Alternating between the two lookups reuses both intervals. Crossing a boundary in either direction runs the query again.
 
 `finish(seconds, splits)` writes a Run and its elapsed times at the timing gates. The fastest run supplies both the personal best and its splits. A replacement best is checked again in a single IndexedDB transaction in case another tab has finished the same course.
 
 IndexedDB holds the custom course payload, including preferences, match statistics, surface sections, terrain, compressed imagery and the geographic route, plus a small stage catalog and personal records. Reopening a stage rebuilds the graph and seeds its previous best run. Closing the active graph frees its WebAssembly handle. Clearing this site's data removes saved stages and times. If storage is blocked, the race can retain a personal best in memory for the session.
 
 Run `node --test --test-isolation=none src/graph/*.test.js` to exercise the graph against the installed WebAssembly engine.
+
+## Optional stage coaching
+
+[ADR 0019](../../docs/adr/ADR/0019.md) proposes local analysis of completed runs. With **Stage coach** on, [the sampler](telemetry.js) counts collisions at 120 Hz and samples driving inputs and tyre behaviour at 10 Hz. A turn starts up to 80 metres before its pace-note apex and ends up to 30 metres after it. Adjacent turns split at the midpoint when close together. Remaining stretches count as straights. Each surface change starts a separate set of counters, even within the same turn.
+
+After recording the time, the game opens an analysis transaction in the same stage graph. A single Cypher batch adds the following paths. Each DrivingSample holds totals for one section and surface.
+
+```text
+(Driver)-[:COMPLETED]->(Run)-[:USED]->(ControlProfile)
+(Run)-[:TRAVERSED]->(Corner)-[:FOR_CALL]->(Note)-[:AT]->(Point)
+(Corner)-[:HAS_TELEMETRY]->(DrivingSample)-[:ON_SURFACE]->(Surface)
+```
+
+Cypher ranks sections by impacts, resets, time off the road, wheel lock, wheelspin and steering corrections. A correction counts when the steering input crosses from over 25% in one direction to over 25% in the other. The report can suggest a braking point from a clean pass through the same turn or identify a repeated impact within 30 metres. The game rolls back the transaction after reading the results. Timing data stays in the stage graph.
+
+The separate `relate-rally-coaching` IndexedDB database stores up to eight completed runs per stage in `history`, keyed by stage ID. Each entry contains the total time, control setup and section summaries. The results panel compares the current run with the previous fastest and lists recent setups in reverse chronological order. Raw inputs and sensor readings are discarded. With storage unavailable, the current run can still produce a report. **Clear coaching history** removes all stored coaching entries for this browser and origin. It preserves saved stages and personal bests.

@@ -1,0 +1,186 @@
+.pads-root {
+  position: absolute;
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  display: none;
+  pointer-events: none;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.pads-root[data-preview] {
+  display: block;
+  inset: 0;
+}
+@media (pointer: coarse), (any-pointer: coarse), (max-width: 900px) {
+  .pads-root {
+    display: block;
+  }
+}
+
+.pads-root .pad-key {
+  --pressure: 0;
+  --face: #10141c;
+  --rim: #ffffff80;
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  pointer-events: auto;
+  touch-action: none;
+  background: linear-gradient(#ffffff0a, #0002), var(--face);
+  color: white;
+  opacity: var(--pad-opacity);
+  box-shadow:
+    inset 0 0 0 1px var(--rim),
+    0 3px 10px #0003;
+  border: none;
+  border-radius: 10px;
+  font: 700 19px/1 var(--cond);
+  text-transform: uppercase;
+  text-shadow: 0 1px 4px #0006;
+}
+.pad-key > * {
+  pointer-events: none;
+}
+.pad-key.held,
+.pad-key.pressed {
+  --rim: white;
+  opacity: 1;
+}
+.pad-key[data-control='gas'] {
+  --face: #ee1d2c;
+  --rim: #ffffffb0;
+}
+.pad-key[data-control='shiftDown'],
+.pad-key[data-control='shiftUp'] {
+  font:
+    600 31px/1 'Barlow',
+    sans-serif;
+}
+.pad-key[data-control='reverse'] {
+  font: italic 800 17px/1 var(--cond);
+  gap: 1px;
+}
+.pad-key[data-control='reverse'] span {
+  width: min(42%, 25px);
+  border-radius: 4px;
+  padding: 4px 0 5px;
+  color: #b5b9bf;
+}
+.pad-key[data-reverse='true'] .pad-r,
+.pad-key[data-reverse='false'] .pad-d,
+.pad-key:is([data-control='left'], [data-control='right'], [data-control='hand']).pressed,
+.pad-key:is([data-control='shiftUp'], [data-control='shiftDown']).held {
+  background: var(--red);
+  color: white;
+}
+.pad-key[data-control='reverse'].held {
+  --face: #454957;
+}
+
+.pad-key[data-control='pad'] {
+  --r: 16px;
+  cursor: ew-resize;
+}
+.pad-key[data-control='pad'].compact {
+  --r: 13px;
+}
+.pad-track {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  padding: 0 3px;
+}
+.pad-track i {
+  flex: 1;
+  height: 10px;
+  background:
+    linear-gradient(#ffffffa0, #ffffffa0) center / 100% 2px no-repeat,
+    repeating-linear-gradient(to right, #ffffff80 0 1px, transparent 1px 9px);
+}
+.pad-grip {
+  position: absolute;
+  left: calc(50% + (50% - var(--r) - 4px) * var(--pressure));
+  transform: translateX(-50%);
+  width: calc(2 * var(--r));
+  aspect-ratio: 1;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 1px 6px #0008;
+  display: grid;
+  place-items: center;
+}
+.pad-grip i {
+  width: 10px;
+  height: 13px;
+  background: repeating-linear-gradient(to right, white 0 2px, transparent 2px 4px);
+}
+.pad-caption {
+  position: absolute;
+  bottom: 7%;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+}
+.pad-key[data-control='wheel'] {
+  border-radius: 50%;
+}
+.pad-rim {
+  width: 100%;
+  transform: rotate(calc(var(--pressure) * 117deg));
+}
+.pad-key[data-control='wheel']:not(.held) .pad-rim,
+.pad-key[data-control='pad']:not(.held) .pad-grip {
+  transition: 0.09s ease-out;
+}
+
+.pad-key:is([data-control='gas'], [data-control='brake']) {
+  cursor: ns-resize;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 13px 0;
+}
+.pad-key.compact {
+  font-size: 16px;
+}
+.pad-fill {
+  position: absolute;
+  inset: 1px;
+  background: #ffffff59;
+  border-top: 3px solid white;
+  transform: translateY(calc(100% - 100% * var(--pressure)));
+}
+.pad-ticks {
+  width: 45%;
+  height: 48%;
+  background: repeating-linear-gradient(to bottom, #ffffff9c 0 3px, transparent 3px 9px);
+  clip-path: polygon(0 0, 100% 0, 62% 100%, 38% 100%);
+}
+.pad-digital .pad-key:is([data-control='gas'], [data-control='brake']) {
+  cursor: pointer;
+  justify-content: center;
+}
+.pad-digital .pad-ticks {
+  display: none;
+}
+.pad-key[data-control='rocker'] {
+  cursor: ns-resize;
+  background: linear-gradient(#e91b29 43%, #090c13 43% 57%, #10141c 57%);
+  flex-direction: column;
+  justify-content: space-around;
+}
+.pad-neutral {
+  position: absolute;
+  width: 40%;
+  height: 3px;
+  border-radius: 3px;
+  background: white;
+}
+.pad-key[data-control='rocker'] .pad-fill {
+  top: 0;
+  bottom: 50%;
+  transform: scaleY(var(--pressure));
+  transform-origin: bottom;
+}

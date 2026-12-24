@@ -91,10 +91,64 @@ const gripBySetup = {
   gravel: [0.78, 0.88, 0.71],
   dirt: [0.68, 0.79, 0.61],
 }
-// Reduced two-axle model. Longitudinal/lateral velocity in car coordinates,
-// lateral forces bounded by tire load, and yaw about the center of mass.
-// Frenet coordinates follow the route through switchbacks without jumping
-// to a physically close but topologically unrelated segment.
+const wheelbase = 2.55
+const frontArm = 1.22
+const rearArm = wheelbase - frontArm
+const gravity = 9.81
+const mass = [1250, 1280, 1230]
+const wheelRpm = (gear, speed) => ratios[gear - 1] * 4.6 * speed * 28.25
+const unit = (v) => clamp(v, 0, 1)
+
+// Forces are divided by total vehicle mass (m/s²). Each axle owns a share
+// of the normal load. Braking and propulsion compete for the same tyre
+// contact patch as cornering. Keep transient state out of the render loop.
+class Axle {
+  constructor(stiffness, relaxationLength) {
+    this.stiffness = stiffness
+    this.relaxationLength = relaxationLength
+    this.x = this.y = this.angle = this.lock = this.spin = this.rotation = 0
+    this.absActive = this.tcActive = false
+  }
+  roll(turn) {
+    this.rotation += turn * (1 - this.lock) * (1 + this.spin * 0.15)
+  }
+  solve(dt, speed, capacity, angle, demand, hand, settings) {
+    // The contact patch builds lateral force over distance. The rear takes
+    // longer to settle after a direction change (important for a flick).
+    this.angle = blend(this.angle, angle, unit((dt * Math.max(4, speed)) / this.relaxationLength))
+    const slip = Math.tanh(this.stiffness * this.angle)
+    let request = demand / capacity
+    // Preserve some steering authority under intervention. The mechanical
+    // handbrake acts on the rear after ABS and disconnects rear drive.
+    const target = 0.975 - 0.28 * slip ** 2
+    this.absActive = (settings.abs ?? true) && speed > 1 && request < -target
+    this.tcActive = (settings.tc ?? true) && request > target
+    if (this.absActive) request = -target
+    if (this.tcActive) request = target
+    request -= hand / capacity
+
+    // Excess longitudinal demand develops into lock or wheelspin. Sliding
+    // tyres lose peak friction and much of their lateral authority. Relax
+    // the loss over time so a brake release doesn't snap the tail in line.
+    const lock = unit((-request - 1) * 3) * unit(speed / 2)
+    const spin = unit((request - 1) * 2.5)
+    this.lock = blend(this.lock, lock, dt * (lock > this.lock ? 26 : 13))
+    this.spin = blend(this.spin, spin, dt * 13)
+    // In full lock the contact force points against travel regardless of
+    // steering. Resolve that vector in the same wheel axes as rolling grip.
+    const slide = Math.max(this.lock, this.spin)
+    const peakLoss = unit((Math.abs(this.angle) - 0.16) * 4)
+    const cornering = slip * (1 - 0.9 * this.spin) * (1 - 0.2 * peakLoss)
+    const x = blend(clamp(request, -1, 1), -Math.cos(angle), this.lock)
+    const y = blend(cornering, Math.sin(angle), this.lock)
+    const scale = (capacity * (1 - 0.22 * slide)) / Math.max(1, Math.hypot(x, y))
+    this.x = x * scale
+    this.y = y * scale
+  }
+}
+
+// Reduced two-axle model. Frenet coordinates follow the route through
+// switchbacks without jumping to a close but unrelated segment.
 export class Drive {
   constructor(road, model = 0) {
     this.road = road
@@ -110,7 +164,9 @@ export class Drive {
       v: 0,
       yaw: 0,
       steer: 0,
+      guidance: 0,
       gear: 1,
+      reverse: false,
       rpm: 1200,
       shift: 0,
       ax: 0,
@@ -120,72 +176,128 @@ export class Drive {
       impact: 0,
       spin: 0,
       off: false,
+      front: new Axle(9, 0.45),
+      rear: new Axle(10.8, 0.7),
+      frontLoad: rearArm / wheelbase,
+      slip: 0,
+      lock: 0,
+      spinSlip: 0,
+      absActive: false,
+      tcActive: false,
     })
   }
-  step(input, dt, assist) {
-    const { road } = this,
-      p = road.at(this.s),
-      delta = wrap(this.heading - p.h)
-    const gas = +input.gas,
-      brake = +input.brake,
-      hand = +input.hand
-    const speed = Math.abs(this.u),
-      reverse = brake && !gas && this.u <= 0.1
-    const mass = [1250, 1280, 1230][this.model]
-    const grip = gripBySetup[p.surface][this.model]
-    const mu = grip * (this.off ? 0.72 : 1)
-    this.shift -= dt
-    if (this.shift <= 0) {
-      if (this.rpm > 7350 && this.gear < 6) {
-        this.gear++
-        this.shift = 0.12
-      } else if (this.rpm < 3540 && this.gear > 1) {
-        this.gear--
-        this.shift = 0.08
+  gearbox(shift, dt, speed, gas, manual) {
+    this.shift = Math.max(0, this.shift - dt)
+    if (!this.reverse && !this.shift) {
+      const change = manual ? Math.sign(shift || 0) : this.rpm > 7350 ? 1 : this.rpm < 3540 ? -1 : 0
+      const next = this.gear + change
+      if (change && next >= 1 && next <= ratios.length && (change > 0 || wheelRpm(next, speed) < 7900)) {
+        this.gear = next
+        this.shift = change > 0 ? 0.12 : 0.08
       }
     }
-    if (this.u < 0) this.gear = 1
-    const ratio = ratios[this.gear - 1] * 4.6
-    this.rpm = clamp(blend(this.rpm, Math.max(1200 + gas * 1400, speed * ratio * 28.25), dt * 18), 1150, 8100)
-    const power =
-      gas *
-      (this.shift > 0 ? 0.18 : 1) *
-      Math.min(8.9, 211000 / (mass * Math.max(speed, 1))) *
-      (this.rpm > 7920 ? 0.5 : 1)
+    const rpm = wheelRpm(this.gear, speed)
+    const target = Math.max(1200 + gas * 1400, rpm * (1 + this.spinSlip * 0.15))
+    this.rpm = clamp(blend(this.rpm, target, dt * 18), 1150, 8100)
+    // Limit both wheel torque (gear-dependent) and power. An early manual
+    // upshift costs acceleration. Holding a gear reaches the rev limiter.
+    const torque = this.reverse ? 5.3 : Math.min(9.2, 3.65 * ratios[this.gear - 1])
+    const power = 211000 / (mass[this.model] * Math.max(speed, 1))
+    return gas * (this.shift > 0 ? 0.18 : 1) * Math.min(torque, power) * unit((8000 - rpm) / 300)
+  }
+  steering(side, hand, speed, dt, assist, counter) {
+    const limit = 0.545 / (1 + 0.0038 * speed * speed)
+    let angle = side * limit
+    if (this.u > 2 && !this.reverse) {
+      // Give deliberate slides and driver corrections priority over the
+      // racing line. Countersteer support follows rear slip, not road shape.
+      const drift = unit((Math.abs(this.rear.angle) - 0.055) * 10)
+      const weight = assist === 'strong' ? 1 : assist === 'light' ? 0.5 : 0
+      if (weight && hand < 1 && drift < 1) {
+        const ahead = this.road.at(this.s + speed * 0.52 + 3)
+        const guide = wrap(ahead.h - this.heading) * 0.34 - this.d * 0.023
+        const fade = (1 - drift) * (1 - hand) * (1 - Math.abs(side))
+        // Never turn against intentional opposite lock.
+        if (side * this.rear.angle >= 0 || guide * side >= 0) {
+          angle += clamp(guide, -limit * 0.46, limit * 0.46) * weight * fade
+        }
+      }
+      if (counter && drift && side * this.rear.angle <= 0) {
+        angle -= clamp(this.rear.angle * 0.65, -0.16, 0.16) * drift * (1 - hand) * (1 - Math.abs(side))
+      }
+    }
+    angle = clamp(angle, -0.55, 0.55)
+    this.guidance = angle - side * limit
+    const rate = angle * this.steer < 0 ? 3.4 : 2.55
+    this.steer += clamp(angle - this.steer, -dt * rate, dt * rate)
+  }
+  step(input, dt, settings = {}) {
+    const { road, front, rear } = this,
+      p = road.at(this.s),
+      delta = wrap(this.heading - p.h)
+    const gas = unit(input.gas || 0),
+      brake = unit(input.brake || 0),
+      hand = unit(input.hand || 0)
+    // Shift and reverse are discrete requests, consumed for one step only.
+    if (input.reverse && Math.hypot(this.u, this.v) < 0.5 && gas === 0) {
+      this.reverse = !this.reverse
+      this.gear = 1
+      this.shift = 0
+      this.u = this.v = this.yaw = 0
+    }
+    const speed = Math.abs(this.u)
+    const drive = this.gearbox(input.reverse ? 0 : input.shift, dt, speed, gas, settings.manual)
+    const direction = this.reverse ? -1 : 1
+    const assist = settings === true ? 'strong' : settings.assist
+    this.steering(clamp(input.side || 0, -1, 1), hand, speed, dt, assist, settings.counter)
+
+    // Braking loads the front axle. Lagged contact acceleration models
+    // pitch, and the extra load on the outside tyres reduces total grip.
+    const mu = gripBySetup[p.surface][this.model] * (this.off ? 0.72 : 1)
+    const capacity = mu * gravity * Math.cos(p.slope) * (1 - 0.06 * unit((this.ay / gravity) ** 2))
+    this.frontLoad = rearArm / wheelbase - clamp(this.ax * 0.017, -0.17, 0.17)
+    const rolling = Math.max(4, speed)
+    const frontAngle = (this.u / rolling) * this.steer - Math.atan2(this.v + frontArm * this.yaw, rolling)
+    const rearAngle = -Math.atan2(this.v - rearArm * this.yaw, rolling)
+    // Rear-biased AWD and front-biased service brakes. Overlapping pedals
+    // can brake the front and drive the rear even with zero net thrust.
+    const engine = (1 - gas) * (1 - brake) * (0.4 + this.rpm / 10000) * unit(speed)
+    const service = 13.2 * brake
+    const frontDemand = drive * 0.39 - (service * 0.66 + engine * 0.5)
+    const rearDemand = drive * 0.61 * (1 - hand) - (service * 0.34 + engine * 0.5)
+    front.solve(dt, speed, capacity * this.frontLoad, frontAngle, frontDemand, 0, settings)
+    rear.solve(dt, speed, capacity * (1 - this.frontLoad), rearAngle, rearDemand, 6.6 * hand, settings)
+    this.absActive = front.absActive || rear.absActive
+    this.tcActive = front.tcActive || rear.tcActive
+    this.lock = Math.max(front.lock, rear.lock)
+    this.spinSlip = Math.max(front.spin, rear.spin)
+    this.slip = unit(Math.max(Math.abs(front.angle), Math.abs(rear.angle)) / 0.23) * unit((speed - 2) / 5)
+
+    // Rotate the steered axle forces into body coordinates. The slope
+    // accelerates the chassis but does not itself cause pitch transfer.
+    const sin = Math.sin(this.steer)
+    const cos = Math.cos(this.steer)
+    const lateral = front.y * cos + direction * front.x * sin
+    const longitudinal = direction * (front.x * cos + rear.x)
     const resistance = this.u * (0.017 + speed * 0.00045 + (this.off ? 0.32 : 0))
-    const decel = hand * 5.2 + (!reverse && brake ? 11 : 0) + (gas || reverse ? 0 : 0.64)
-    const traction = clamp(power - reverse * 5.3 - clamp(this.u / dt, -decel, decel), -mu * 10, mu * 9.3)
-    const steerLimit = 0.545 / (1 + 0.0038 * speed * speed)
-    const assistAngle =
-      assist && speed > 2 && this.u > 0
-        ? clamp(
-            wrap(road.at(this.s + speed * 0.52 + 3).h - this.heading) * 0.34 - this.d * 0.023,
-            -steerLimit * 0.46,
-            steerLimit * 0.46,
-          )
-        : 0
-    const steer = clamp(input.side * steerLimit + assistAngle, -0.55, 0.55)
-    this.steer += clamp(steer - this.steer, -dt * 2.25, dt * 2.25)
-    const slipFront = this.steer - Math.atan2(this.v + 1.22 * this.yaw, Math.max(4, speed))
-    const slipBack = -Math.atan2(this.v - 1.33 * this.yaw, Math.max(4, speed))
-    const transfer = clamp(this.ax * 0.016, -0.13, 0.13)
-    const lateral = Math.sqrt(Math.max(0.19, (mu * 9.81) ** 2 - 0.72 * traction ** 2))
-    const front = lateral * (0.522 - transfer) * Math.tanh(9 * slipFront)
-    const rear = lateral * (0.478 + transfer) * (hand ? 0.3 : 1) * Math.tanh(10.8 * slipBack)
-    const a = traction - resistance - 9.81 * Math.sin(p.slope) * Math.cos(delta)
-    const fy = front + rear
-    const kinematic = (this.u * Math.tan(this.steer)) / 2.55
-    const f = clamp((this.u - 4) / 5, 0, 1)
-    this.yaw = blend(
-      kinematic,
-      clamp(this.yaw + dt * ((1.22 * front - 1.33 * rear) / 1.52 - this.yaw * 0.36), -1.65, 1.65),
-      f,
-    )
-    this.v = blend(kinematic * 1.25, clamp(this.v + (fy - this.yaw * this.u) * dt, -10, 10), f)
-    this.u = clamp(this.u + (a + this.yaw * this.v) * dt, -9, 57)
-    if (!gas && !brake && speed < 0.055) this.u = 0
-    this.ax = blend(this.ax, a, dt * 8)
-    this.ay = blend(this.ay, fy, dt * 8)
+    const a = longitudinal - resistance - gravity * Math.sin(p.slope) * Math.cos(delta)
+    // At walking pace and in reverse, relax towards rolling geometry.
+    // Blend the body-frame rotation terms with the lateral forces so an
+    // imposed kinematic turn cannot feed energy into forward motion.
+    const kinematic = (this.u * Math.tan(this.steer)) / wheelbase
+    const dynamic = unit((this.u - 3) / 5)
+    const settle = (1 - dynamic) * dt * 18
+    const yawRate = (frontArm * lateral - rearArm * rear.y) / 1.52 - this.yaw * 0.38
+    const fy = lateral + rear.y
+    const next = this.u + (a + dynamic * (this.yaw * this.v - front.y * sin)) * dt
+    const side = this.v + (fy - this.yaw * this.u) * dt * dynamic
+    this.yaw = blend(clamp(this.yaw + yawRate * dt * dynamic, -1.65, 1.65), kinematic, settle)
+    this.v = blend(clamp(side, -10, 10), kinematic * rearArm, settle)
+    this.u = this.reverse ? clamp(next, -9, 0) : clamp(next, 0, 57)
+    if (!gas && speed < 0.055) this.u = 0
+    if (!this.u) this.yaw = this.v = 0
+    this.ax = blend(this.ax, this.u ? longitudinal - dynamic * front.y * sin : 0, dt * 8)
+    this.ay = blend(this.ay, this.u ? fy : 0, dt * 8)
     this.pitch = 0.004 * this.ax
     this.roll = 0.006 * this.ay
     this.heading += this.yaw * dt
@@ -206,6 +318,9 @@ export class Drive {
       this.impact = clamp(hit / 8, 0, 1)
     }
     if (!this.s && along < 0) this.u = 0
-    this.spin += (this.u * dt) / 0.338
+    const turn = (this.u * dt) / 0.338
+    this.spin += turn
+    front.roll(turn)
+    rear.roll(turn)
   }
 }

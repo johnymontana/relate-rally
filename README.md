@@ -46,17 +46,56 @@ Check the elevation profile and data sources, reverse the direction if desired, 
 
 **Garage** lets you rotate the car and zoom with a pinch or scroll. Choose Works **Shortest Path**, Alpine **Spanning Tree** or Tarmac **Euler Circuit**. The fictional Relate and Neo4j liveries highlight each graph on the hood. The choice carries into the next race. The three variants share one chassis with different suspension heights, tires, bodywork, mass and surface grip. The fixed main-menu illustration is separate from the rendered race.
 
-| Action | Keyboard | Touch |
-| --- | --- | --- |
-| Accelerate | W or Up | Gas |
-| Steer | A and D or Left and Right | Hold the arrows |
-| Brake, then reverse | S or Down | Hold Brake |
-| Handbrake | Space | Brake disc |
-| Cycle chase, far and hood views | C | Camera |
-| Return to the road | R | Reset |
-| Pause, resume, restart or leave | Esc or P | Pause |
+## Driving
 
-The clock starts on throttle after the countdown. Pace notes show distance and a bend grade from 1 (tight) to 6 (gentle). Brake before entering tight turns. Barrier impacts carry a two-second penalty with a one-second cooldown. Resetting the car adds three seconds. The timing gates at one third and two thirds show cumulative time or a comparison with the best run. Steering assist, units, engine audio, camera and graphics can be changed in Settings.
+Start with **Settings → Controls** to try the controls before a timed run. The practice area shows steering direction and pedal percentages. You can reopen it from **Pause → Driving settings**. On a phone, start in landscape with the **Sport** profile and split pedals.
+
+| Action | Touch | Keyboard | Standard gamepad |
+| --- | --- | --- | --- |
+| Steer | Slide from your landing point on the thumb pad | A / D or Left / Right | Left stick |
+| Accelerate | Press higher on Gas for more power | W or Up | Right trigger |
+| Brake | Vary height on Brake | S or Down | Left trigger |
+| Select reverse or drive | R/D | V | B |
+| Handbrake | Hold the brake disc, then release | Space | A |
+| Shift down / up in manual | − / + | Q / E | Left / right bumper |
+| Camera / reset | Camera / reset arrow | C / R | On-screen tools |
+| Pause / resume | Pause / Resume | Esc or P | Start |
+
+**Reverse** is deliberate. Stop, lift off the gas and select R. Use gas to back up. Brake to stop and select D to move forward again. Holding the brake keeps the car stopped.
+
+### Set up your phone
+
+- **Steering** defaults to a relative thumb pad with a 4% dead zone and a gentle response near centre. Lift to straighten. Wheel follows an arc around the rim. Arrows build lock while held and allow a slide between directions. Adjust sensitivity, dead zone and self-centring in Controls.
+- **Tilt** frees both thumbs for pedals. Allow motion access from a secure browser, hold the phone at your normal driving angle and roll it like a steering wheel. Use Centre tilt in practice. Resuming or rotating the screen sets a fresh centre. If the sensor is blocked or stops reporting, thumb steering takes over.
+- **Pedals** default to split analog controls. Slide sideways to transfer pressure or use separate fingers to hold both. Rocker puts gas above a neutral band and brake below it. Buttons give full pressure without dragging. Tilt places independent pedals at opposite sides.
+- **Layout** mirrors the pads and adjusts size, opacity, height and distance from the edges. Controls leave room for instruments and device safe areas. Settings persist in this browser when local storage is available.
+- **Handling** offers Beginner with strong road guidance, countersteer help, ABS and traction control. Sport uses light guidance and ABS. Simulation uses sequential manual gears with all four aids off. Adjust any aid or the gearbox independently.
+- **Game** adjusts units, camera, camera motion and sound. Vibration is opt-in where available and cues shifts, lock or ABS, rough surfaces and impacts. The graphics detail setting is available from the main menu.
+
+The clock starts on throttle after the countdown. A pace call gives direction, distance and a grade from 1 (tight) to 6 (gentle). **Into** previews a linked bend. The surface label warns of approaching changes. The lower bar shows steering position and simultaneous brake and gas demand. **LOCK**, **SPIN** and **SLIDE** indicate tyre behaviour. **ABS**, **TC** and **ASSIST** mark intervention.
+
+Barrier impacts add two seconds with a one-second cooldown. Resetting adds three seconds. Timing gates at one third and two thirds show cumulative time or the difference from your personal best.
+
+### Practise rally techniques
+
+| Technique | What to try | What to watch |
+| --- | --- | --- |
+| Threshold braking | With ABS off, increase brake pressure in a straight line. Ease off at LOCK, then squeeze again. | Find the highest useful pressure on each surface. Gravel reaches its limit sooner. |
+| Trail braking | Approach a tight turn under braking. Gradually reduce pressure as you add steering. | The front stays loaded during turn-in. Holding too much brake uses up steering grip. |
+| Left-foot braking | Use tilt or a second finger on split pedals. Hold modest gas and briefly apply the brake. | The front can slow while the rear is still driving. Compare corner rotation and exit speed. |
+| Throttle steering | Lift smoothly to tighten a line. Add power as you open the steering. | On loose ground, excessive power can spin the rear and rotate the car further. |
+| Scandinavian flick | On a loose approach with room, steer briefly away, lift and reverse steering into the corner. | The change of direction builds yaw. Catch the slide early with opposite lock. |
+| Handbrake hairpin | Slow first, turn in and briefly hold the disc. Release as the rear rotates. | Rear wheels can lock even with ABS. Straighten and feed in power to leave the turn. |
+| Countersteer | Steer toward the sliding rear, then unwind as the slide subsides. | A late release can start a second slide in the opposite direction. |
+| Manual shifting | Shift up near the red band or short-shift on loose exits. Shift down under braking. | Torque dips during shifts. The gearbox rejects a downshift that would over-rev the engine. |
+
+Try the first tight right on Camp d’Argent, downhill braking on Route de Moulinet, linked turns on Col de Turini and a custom stage with both asphalt and gravel. Change one setting per attempt. For technique background see DirtFish on [throttle steering](https://dirtfish.com/learn/how-to/how-to-throttle-steer/), [surface changes](https://dirtfish.com/learn/how-to/how-to-drive-on-gravel-vs-asphalt/) and [handbrake turns](https://dirtfish.com/learn/how-to/how-to-do-a-handbrake-turn/).
+
+### Stage coach
+
+Enable **Settings → Game → Stage coach** before starting. After a finish, expand **Corner breakdown** for braking points, steering corrections and time spent sliding, overlapping pedals or locking wheels. A turn spanning two surfaces can appear twice. **Compare setups** shows recent runs, including steering, aids and time. Repeated impacts and clean earlier braking points can inform the next tip.
+
+Coaching is off by default. [Relate analyses the run](src/graph/README.md#optional-stage-coaching) at the finish. The last eight completed coached runs per stage stay in this browser. No raw sensor stream is stored. Restarting, abandoning or changing the driving setup during a timed attempt discards that attempt’s coaching. **Clear coaching history** preserves courses and personal records. Turn coaching off separately to stop future collection.
 
 ## Data and simulation limits
 
@@ -64,7 +103,7 @@ The clock starts on throttle after the countdown. Pace notes show distance and a
 - The builder accepts areas up to 15 km per side and looks for a connected stage 300 m to 8 km long. The browser searches a bounded sample of endpoint pairs on large graphs, so an exact match is not guaranteed. Very dense selections may need a smaller box. The race renders the chosen corridor. Surface and elevation estimates depend on the available data. Where surface tags are missing, the builder estimates them from road class and track grade and reports the estimated share.
 - For live builds the browser can use IGN in France, USGS 3DEP in the contiguous United States, global Mapzen terrain and Sentinel-2 imagery from EOX. Reported grid spacing describes the sampled output. Native survey resolution varies. Network failures can produce a labeled practice route, simulated elevation or no imagery. The interface shows the sources used.
 - Explicit searches can send a name to Nominatim. Street maps request OpenStreetMap tiles. A live build sends geographic extents to Overpass and the elevation and imagery providers. These public services have coverage and rate limits. Review their usage policies before a high-traffic deployment.
-- The driving model uses 120 Hz steps, engine power and automatic gearing, acceleration-dependent axle loads, tire slip and surface grip, gradients, a handbrake and road-edge contact. It is a simplified simulation. The car is constrained to the stage corridor. Trees, rocks, barriers and race gates are generated scenery. The game uses dry conditions and exterior models with a hood view.
+- The 120 Hz simulation shares the grip available to each axle between braking, drive and cornering. It estimates weight transfer, tyre slip, wheelspin and lock. It approximates differential and suspension behaviour and groups the two wheels on each axle. The car is constrained to the stage corridor. Trees, rocks, barriers and race gates are generated scenery. The game uses dry conditions and exterior models with a hood view.
 - GPU performance varies, especially on older phones and software-rendered browsers. Low graphics removes dynamic shadows and reduces scenery. Auto can reduce rendering resolution when frames are slow.
 
 ## Code and checks
@@ -83,4 +122,4 @@ npm run smoke
 npm run smoke -- --portable
 ```
 
-The smoke checks use Playwright Chromium. Install its browser with `npx playwright install chromium` or set CHROMIUM_PATH to an installed Chromium executable. They disable external requests and exercise preference changes, partial matches, reversal, mixed surfaces, persistent selection, touch driving and restart. The portable check delivers only the HTML bytes from a temporary local origin. The unit tests include simulated drives of all four stages and the real Relate engine.
+The smoke checks use Playwright Chromium. Install its browser with `npx playwright install chromium` or set CHROMIUM_PATH to an installed Chromium executable. They disable external requests and exercise preference changes, partial matches, reversal, mixed surfaces, persistent selection, simultaneous touch steering and pedal pressure, finger cancellation, manual shifts, deliberate reverse and restart in portrait and landscape. The portable check delivers only the HTML bytes from a temporary local origin. The unit tests include simulated drives of all four stages on all three profiles, identical touch replays across 30–144 fps, manoeuvre tests, sensor and vibration mocks, and the real Relate engine. A physical phone is needed to assess grip position, sensor drift, vibration strength and end-to-end input latency.

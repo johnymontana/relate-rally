@@ -1,4 +1,5 @@
 import { openDB } from 'idb'
+import { clearTelemetry } from './telemetry.js'
 
 let dbPromise
 function storage() {
@@ -59,10 +60,14 @@ export async function listCourses() {
 }
 
 export async function deleteCourse(id) {
+  if (id == null) throw new Error('A course ID is required.')
   const stores = ['catalog', 'courses', 'records']
   const tx = (await storage()).transaction(stores, 'readwrite')
   await Promise.all([...stores.map(name => tx.objectStore(name).delete(id)), tx.done])
   volatileRecords.delete(id)
+  // The independent coaching store may be blocked even after deleting the
+  // course. Keep the explicit clear-history action available for retries.
+  await clearTelemetry(id).catch(() => {})
 }
 
 // Practice still works in private or sandboxed browsers without storage.

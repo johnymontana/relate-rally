@@ -1,3 +1,4 @@
+import { preferences } from './controls.js'
 import {
   Volume2,
   VolumeX,
@@ -97,15 +98,7 @@ export const store = (key, value) => {
     localStorage.setItem('rally.' + key, JSON.stringify(value))
   } catch {}
 }
-export const prefs = {
-  sound: true,
-  units: 'km',
-  camera: 0,
-  quality: 'auto',
-  assist: true,
-  livery: 0,
-  ...saved('settings', {}),
-}
+export const prefs = preferences(saved('settings', {}))
 export const distance = (m) => (m / (prefs.units === 'km' ? 1000 : 1609.344)).toFixed(2) + ' ' + prefs.units
 export const percentage = (share) => (share > 0 && share < 0.005 ? '<1' : Math.round(share * 100)) + '%'
 export function surfaceSummary(surfaces) {

@@ -2,28 +2,35 @@ import * as T from 'three'
 import { icon, button, prefs, clock, esc, save, notify, distance } from './ui.js'
 import { Drive, project, Road, blend, wrap, clamp } from './drive.js'
 import { buildGraph } from './graph/index.js'
+import { setupFields } from './graph/telemetry.js'
 import { screen, vehicle, low, canvasTexture } from './graphics.js'
 import { world } from './world.js'
 import { motor } from './sound.js'
+import { Driver, gamepad, keyboard, tick, idle } from './controls.js'
+import { motionSteering, hapticFeedback } from './motion.js'
+import { openSettings } from './settings.js'
+import { mountPads } from './pads.js'
+import { instruments, debrief } from './instruments.js'
 import './race.css'
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 const cameras = ['Chase', 'Far chase', 'Hood']
 function hud(name, graph) {
-  const touch = (key, label, content) =>
-    `<button class="touch-key" data-control="${key}" aria-label="${label}">${content}</button>`
   return `<div class="drive-hud">
     <div class="stage-time"><small>${esc(name)}</small><strong id="time">00:00.000</strong><span id="best"></span></div>
-    <div class="pace"><div id="turn"></div><small id="meters"></small></div>
+    <div class="pace"><div id="turn"></div><small id="meters"></small><div id="after"></div></div>
     <div class="race-tools">${button('respawn', 'Reset car (R)', 'RotateCcw')}${button('cam', 'Camera (C)', 'Camera')}${button('pause', 'Pause (Esc)', 'Pause')}</div>
-    <div class="readout"><div class="dial"><b id="gear">1</b><strong id="kmh">0</strong> <small>${prefs.units === 'km' ? 'KM/H' : 'MPH'}</small></div>
-    <div class="tach"><div></div></div></div>
+    <span id="surface"></span>
+    <div class="readout">
+    <div class="contact"><b id="grip"></b></div>
+    <div class="dial"><b id="gear">1</b><strong id="kmh">0</strong> <small id="speed-unit">${prefs.units === 'km' ? 'KM/H' : 'MPH'}</small></div>
+    <div class="tach"><div></div></div>
+    <div class="axes"><i id="brake-meter"></i><i id="gas-meter"></i><b id="balance"></b></div></div>
     <div class="map-hud"><canvas id="mini" width="440" height="440"></canvas><span id="remaining">${distance(graph.length)} left</span></div>
     <span class="progress-rail"><i></i></span>
     <div class="signal"></div>
     <div class="start-help"><b>WASD</b> or <b>↑ ← ↓ →</b> Drive &nbsp; <b>Space</b> Handbrake</div>
-    <div class="pads steer">${touch('left', 'Steer left', icon('ChevronLeft', 36, 3))}${touch('right', 'Steer right', icon('ChevronRight', 36, 3))}</div>
-    <div class="pads drive">${touch('hand', 'Handbrake', icon('Disc3', 24))}${touch('brake', 'Brake or reverse', 'BRAKE')}${touch('gas', 'Accelerate', 'GAS')}</div>
+    <div class="pads-root"></div>
     <div class="shade" hidden></div></div>`
 }
 function minimap(canvas) {
@@ -106,27 +113,35 @@ function effects(scene) {
   }
 }
 function createCamera(camera, road) {
+  const compact = matchMedia('(any-pointer: coarse), (max-width: 900px)')
   let orbit, grade
   return (p, car, dt, reset) => {
     const near = prefs.camera === 0,
       hood = prefs.camera === 2
-    const back = hood ? -1 : near ? 6.25 : 9.3
+    // Leave the lower band clear for the touch instruments.
+    const clearance = compact.matches && !hood ? clamp((camera.aspect - 0.45) * 2, 0.25, 1) : 0
+    const back = hood ? -1 : (near ? 6.25 : 9.3) + clearance * 0.92
     const height = hood ? 1.26 : near ? 2.67 : 4.25
-    const heading = p.h + wrap(car.heading - p.h) * (hood ? 1 : 0.7)
+    const heading = p.h + wrap(car.heading - p.h) * (hood ? 1 : 0.52 + prefs.motion * 0.36)
     if (reset) {
       orbit = heading
       grade = p.slope
     }
-    orbit += wrap(heading - orbit) * Math.min(1, dt * (hood ? 30 : 9))
-    grade = blend(grade, p.slope, Math.min(1, dt * 8))
+    orbit += wrap(heading - orbit) * (1 - Math.exp(-dt * (hood ? 38 : 6 + 6 * prefs.motion)))
+    grade = blend(grade, p.slope, 1 - Math.exp(-dt * 9))
     const shake = car.impact * 0.068 + ((p.surface === 'asphalt' ? 0.005 : 0.013) * Math.abs(car.u)) / 20
-    const y = p.y + height - back * Math.sin(grade) + (Math.random() - 0.5) * shake
+    const y = p.y + height - back * Math.sin(grade) + (Math.random() - 0.5) * shake * prefs.motion
     camera.position.set(p.x - Math.sin(orbit) * back, y, p.z + Math.cos(orbit) * back)
     const ahead = road.at(car.s + 13)
     const look = hood ? 0 : clamp(wrap(ahead.h - orbit) * 0.085, -0.12, 0.12)
     const angle = orbit + look
-    camera.rotation.set(grade - (hood ? 0.062 : near ? 0.174 : 0.215), -angle, car.roll * 0.18, 'YXZ')
-    const fov = (near ? 57 : 60) + Math.abs(car.u) * 0.24
+    camera.rotation.set(
+      grade - (hood ? 0.062 : near ? 0.174 : 0.215) - clearance * 0.038,
+      -angle,
+      car.roll * 0.25 * prefs.motion,
+      'YXZ',
+    )
+    const fov = (near ? 57 : 60) + Math.abs(car.u) * 0.3 * prefs.motion
     camera.fov = clamp(fov * Math.max(1, 1 / Math.sqrt(camera.aspect)), 55, 92)
     camera.updateProjectionMatrix()
   }
@@ -168,21 +183,26 @@ export async function race(view, course, back, loading) {
   const $ = (s) => screenRoot.querySelector(s)
   const timer = $('#time'),
     speed = $('#kmh'),
-    meter = $('#meters'),
-    turn = $('#turn'),
+    showInstruments = instruments(screenRoot, graph),
     tach = $('.tach div'),
     gear = $('#gear'),
     track = $('.progress-rail i'),
     signal = $('.signal'),
     remain = $('#remaining')
+  const smallMap = matchMedia('(orientation: landscape) and (max-height: 570px), (max-height: 440px)')
   const map = minimap($('#mini')),
     help = $('.start-help'),
     overlay = $('.shade')
   const keys = new Set(),
-    pointers = new Map(),
+    driver = new Driver(prefs),
+    feedback = hapticFeedback(),
     events = new AbortController()
   const listen = (el, ev, func) => el.addEventListener(ev, func, { signal: events.signal })
-  const input = { gas: false, brake: false, side: 0, hand: false }
+  let pads,
+    sensor,
+    coach,
+    connected = false,
+    previousButtons = []
   let lastHit = -3,
     scaled = false,
     poorFrames = 0
@@ -192,10 +212,8 @@ export async function race(view, course, back, loading) {
     splits = [],
     cd = 3.05,
     last = 0,
-    remainder = 0,
     snap = true,
     launched = false,
-    currentCall = '',
     hintTime = 0,
     alive = true
   function bestTime() {
@@ -209,13 +227,62 @@ export async function race(view, course, back, loading) {
   }
   function clearInput() {
     keys.clear()
-    pointers.clear()
-    screenRoot.querySelectorAll('.pressed').forEach((b) => b.classList.remove('pressed'))
+    pads?.clear()
+    sensor?.stop()
+    sensor = null
+    driver.clear()
+    feedback.clear()
+  }
+  function attachPads() {
+    pads?.destroy()
+    pads = mountPads($('.pads-root'), prefs, (input, time) => {
+      if (pause) return
+      if (Object.values(input).some(Boolean)) coach?.device('touch')
+      driver.send('touch', input, time)
+    })
+  }
+  function monitorTilt() {
+    if (prefs.mode !== 'tilt') return
+    sensor = motionSteering(
+      prefs,
+      (side) => driver.send('tilt', { side }),
+      () => {
+        prefs.mode = 'pad'
+        save()
+        clearInput()
+        attachPads()
+        if (!launched) startCoach()
+        else stopCoach()
+        notify('Motion lost. Use the thumb pad to steer.')
+      },
+    )
+  }
+  function stopCoach() {
+    coach?.cancel()
+    coach = null
+  }
+  function startCoach() {
+    stopCoach()
+    coach = graph.telemetry(prefs)
+  }
+  function configure() {
+    const before = { ...prefs }
+    openSettings(() => {
+      if (!alive) return
+      const changed = [...setupFields, 'telemetry']
+      if (!launched) startCoach()
+      else if (changed.some((key) => before[key] !== prefs[key])) stopCoach()
+      $('#speed-unit').textContent = prefs.units === 'km' ? 'KM/H' : 'MPH'
+      attachPads()
+      snap = true
+    }, true)
   }
   function reset() {
     if (pause || complete || cd > 0) return
     car.reset(car.s)
+    coach?.reset()
     clearInput()
+    monitorTilt()
     snap = true
     if (launched) {
       elapsed += 3
@@ -226,6 +293,8 @@ export async function race(view, course, back, loading) {
   function restart() {
     car.reset()
     clearInput()
+    startCoach()
+    monitorTilt()
     bestTime()
     splits = []
     elapsed = 0
@@ -237,7 +306,6 @@ export async function race(view, course, back, loading) {
     hintTime = 0
     last = 0
     snap = true
-    remainder = 0
     overlay.hidden = true
     help.hidden = false
   }
@@ -247,8 +315,9 @@ export async function race(view, course, back, loading) {
     last = performance.now()
     overlay.hidden = true
     clearInput()
+    monitorTilt()
   }
-  function menu(finished = false, best = false) {
+  function menu(finished = false, best = false, report = null) {
     clearInput()
     pause = true
     sound.update(0, 0, true)
@@ -259,13 +328,17 @@ export async function race(view, course, back, loading) {
       ${
         finished
           ? `<p class="result">${clock(elapsed)}</p><div>${best ? 'New personal best' : 'Personal best ' + clock(graph.best)}</div>
-      <p class="split-times">S1 &nbsp;${clock(splits[0])} &nbsp; / &nbsp; S2 &nbsp;${clock(splits[1])}</p>`
-          : `<p>Brake early for low-numbered turns. Hold brake to reverse.</p>
-      <button id="resume" class="primary">Resume ${icon('Play')}</button>`
+      <p class="split-times">S1 &nbsp;${clock(splits[0])} &nbsp; / &nbsp; S2 &nbsp;${clock(splits[1])}</p>${debrief(report)}`
+          : `<p>To reverse, stop, release gas and tap R/D or press V. Resume to centre tilt.</p>
+      <button id="resume" class="primary">Resume ${icon('Play')}</button>
+      <button id="setup-race">${icon('Settings', 19)} Driving settings</button>`
       }
       <button id="restart">${icon('RotateCcw', 19)} Restart stage</button>
       <button id="exit">${icon('ArrowLeft', 20)} Exit to menu</button></div>`
-    if (!finished) $('#resume').onclick = resume
+    if (!finished) {
+      $('#resume').onclick = resume
+      $('#setup-race').onclick = configure
+    }
     $('#restart').onclick = restart
     $('#exit').onclick = back
   }
@@ -275,107 +348,122 @@ export async function race(view, course, back, loading) {
   async function finish() {
     complete = true
     pause = true
+    clearInput()
     sound.update(0, 0, true)
     const best = await graph.finish(elapsed, splits).catch(() => false)
-    if (alive) menu(true, best)
+    if (!alive) return
+    const report = await coach?.finish(elapsed).catch(() => null)
+    if (alive) menu(true, best, report)
   }
   $('#cam').onclick = changeCamera
   $('#respawn').onclick = reset
   $('#pause').onclick = toggle
+  const bindings = new Set([
+    'KeyA',
+    'KeyD',
+    'KeyW',
+    'KeyS',
+    'ArrowRight',
+    'ArrowLeft',
+    'ArrowUp',
+    'ArrowDown',
+    'Space',
+    'KeyQ',
+    'KeyE',
+    'KeyV',
+  ])
+  const modal = document.getElementById('modal')
   listen(window, 'keydown', (e) => {
-    if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault()
+    if (modal.open || e.metaKey || e.ctrlKey || e.altKey) return
+    if (!pause && bindings.has(e.code)) e.preventDefault()
     if (e.repeat) return
     if (['Escape', 'KeyP'].includes(e.code)) toggle()
     else if (!pause) {
-      keys.add(e.code)
       if (e.code === 'KeyC') changeCamera()
       if (e.code === 'KeyR') reset()
+      if (bindings.has(e.code)) {
+        keys.add(e.code)
+        coach?.device('keyboard')
+        driver.send('keys', keyboard(keys, e.code), e.timeStamp)
+      }
     }
   })
-  listen(window, 'keyup', (e) => keys.delete(e.code))
+  listen(window, 'keyup', (e) => {
+    if (keys.delete(e.code)) driver.send('keys', keyboard(keys), e.timeStamp)
+  })
   listen(window, 'blur', () => {
     if (!pause) menu()
   })
   listen(document, 'visibilitychange', () => {
     if (document.hidden && !pause) menu()
   })
-  screenRoot.querySelectorAll('[data-control]').forEach((b) => {
-    b.onpointerdown = (e) => {
-      e.preventDefault()
-      b.setPointerCapture(e.pointerId)
-      pointers.set(e.pointerId, b.dataset.control)
-      b.classList.add('pressed')
+  function pollGamepad() {
+    if (complete || document.hidden) return
+    let pad
+    try {
+      pad = navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard')
+    } catch {
+      // An embedding site can disable the Gamepad API.
     }
-    b.onlostpointercapture = (e) => {
-      pointers.delete(e.pointerId)
-      b.classList.remove('pressed')
+    if (!pad) {
+      if (connected) driver.send('gamepad', idle())
+      connected = false
+      previousButtons = []
+      return
     }
-    b.oncontextmenu = (e) => e.preventDefault()
-  })
-  function controls() {
-    const touch = [...pointers.values()]
-    input.gas = keys.has('KeyW') || keys.has('ArrowUp') || touch.includes('gas')
-    input.brake = keys.has('KeyS') || keys.has('ArrowDown') || touch.includes('brake')
-    input.hand = keys.has('Space') || touch.includes('hand')
-    const right = keys.has('KeyD') || keys.has('ArrowRight') || touch.includes('right')
-    const left = keys.has('KeyA') || keys.has('ArrowLeft') || touch.includes('left')
-    input.side = +right - left
+    const state = gamepad(pad, prefs, previousButtons)
+    previousButtons = state.pressed
+    connected = true
+    if (state.pause && !modal.open && document.hasFocus()) toggle()
+    if (pause) return
+    if (Object.values(state.input).some(Boolean)) coach?.device('gamepad')
+    driver.send('gamepad', state.input)
   }
-  function updateHUD() {
+  function updateHUD(input, time) {
     const metric = prefs.units === 'km'
     speed.textContent = Math.round(Math.abs(car.u) * (metric ? 3.6 : 2.23694))
-    gear.textContent = car.u < -0.4 ? 'R' : car.gear
+    gear.textContent = car.reverse ? 'R' : car.gear
     tach.style.transform = 'scaleX(' + car.rpm / 8100 + ')'
     timer.textContent = clock(elapsed)
     track.style.width = (100 * car.s) / road.length + '%'
-    const note = graph.noteAt(car.s)
-    const call = note.direction + note.grade
-    if (call !== currentCall) {
-      currentCall = call
-      turn.innerHTML =
-        note.direction === 'finish'
-          ? icon('Finish', 28)
-          : icon(note.direction === 'left' ? 'ArrowUpLeft' : 'ArrowUpRight', 30, 3) + note.grade
-      turn.style.background =
-        note.direction === 'finish'
-          ? '#14161b'
-          : note.grade < 3
-            ? '#e12c30'
-            : note.grade < 5
-              ? '#bc6502'
-              : '#008a61'
-    }
-    meter.textContent = metric
-      ? Math.round(note.distance) + ' m'
-      : Math.round(note.distance * 3.28084) + ' ft'
+    pads.display(car, input)
+    showInstruments(car, input, time)
     const surface = road.surfaceSpans.length > 1 ? ' · ' + road.surfaceAt(car.s) : ''
     remain.textContent = distance(road.length - car.s) + ' left' + surface
-    map(road, car.s, car.d, car.heading)
+    if (!smallMap.matches) map(road, car.s, car.d, car.heading)
     if (hintTime <= elapsed)
       signal.textContent = cd > 0 ? Math.ceil(Math.min(3, cd)) : !launched ? 'GO' : elapsed < 0.76 ? 'GO' : ''
     signal.classList.toggle('hint', hintTime > elapsed)
     help.hidden = launched || cd > 0
   }
   function draw(time) {
-    if (pause || !alive) return
+    if (!alive || complete) return
+    pollGamepad()
+    if (pause) return
     const frameTime = last ? Math.max(0, (time - last) * 0.001) : 0
     const dt = Math.min(0.25, frameTime)
     last = time
-    controls()
     cd -= frameTime
-    launched ||= cd <= 0 && input.gas
-    if (launched) {
-      remainder += dt
-      while (remainder >= 1 / 120 && car.s < road.length) {
-        car.step(input, 1 / 120, prefs.assist)
-        elapsed += 1 / 120
-        remainder -= 1 / 120
-        if (car.impact > 0.05 && elapsed - lastHit > 1) {
-          elapsed += 2
-          lastHit = elapsed
-          signal.textContent = 'Barrier +2 s'
-          hintTime = elapsed + 1
-        }
+    let hit = false
+    driver.advance(time, dt, (state, boundary) => {
+      // Each substep sees only controls available at its own timestamp.
+      if (cd + (time - boundary) / 1000 > 0) return
+      if (!launched && !state.gas) return
+      launched = true
+      const wasReverse = car.reverse
+      car.step(state, tick, prefs)
+      elapsed += tick
+      coach?.sample(car, state)
+      if (car.impact > 0.05 && elapsed - lastHit > 1) {
+        elapsed += 2
+        lastHit = elapsed
+        signal.textContent = 'Barrier +2 s'
+        hintTime = elapsed + 1
+        hit = true
+      }
+      if (state.reverse && wasReverse === car.reverse) {
+        signal.textContent = 'Stop and release gas'
+        hintTime = elapsed + 1
       }
       if (splits.length < 2 && car.s >= graph.splits[splits.length]) {
         const i = splits.length,
@@ -390,8 +478,11 @@ export async function race(view, course, back, loading) {
         hintTime = elapsed + 2.2
         splits.push(elapsed)
       }
-    }
-    updateHUD()
+      return car.s < road.length
+    })
+    const input = driver.value
+    updateHUD(input, time)
+    if (launched && prefs.haptics) feedback.update(car, road.surfaceAt(car.s), time, hit)
     sound.update(!launched && input.gas ? 4150 : car.rpm, +input.gas, false)
     // Avoid rendering an identical start scene while waiting for throttle.
     if (!launched && !snap) return
@@ -409,7 +500,7 @@ export async function race(view, course, back, loading) {
     model.root.rotation.set(p.slope, -car.heading, 0, 'YXZ')
     model.animate(car, input.brake || input.hand)
     environment(car.s)
-    smoke(car, p, input.hand, dt)
+    smoke(car, p, input.hand || car.lock > 0.2 || car.spinSlip > 0.25, dt)
     setCam(p, car, dt, snap)
     snap = false
     renderer.render(scene, camera)
@@ -420,6 +511,9 @@ export async function race(view, course, back, loading) {
     scaled = false
     poorFrames = 0
   })
+  attachPads()
+  startCoach()
+  monitorTilt()
   bestTime()
   draw(0)
   view.querySelector('.loading')?.remove()
@@ -427,6 +521,9 @@ export async function race(view, course, back, loading) {
   return () => {
     alive = false
     events.abort()
+    stopCoach()
+    clearInput()
+    pads.destroy()
     sound.stop()
     graph.close()
     close()

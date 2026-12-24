@@ -3,6 +3,7 @@ import wasmUrl from '@relate/relate-wasm/relate_bg.wasm?url'
 import { openStage } from './stage.js'
 import { record } from './storage.js'
 
+export { clearTelemetry } from './telemetry.js'
 export { saveCourse, loadCourse, listCourses, deleteCourse, getBest } from './storage.js'
 
 let engine

@@ -1,6 +1,7 @@
 import { RelateDb } from '@relate/relate-wasm'
 import { measure, paceNotes } from './course.js'
 import { saveRecord } from './storage.js'
+import { telemetry, analyseRun } from './telemetry.js'
 
 // The active stage owns its database. Throwing during construction drops the
 // entire partial graph. Replaying a stage can reuse the same open handle.
@@ -21,14 +22,15 @@ export function openStage({ id, name, surface, points, surfaceSpans }, previous)
     db = null
   }
 
-  function addRun({ seconds, splits, date }) {
+  let attempt = 0
+  function addRun({ seconds, splits, date }, number = 0) {
     query(
       `MATCH (s:Stage)
-      CREATE (r:Run {seconds:$seconds, date:$date})-[:ON]->(s)
+      CREATE (r:Run {seconds:$seconds, date:$date, attempt:$number})-[:ON]->(s)
       WITH s,r MATCH (s)-[:SPLIT]->(g)
       WHERE $times[g.sector-1] IS NOT NULL
       CREATE (r)-[:PASSED {elapsed:$times[g.sector-1]}]->(g)`,
-      { seconds, times: splits ?? [], date },
+      { seconds, times: splits ?? [], date, number },
     )
   }
   function fastest() {
@@ -87,11 +89,14 @@ export function openStage({ id, name, surface, points, surfaceSpans }, previous)
 
     if (previous) addRun(previous)
     let best = fastest()
-    let cue
+    const cues = []
 
-    // Read on crossing a call or reversing past one, never once per frame.
-    function noteAt(distance) {
+    // Separate cursors let the HUD preview the next bend without evicting
+    // the active call. Each refreshes only when leaving its own interval.
+    function noteAt(distance, preview = false) {
       const d = Math.max(0, Math.min(length, distance))
+      const index = preview ? 1 : 0
+      let cue = cues[index]
       if (!cue || d < cue.start || (d >= cue.meters && cue.direction !== 'finish')) {
         cue = query(
           `MATCH (:Stage)-[c:CALLS]->(n)-[:AT]->(p)
@@ -100,6 +105,7 @@ export function openStage({ id, name, surface, points, surfaceSpans }, previous)
           LIMIT 1`,
           { d },
         )[0]
+        cues[index] = cue
       }
       return { direction: cue.direction, grade: cue.grade, distance: cue.meters - d }
     }
@@ -107,7 +113,7 @@ export function openStage({ id, name, surface, points, surfaceSpans }, previous)
     async function finish(seconds, splits = null) {
       if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('Invalid finish time.')
       const run = { id, seconds, splits, date: Date.now() }
-      addRun(run)
+      addRun(run, ++attempt)
       const prior = best?.seconds ?? Infinity
       best = fastest()
       if (seconds >= prior) return false
@@ -141,6 +147,20 @@ export function openStage({ id, name, surface, points, surfaceSpans }, previous)
         return best?.splits ?? null
       },
       noteAt,
+      telemetry(settings) {
+        if (settings.telemetry !== true) return null
+        const number = attempt + 1
+        function analyse(run) {
+          if (!db || attempt !== number) return []
+          db.begin()
+          try {
+            return analyseRun(query, number, run)
+          } finally {
+            db.rollback()
+          }
+        }
+        return telemetry({ id, notes, samples, roadway, analyse }, settings)
+      },
       finish,
       profile,
       close,

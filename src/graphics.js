@@ -113,7 +113,10 @@ export async function vehicle(index) {
     root,
     car,
     animate(s, stop) {
-      wheels.forEach((w, i) => w.rotation.set(-s.spin, i < 2 ? -s.steer : 0, 0, 'YXZ'))
+      wheels.forEach((w, i) => {
+        const axle = i < 2 ? s.front : s.rear
+        w.rotation.set(-(axle?.rotation ?? s.spin), i < 2 ? -s.steer : 0, 0, 'YXZ')
+      })
       if (brake) brake.emissiveIntensity = stop ? 3.5 : 0.28
       const body = car.getObjectByName('Body')
       if (body) {

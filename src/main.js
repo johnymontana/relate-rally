@@ -6,6 +6,7 @@ import '@fontsource/barlow/latin-700.css'
 import '@fontsource/barlow/latin-800-italic.css'
 import '@fontsource/barlow/latin-900-italic.css'
 import './style.css'
+import { openSettings } from './settings.js'
 import {
   icon,
   esc,
@@ -62,76 +63,11 @@ function modal(title, content) {
   dialog.showModal()
 }
 function settings() {
-  const options = [
-    [
-      'units',
-      'Units',
-      [
-        ['km', 'Metric'],
-        ['mi', 'Imperial'],
-      ],
-    ],
-    [
-      'camera',
-      'Camera',
-      [
-        [0, 'Chase'],
-        [1, 'Far'],
-        [2, 'Hood'],
-      ],
-    ],
-    [
-      'quality',
-      'Graphics',
-      [
-        ['auto', 'Auto'],
-        ['low', 'Low'],
-        ['high', 'High'],
-      ],
-    ],
-    [
-      'assist',
-      'Steering assist',
-      [
-        [true, 'On'],
-        [false, 'Off'],
-      ],
-    ],
-    [
-      'sound',
-      'Engine sound',
-      [
-        [true, 'On'],
-        [false, 'Off'],
-      ],
-    ],
-  ]
-  modal(
-    'Settings',
-    options
-      .map(
-        ([k, title, choices]) =>
-          `<div class="rowopt"><span>${title}</span><div>${choices.map(([v, label]) => `<button data-key="${k}" data-val="${v}" aria-pressed="${prefs[k] === v}">${label}</button>`).join('')}</div></div>`,
-      )
-      .join('') +
-      `
-    <h3 class="controls-label">${icon('Keyboard')} Driving controls</h3>
-    <div class="legend"><b>WASD / Arrows</b> Drive &amp; reverse<b>Space</b> Handbrake<b>C / R</b> Camera / Reset car<b>Esc / P</b> Pause</div>
-    <p class="copy">On touchscreens, hold the steering arrows and pedals. Hold the brake at a standstill to reverse.</p>
-    <p class="copy"><a href="/geo/credits.html" target="_blank" rel="noopener">Map credits</a> · <a href="/licenses.txt" target="_blank" rel="noopener">Third-party licenses</a></p>`,
-  )
-  dialog.querySelectorAll('[data-key]').forEach(
-    (b) =>
-      (b.onclick = () => {
-        const { key, val } = b.dataset
-        prefs[key] = options.find((o) => o[0] === key)[2].find(([v]) => String(v) === val)[0]
-        b.parentNode.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b))
-        save()
-        mute()
-        drawHeader()
-        if (page === 'home') drawHome()
-      }),
-  )
+  openSettings(() => {
+    mute()
+    drawHeader()
+    if (page === 'home') drawHome()
+  })
 }
 function trackSVG(stage) {
   const path = stage.route

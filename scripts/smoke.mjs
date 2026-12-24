@@ -1,5 +1,6 @@
 // Run after npm run build. Optional CHROMIUM_PATH picks a system browser.
 import { chromium } from 'playwright'
+import { settingsChecks, drivingChecks } from './phone.mjs'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
 const server = await preview({ preview: { host: '127.0.0.1', port: 4173, open: false } })
@@ -40,6 +41,8 @@ try {
   await page.click('#dismiss')
   await page.click('#settings')
   await page.click('[data-val=low]')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await settingsChecks(page)
   await page.click('#dismiss')
   await page.setViewportSize({ width: 820, height: 1180 })
   await page.tap('.new')
@@ -101,14 +104,7 @@ try {
   await page.tap('#start')
   await page.waitForFunction(() => document.querySelector('.signal')?.textContent === 'GO')
   assert.match(await page.locator('#remaining').textContent(), /left · (asphalt|gravel)/)
-  const gas = await page.locator('[data-control=gas]').boundingBox()
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Input.dispatchTouchEvent', {
-    type: 'touchStart',
-    touchPoints: [{ x: gas.x + 12, y: gas.y + 12 }],
-  })
-  await page.waitForFunction(() => Number(document.getElementById('kmh')?.textContent) > 5)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await drivingChecks(page)
   await page.tap('#pause')
   await page.tap('#restart')
   await page.tap('#pause')
@@ -116,7 +112,7 @@ try {
   await page.waitForSelector('#start')
   assert.deepEqual(errors, [])
   console.log(
-    'Offline menu, three garage liveries, settings, Cypher routing, preferences, reverse, save, reload, mixed surfaces, touch driving and restart passed.',
+    'Offline menu, three garage liveries, settings, Cypher routing, preferences, reverse, save, reload, mixed surfaces, multi-touch, pressure, manual shifts, reverse gear, landscape controls and restart passed.',
   )
 } finally {
   await browser?.close()

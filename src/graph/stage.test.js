@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import init from '@relate/relate-wasm'
+import init, { RelateDb } from '@relate/relate-wasm'
 import { openStage } from './stage.js'
 import { record } from './storage.js'
 
@@ -23,10 +23,16 @@ test('Cypher path drives the road, timing gates and reversible pace notes', t =>
   assert.equal(g.length, 300)
   assert.deepEqual(g.profile(), { turns: 2, climb: 0, descent: 0 })
   assert.deepEqual(g.splits, [100, 200])
+  const execute = t.mock.method(RelateDb.prototype, 'execute')
   assert.deepEqual(g.noteAt(0), { direction: 'right', grade: 2, distance: 100 })
+  assert.deepEqual(g.noteAt(100.01, true), { direction: 'left', grade: 2, distance: 200 - 100.01 })
   assert.deepEqual(g.noteAt(35), { direction: 'right', grade: 2, distance: 65 })
+  assert.deepEqual(g.noteAt(101, true), { direction: 'left', grade: 2, distance: 99 })
+  assert.equal(execute.mock.callCount(), 2, 'displaying both calls again uses cached intervals')
   assert.deepEqual(g.noteAt(100), { direction: 'left', grade: 2, distance: 100 })
+  assert.deepEqual(g.noteAt(200, true), { direction: 'finish', grade: 0, distance: 100 })
   assert.deepEqual(g.noteAt(310), { direction: 'finish', grade: 0, distance: 0 })
+  assert.deepEqual(g.noteAt(100, true), { direction: 'left', grade: 2, distance: 100 })
   assert.equal(g.noteAt(-5).direction, 'right')
 })
 

@@ -23,18 +23,17 @@
 .map-hud,
 .signal,
 .start-help,
-.pads,
 .progress-rail {
   position: absolute;
 }
 .stage-time,
 .race-tools,
 .pace {
-  top: var(--edge);
+  top: max(var(--edge), env(safe-area-inset-top));
 }
 .stage-time,
 .map-hud {
-  left: var(--edge);
+  left: max(var(--edge), env(safe-area-inset-left));
 }
 .stage-time {
   display: grid;
@@ -68,7 +67,7 @@
   font-size: 12px;
 }
 .race-tools {
-  right: var(--edge);
+  right: max(var(--edge), env(safe-area-inset-right));
   display: flex;
   gap: 10px;
 }
@@ -92,7 +91,6 @@
 }
 .pace {
   border-radius: 5px;
-  overflow: hidden;
   box-shadow: 0 4px 14px #0004;
   min-width: 82px;
 }
@@ -123,7 +121,7 @@
   white-space: nowrap;
 }
 .readout {
-  right: var(--edge);
+  right: max(var(--edge), env(safe-area-inset-right));
   bottom: 6%;
   padding: 10px;
 }
@@ -187,8 +185,8 @@
 }
 .progress-rail {
   height: 4px;
-  right: var(--edge);
-  left: var(--edge);
+  right: max(var(--edge), env(safe-area-inset-right));
+  left: max(var(--edge), env(safe-area-inset-left));
   bottom: 3%;
   background: #fff5;
 }
@@ -256,51 +254,133 @@
   color: white;
   margin: 3px auto 6px;
 }
-.pads {
+#turn {
+  border-radius: 5px 5px 0 0;
+}
+#turn.tight {
+  padding: 5px 10px;
+  font-size: 39px;
+  box-shadow: inset 0 0 0 2px #fffc;
+}
+#after:not(:empty):not([hidden]) {
+  position: absolute;
+  left: calc(100% + 6px);
+  top: 0;
+  padding: 5px 8px;
+  background: #0b0e17dc;
+  border-radius: 4px;
+  display: grid;
+  grid-template-columns: auto auto;
+  place-items: center;
+  font: italic 800 22px var(--cond);
+}
+#after small {
+  grid-column: 1 / -1;
+  font:
+    700 10px 'Barlow',
+    sans-serif;
+  letter-spacing: 0.08em;
+}
+.contact {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+}
+#surface,
+#grip:not(:empty) {
+  white-space: nowrap;
+  text-transform: uppercase;
+  font: 700 15px/1 var(--cond);
+  letter-spacing: 0.07em;
+  padding: 4px 8px;
+  border-radius: 3px;
+  background: #0b0e17cf;
+}
+#grip:empty {
   display: none;
 }
-@media (pointer: coarse), (max-width: 900px) {
+#grip:not(:empty),
+#surface.changing {
+  color: #ffd588;
+}
+#grip {
+  grid-row: 1;
+}
+.axes {
+  position: relative;
+  display: flex;
+  background: #0b0e1799;
+  margin: 8px auto 0;
+  height: 4px;
+  border-radius: 3px;
+}
+.axes i {
+  width: 50%;
+  transform-origin: left;
+  background: #49eeae;
+}
+.axes #brake-meter {
+  transform-origin: right;
+  background: #ff3846;
+}
+#balance {
+  width: 5px;
+  height: 11px;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  background: white;
+  border-radius: 2px;
+  box-shadow: 0 1px 3px #000;
+}
+.debrief {
+  font-size: 15px;
+  text-align: left;
+  padding: 12px 14px;
+  background: #181c24d9;
+  border-radius: 6px;
+  margin: 12px 0;
+}
+.debrief h3 {
+  font: italic 800 25px var(--cond);
+  text-transform: uppercase;
+}
+.debrief p {
+  margin: 6px 0;
+}
+.debrief summary {
+  font-weight: 700;
+  padding: 12px 0;
+  cursor: pointer;
+}
+.debrief ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.debrief li {
+  padding: 9px 0;
+  line-height: 1.4;
+  border-top: 1px solid #fff2;
+}
+.debrief b {
+  text-transform: capitalize;
+}
+.pit {
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  max-height: calc(98% - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+}
+@media (pointer: coarse), (any-pointer: coarse), (max-width: 900px) {
   .drive-hud {
-    --edge: clamp(14px, 2.9vw, 28px);
+    --edge: clamp(10px, 2.5vw, 24px);
   }
   .start-help {
     display: none;
-  }
-  .pads {
-    display: flex;
-    gap: 10px;
-    bottom: max(6%, env(safe-area-inset-bottom));
-    align-items: end;
-  }
-  .steer {
-    left: var(--edge);
-  }
-  .drive {
-    right: var(--edge);
-  }
-  .touch-key {
-    background: #0b0f18ac;
-    border: 1px solid #fff6;
-    border-radius: 8px;
-    min-width: clamp(56px, 9vw, 95px);
-    height: clamp(66px, 10vw, 106px);
-    font: 700 19px var(--cond);
-    touch-action: none;
-  }
-  .touch-key[data-control='gas'] {
-    height: clamp(85px, 13vw, 125px);
-    background: #ef1d2ccc;
-  }
-  .touch-key[data-control='hand'] {
-    min-width: 52px;
-    height: 48px;
-    position: absolute;
-    right: 0;
-    bottom: calc(100% + 12px);
-  }
-  .touch-key.pressed {
-    background: white;
-    color: black;
   }
   .readout {
     left: 50%;
@@ -326,7 +406,7 @@
   }
   .map-hud {
     bottom: auto;
-    top: calc(var(--edge) + 65px);
+    top: calc(max(var(--edge), env(safe-area-inset-top)) + 86px);
   }
   .map-hud canvas {
     width: 104px;
@@ -348,8 +428,8 @@
     gap: 5px;
   }
   .race-tools button {
-    width: 38px;
-    height: 38px;
+    width: 46px;
+    height: 46px;
   }
   .pace {
     min-width: 60px;
@@ -361,38 +441,42 @@
   #meters {
     font-size: 12px;
   }
+  #turn.tight {
+    font-size: 30px;
+  }
+  .contact {
+    bottom: calc(100% - 3px);
+  }
+  #surface,
+  #grip:not(:empty) {
+    font-size: 13px;
+    padding: 3px 6px;
+  }
+  .axes {
+    margin-top: 6px;
+  }
   .signal {
-    top: 25%;
+    top: 27%;
   }
 }
 @media (max-width: 570px) and (orientation: portrait) {
   .stage-time {
-    top: 26px;
+    top: max(20px, env(safe-area-inset-top));
   }
   .race-tools {
-    top: 24px;
+    top: max(18px, env(safe-area-inset-top));
   }
   .pace {
     top: 14%;
   }
   .map-hud {
-    top: 16%;
+    top: max(16%, calc(env(safe-area-inset-top) + 98px));
   }
   .readout {
-    bottom: 19%;
+    bottom: calc(6% + env(safe-area-inset-bottom));
   }
   .signal {
     top: 32%;
-  }
-  .touch-key {
-    min-width: 16vw;
-    height: 10dvh;
-  }
-  .touch-key[data-control='gas'] {
-    height: 12dvh;
-  }
-  .touch-key[data-control='hand'] {
-    bottom: calc(100% + 16px);
   }
 }
 @media (max-height: 490px) {
@@ -416,9 +500,9 @@
     font-size: 36px;
   }
 }
-@media (orientation: landscape) and (max-width: 900px), (orientation: landscape) and (pointer: coarse) {
+@media (orientation: landscape) and (max-width: 900px), (orientation: landscape) and (any-pointer: coarse) {
   .readout {
-    bottom: 3.5%;
+    bottom: calc(3.5% + env(safe-area-inset-bottom));
     padding: 8px 12px;
   }
   .tach {
@@ -434,5 +518,112 @@
   }
   .dial #gear {
     font-size: 22px;
+  }
+}
+
+@media (max-width: 479px) {
+  .readout {
+    padding: 6px;
+  }
+  #kmh {
+    font-size: 36px;
+  }
+  .dial {
+    gap: 4px;
+    align-items: center;
+  }
+  .dial small {
+    font-size: 10px;
+  }
+  .tach {
+    width: min(100px, 27vw);
+  }
+  .race-tools {
+    gap: 4px;
+  }
+  .stage-time small {
+    max-width: 36vw;
+  }
+}
+@media (max-height: 440px) {
+  .map-hud {
+    display: none;
+  }
+  .signal {
+    top: 30%;
+  }
+  .signal.hint {
+    font-size: 18px;
+  }
+  .drive-hud {
+    --edge: 10px;
+  }
+}
+@media (max-width: 580px) and (orientation: landscape) {
+  #after {
+    visibility: hidden;
+  }
+  .stage-time small {
+    max-width: 25vw;
+  }
+}
+
+#surface {
+  position: absolute;
+  left: max(var(--edge), env(safe-area-inset-left));
+  top: calc(max(var(--edge), env(safe-area-inset-top)) + clamp(90px, 3vw + 60px, 114px));
+}
+@media (any-pointer: coarse), (max-width: 900px) {
+  #surface {
+    top: calc(max(var(--edge), env(safe-area-inset-top)) + clamp(65px, 3vw + 39px, 91px));
+  }
+  .map-hud {
+    top: calc(max(var(--edge), env(safe-area-inset-top)) + clamp(90px, 3vw + 64px, 116px));
+  }
+}
+@media (max-width: 570px) and (orientation: portrait) {
+  #surface {
+    top: calc(max(20px, env(safe-area-inset-top)) + 65px);
+    font-size: 12px;
+  }
+  .map-hud {
+    top: calc(max(20px, env(safe-area-inset-top)) + 90px);
+  }
+  .pace {
+    top: max(16%, calc(max(20px, env(safe-area-inset-top)) + 90px));
+  }
+}
+@media (max-height: 360px) {
+  #best {
+    display: none;
+  }
+  #surface {
+    top: calc(max(var(--edge), env(safe-area-inset-top)) + 46px);
+  }
+}
+@media (max-width: 350px) {
+  .dial {
+    gap: 2px;
+  }
+  .dial small {
+    font-size: 9px;
+  }
+  #kmh {
+    font-size: 30px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 570px) {
+  .map-hud {
+    display: none;
+  }
+}
+@media (orientation: landscape) and (max-height: 285px) {
+  #surface {
+    left: 50%;
+    transform: translateX(-50%);
+    top: auto;
+    bottom: 100px;
+    font-size: 11px;
   }
 }
