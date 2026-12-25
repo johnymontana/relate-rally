@@ -168,7 +168,7 @@ try {
   if (errors.length) throw Error(errors.join('\n'))
   const key = []
   let html =
-    '<!doctype html><meta name="viewport" content="width=device-width"><title>Rally road study</title><style>body{font:18px system-ui;background:#17191a;color:#eee;max-width:1400px;margin:2em auto;padding:1em}img{width:49%}section{margin-bottom:3em}input{font:inherit;max-width:90%}</style><h1>Which view matches the road?</h1><p>Compare left and right from the same position. Enter a landmark you recognize or “unsure”. Record which view looks closer to the real place. Print to PDF to keep your responses. No answers are sent.</p><small>Roads © OpenStreetMap contributors (ODbL) · terrain, imagery and building data © IGN 2026 (Licence Ouverte 2.0) · POI from Overture Maps / Meta (CDLA Permissive 2.0).</small>'
+    '<!doctype html><meta name="viewport" content="width=device-width"><title>Rally road study</title><style>body{font:18px system-ui;background:#17191a;color:#eee;max-width:1400px;margin:2em auto;padding:1em}img{width:49%}section{margin-bottom:3em}input{font:inherit;max-width:90%}</style><h1>Which view matches the road?</h1><p>Compare left and right from the same position. Identify a landmark in each view or enter “unsure” before choosing a preference. Record which view looks closer to the real place. Print to PDF to keep your responses. No answers are sent.</p><small>Roads © OpenStreetMap contributors (ODbL) · terrain, imagery and building data © IGN 2026 (Licence Ouverte 2.0) · POI from Overture Maps / Meta (CDLA Permissive 2.0).</small>'
   for (let count = 1; views.length; count++) {
     const [{ pair, reverse, i }] = views.splice(randomInt(views.length), 1)
     const left = randomInt(2)
@@ -179,7 +179,7 @@ try {
       count +
       '</h2>' +
       pair.map((url) => '<img src="' + url + '">').join(' ') +
-      '<p>Landmark <input> ' +
+      '<p><label>Left landmark <input></label> <label>Right landmark <input></label></p><p>Preference ' +
       ['Left', 'Right', 'Unsure']
         .map((label) => '<label><input type="radio" name="q' + count + '">' + label + '</label>')
         .join(' ') +

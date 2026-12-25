@@ -12,6 +12,7 @@ import { Drive, project, Road } from '../drive.js'
 import { distance } from './presets.js'
 import { approach, compilePilot, occupied, reversePilot } from './m70.js'
 import { forestTrees, shell } from '../summit.js'
+import reference from '../../tests/fixtures/ign-geos.json' with { type: 'json' }
 import pack from './m70.json' with { type: 'json' }
 
 const wasm = new URL(import.meta.resolve('@relate/relate-wasm/relate_bg.wasm'))
@@ -206,6 +207,13 @@ test('spatially-relate enriches the M70 graph without changing the road or requi
   assert.ok(stations[0].at > 0.45 && stations[0].at < 0.75)
   assert.equal(lines.length, 61)
   assert.equal(rows.length, 152)
+  // GEOS uses a local constant metric scale. Compare every pair within 2 cm.
+  const actual = new Map(rows.map((r) => [r.section + '/' + r.building, r.distanceM]))
+  assert.equal(actual.size, reference.pairs.length)
+  for (const [seq, id, metres] of reference.pairs) {
+    const key = seq + '/' + id
+    assert.ok(Math.abs(actual.get(key) - metres) < 0.02, 'GEOS mismatch at ' + key)
+  }
   const buildings = associate(pack.buildings, lines.length, rows)
   assert.equal(buildings.length, 7)
   const pilot = { ...course.pilot, buildings, proximity: 'footprint' }
