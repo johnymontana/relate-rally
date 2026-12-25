@@ -254,3 +254,17 @@ test('reversal mirrors crossing positions and selects only the independently ver
   assert.ok(Math.abs(reversed.geographic.crossings()[0].start - 65) < 1e-8)
   assert.deepEqual(reversed.geography.buildings[0].near, [0, 1])
 })
+
+test('only independently confirmed clear views can supply scenic credit or a cue',t=>{
+  const data=structuredClone(facts)
+  data.views[0].state='blocked'
+  data.outlooks=[
+    {id:'valley',direction:1,start:0,end:0.25,state:'visible',evidence:'model'},
+    {id:'valley',direction:1,start:0.5,end:0.6,state:'visible',evidence:'survey'},
+    {id:'valley',direction:1,start:0.7,end:0.9,state:'unknown',evidence:'survey'},
+  ]
+  const g=open(t,{...course,facts:data})
+  assert.deepEqual(g.geography.cues,[])
+  assert.deepEqual(g.geography.outlooks.map(v=>v.confirmed),[false,true])
+  assert.equal(reverseFacts(data).outlooks.at(-1).direction,-1)
+})

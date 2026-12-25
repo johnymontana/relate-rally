@@ -66,6 +66,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       <div><dt>Cover</dt><dd data-forest></dd></div>
     </dl>
     <p data-profile></p><p data-quality></p><p data-sight></p>
+    <p data-view-model hidden></p>
     <details data-detail><summary>Sources &amp; coverage</summary>
       <p data-line></p><p data-share></p><p data-origin></p><p data-elevation></p><p data-land></p><p data-height-source></p><div data-credits></div>
     </details>
@@ -251,6 +252,23 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
               ? 'Nearby · ' + nearby.map((p) => p.name).join(', ')
               : 'No verified landmark ahead') + (sight || nearby.length ? ' · visibility unverified' : ''),
     )
+    const { assessment, outlook } = selected
+    const reasons = {
+      terrain: 'Terrain blocks the view',
+      obstacle: 'Structure blocks the view',
+      canopy: 'Trees may obscure the view',
+      uncertainObstacle: 'Possible obstruction',
+      terrainGap: 'Ground data incomplete',
+      angularSize: 'Only a glimpse',
+      facade: 'Facade may be visible',
+    }
+    const model = [
+      assessment &&
+        [reasons[assessment.reason] ?? 'Sight estimate', assessment.method].filter(Boolean).join(' · '),
+      outlook && (outlook.confirmed ? 'Verified valley view' : 'Possible valley view · partial coverage'),
+    ].filter(Boolean)
+    get('view-model').hidden = !model.length
+    set('view-model', model.join(' · '))
     const wayVisit = facts.linear?.visits[s.visit]
     const fraction = wayVisit && sourceAt(facts.linear, wayVisit, facts.reversed ? length - m : m)
     const station = facts.stations.find((p) => nearby.some((n) => n.place === p.place))

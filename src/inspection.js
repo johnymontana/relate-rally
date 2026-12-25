@@ -20,6 +20,8 @@ export function inspectAt(profile, metres) {
     note,
     visible,
     sight,
+    assessment: road.geography.sightLines?.find(contains),
+    outlook: road.geography.outlooks?.find(contains),
     height: facts.altitude + p.y,
     grade: 100 * Math.tan(p.slope),
     forest: !!stand,

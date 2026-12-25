@@ -25,7 +25,7 @@ export function associate(buildings, count, rows) {
   return Array.from(features.values()).filter((b) => b.near.length)
 }
 
-async function runJoin(geo, sections, buildings, signal, terrain, layers) {
+async function runJoin(geo, sections, buildings, signal, terrain, layers, pack) {
   const [{ default: WorkerClass }, { default: engine }, { default: spatial }] = await Promise.all([
     import('./footprints.worker.js?worker&inline'),
     import('@relate/relate-wasm/relate_bg.wasm?url'),
@@ -53,7 +53,7 @@ async function runJoin(geo, sections, buildings, signal, terrain, layers) {
         reject(new Error(event.message || 'Building worker unavailable'))
       }
       worker.postMessage(
-        { geo, sections, buildings, layers, wasm, grid: rasterWasm && grid, rasterWasm },
+        { geo, sections, buildings, layers, wasm, pack, grid: rasterWasm && grid, rasterWasm },
         rasterWasm ? [grid.data.buffer] : [],
       )
     })
@@ -68,7 +68,11 @@ export async function refineBuildings(pilot, geo, buildings, signal, join = runJ
   signal.throwIfAborted()
   try {
     // Use the entire reviewed pack, including buildings missed by the corner test.
-    const result = await join(geo, pilot.sections, buildings, signal, terrain, layers)
+    const result = await join(geo, pilot.sections, buildings, signal, terrain, layers, {
+      heights: pilot.heights,
+      bounds: pilot.bounds,
+      coverZones: pilot.coverZones,
+    })
     const { rows, prepared, ...spatial } = Array.isArray(result) ? { rows: result } : result
     signal.throwIfAborted()
     return {
