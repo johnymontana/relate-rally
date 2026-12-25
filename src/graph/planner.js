@@ -63,6 +63,7 @@ const PATHS = `
 const GEOMETRY = `
   MATCH (a:Junction)-[r:ROAD]->(b:Junction) WHERE r.id IN $links
   RETURN r.id AS id, a.id AS a, b.id AS b, r.line AS coords,
+         r.startFraction AS startFraction, r.endFraction AS endFraction, r.meters AS meters,
          r.wayId AS wayId, r.name AS name, r.surface AS surface, r.inferredSurface AS inferredSurface
 `
 
@@ -208,7 +209,7 @@ function deflection(line) {
   return (angle * 180) / Math.PI
 }
 
-function trace(path, edges, cap, ways) {
+function trace(path, edges, cap, ways, visits) {
   const line = [],
     spans = [],
     names = new Map(),
@@ -227,7 +228,8 @@ function trace(path, edges, cap, ways) {
     used++
     const points = forward ? edge.line : edge.line.slice().reverse()
     if (!i) line.push(points[0])
-    const start = meters
+    const start = meters,
+      first = line.length - 1
     for (let j = 1; j < points.length; j++) {
       const a = points[j - 1],
         b = points[j]
@@ -245,6 +247,23 @@ function trace(path, edges, cap, ways) {
     if (span > 0) {
       // Retain the winning traversal only. A way can occur more than once.
       if (ways) {
+        const low = edge.startFraction ?? 0,
+          high = edge.endFraction ?? 1
+        const from = forward ? low : high,
+          to = forward ? high : low
+        const fraction = Math.min(1, span / edge.meters)
+        visits.push({
+          link: edge.id,
+          way: edge.wayId ?? null,
+          first,
+          last: line.length - 1,
+          from,
+          to: fraction > 1 - 1e-12 ? to : from + (to - from) * fraction,
+          planarStart: start,
+          planarEnd: meters,
+          surface: edge.surface,
+          inferred: !!edge.inferredSurface,
+        })
         if (ways.at(-1) && ways.at(-1).id === edge.wayId) ways.at(-1).end = meters
         else ways.push({ id: edge.wayId, end: meters, inferred: Boolean(edge.inferredSurface) })
       }
@@ -355,10 +374,24 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
       for (let j = 0; j < coords.length; j += 2) line.push([coords[j], coords[j + 1]])
       selected[edge.id] = { ...edge, line }
     }
-    const ways = []
-    const { line, meters, name, surface, surfaces, surfaceSpans, inferred } = trace(path, selected, cap, ways)
+    const ways = [],
+      visits = [],
+      vertices = []
+    const { line, meters, name, surface, surfaces, surfaceSpans, inferred } = trace(
+      path,
+      selected,
+      cap,
+      ways,
+      visits,
+    )
+    const route = drape(line, terrain, vertices)
+    for (const v of visits) {
+      v.first = vertices[v.first]
+      v.last = vertices[v.last]
+    }
     return {
-      route: drape(line, terrain),
+      route,
+      visits,
       ways,
       length: meters,
       name,

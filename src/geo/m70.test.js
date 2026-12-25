@@ -255,3 +255,48 @@ test('directional raster estimates at the summit remain separate from confirmed 
   assert.deepEqual(g.geography.cues, [])
   assert.ok(g.geography.estimates.length > 0)
 })
+
+test('calibrated summit sections share the frozen driving line and agree with GEOS after reversal and reload', async (t) => {
+  const { calibrate } = await import('./references.js')
+  const { joinFootprints, sectionLines } = await import('./footprints.js')
+  const { associate } = await import('./proximity.js')
+  const { courseFacts, reverseFacts } = await import('../graph/facts.js')
+  const geo = project(course.route, true)
+  const draft = { ...course, geo, points: geo.points }
+  calibrate(draft, geo)
+  const pilot = compilePilot(draft, geo, pack)
+  const lines = sectionLines(geo, pilot.sections)
+  const { rows, stations } = await joinFootprints(
+    lines,
+    pack.buildings,
+    {
+      relateWasm: await readFile(wasm),
+      spatialWasm: await readFile(
+        new URL(import.meta.resolve('@johnymontana/spatially-relate/spatial.wasm')),
+      ),
+    },
+    geo,
+  )
+  const geos = JSON.parse(
+    await readFile(new URL('../../tests/fixtures/ign-calibrated.json', import.meta.url)),
+  )
+  const actual = new Map(rows.map((r) => [r.section + '/' + r.building, r.distanceM]))
+  assert.equal(lines.length, 64)
+  assert.equal(actual.size, geos.pairs.length)
+  for (const [i, id, m] of geos.pairs) assert.ok(Math.abs(actual.get(i + '/' + id) - m) < 0.02)
+  pilot.buildings = associate(pack.buildings, lines.length, rows)
+  pilot.spatial = { stations }
+  const facts = courseFacts(draft, geo, pilot)
+  const f = open(t, { ...draft, pilot, facts: JSON.parse(JSON.stringify(facts)) })
+  const r = open(t, {
+    ...draft,
+    points: draft.points.toReversed(),
+    surfaceSpans: reverseSurfaces(draft.surfaceSpans),
+    pilot: reversePilot(pilot),
+    facts: reverseFacts(facts),
+  })
+  assert.deepEqual(f.points, open(t, course).points)
+  assert.equal(f.geography.sections[0].sourceStart, r.geography.sections.at(-1).sourceEnd)
+  assert.equal(f.geography.landmarks[0].id, hotel)
+  assert.equal(r.geography.landmarks[0].id, hotel)
+})

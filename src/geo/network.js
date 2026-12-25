@@ -22,7 +22,7 @@ export function localNetwork() {
       if (!response.ok) throw new Error('The Turini road network could not be loaded')
       return response.blob()
     })
-    .then(blob => checkedBlob('network',blob))
+    .then((blob) => checkedBlob('network', blob))
     .then(decodeNetwork)
     .catch((error) => {
       local = null
@@ -46,6 +46,11 @@ function spans(ways, ring) {
     degree = new Map(),
     runs = []
   for (const way of ways) {
+    // Measure over the entire input way, including pieces clipped out of the selection.
+    const cumulative = [0]
+    for (let i = 1; i < way.line.length; i++)
+      cumulative.push(cumulative[i - 1] + distance(way.line[i - 1], way.line[i]))
+    const total = cumulative.at(-1)
     let run
     for (let i = 1; i < way.line.length; i++) {
       const a = way.line[i - 1],
@@ -62,12 +67,15 @@ function spans(ways, ring) {
         const to = q === b ? v : id + '@' + coordinateKey(q)
         degree.set(from, (degree.get(from) || 0) + 1)
         degree.set(to, (degree.get(to) || 0) + 1)
+        const at = (point) =>
+          point === b ? cumulative[i] / total : (cumulative[i - 1] + distance(a, point)) / total
         if (!run || run.keys.at(-1) !== from) {
-          run = { way, line: [p], keys: [from] }
+          run = { way, line: [p], keys: [from], fractions: [at(p)] }
           runs.push(run)
         }
         run.line.push(q)
         run.keys.push(to)
+        run.fractions.push(at(q))
       }
     }
   }
@@ -102,14 +110,14 @@ function splitSpan(line, closed, emit) {
       const f = ((next * total) / count - start) / lengths[i]
       const point = f >= 1 - 1e-9 ? b : [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]
       part.push(point)
-      emit(part, false)
+      emit(part, false, next / count)
       part = [point]
       next++
     }
     if (part.at(-1) !== b) part.push(b)
     start = end
   }
-  emit(part, true)
+  emit(part, true, 1)
 }
 
 // Geographic preprocessing only. No component, shortest path or course is
@@ -126,12 +134,14 @@ export function prepareNetwork(ways, ring, terrain) {
     if (key !== undefined) ids.set(key, id)
     return id
   }
-  for (const { way, line, keys } of runs) {
+  for (const { way, line, keys, fractions } of runs) {
     let i = 0
     for (let j = 1; j < keys.length; j++) {
       if (degree.get(keys[j]) === 2 && j !== keys.length - 1) continue
       let a = node(line[i], keys[i])
-      splitSpan(line.slice(i, j + 1), keys[i] === keys[j], (points, last) => {
+      let startFraction = fractions[i]
+      splitSpan(line.slice(i, j + 1), keys[i] === keys[j], (points, last, t) => {
+        const endFraction = last ? fractions[j] : fractions[i] + t * (fractions[j] - fractions[i])
         const b = node(points.at(-1), last ? keys[j] : undefined)
         // Sum the same sampled, filtered grades used for the driving profile.
         // A ridge between equal-height endpoints still counts as a climb.
@@ -154,10 +164,13 @@ export function prepareNetwork(ways, ring, terrain) {
           climb,
           descent,
           wayId: way.wayId,
+          startFraction,
+          endFraction,
           name: way.name || 'Rally stage',
           surface: way.surface || 'asphalt',
           inferredSurface: Boolean(way.inferredSurface),
         })
+        startFraction = endFraction
         a = b
       })
       i = j

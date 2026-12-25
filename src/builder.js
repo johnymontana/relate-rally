@@ -35,6 +35,7 @@ import { courseGeo, Road } from './drive.js'
 import { reverseSurfaces } from './graph/course.js'
 import { listCourses, deleteCourse, saveCourse, loadCourse, preloadGraph } from './graph/index.js'
 import { distance as formatLength, esc, prefs, percentage, surfaceSummary } from './ui.js'
+import { calibrate } from './geo/references.js'
 import { approach, compilePilot, reversePilot } from './geo/m70.js'
 import { refineBuildings } from './geo/proximity.js'
 import summit from './geo/m70.json' with { type: 'json' }
@@ -821,6 +822,7 @@ export function mountBuilder(root, onSelect) {
       await preloadGraph()
       if (signal.aborted) return
       const geo = courseGeo(data)
+      calibrate(data, geo)
       const requested = el('pilot').getAttribute('aria-pressed') === 'true'
       let pilot =
         requested && data.pack?.coverage.summit !== 'unavailable' ? compilePilot(data, geo, summit) : null
@@ -842,6 +844,8 @@ export function mountBuilder(root, onSelect) {
       // Only the direction-aware fact set should retain worker intervals.
       if (pilot) delete pilot.spatial
       delete data.ways
+      delete data.visits
+      delete data.linear
       const candidate = {
         ...data,
         name,

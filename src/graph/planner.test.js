@@ -200,3 +200,27 @@ test('preferences default to any and reject unrecognized options', () => {
   ])
     assert.throws(() => coursePreferences(input))
 })
+
+test('the selected directed links retain the original way fractions after polygon and distance clipping', () => {
+  const road = {
+    ...way([
+      [-250, 0],
+      [2250, 0],
+    ]),
+    wayId: 123,
+  }
+  const network = prepareNetwork([road], ring, dem())
+  assert.ok(Math.abs(network.edges[0].startFraction - 0.08) < 1e-8)
+  assert.ok(Math.abs(network.edges.at(-1).endFraction - 0.92) < 1e-8)
+  const { visits, route, length } = planCourse(network, dem(), { distance: 533 })
+  assert.equal(length, 533)
+  for (const [i, v] of visits.entries()) {
+    assert.equal(v.first, i ? visits[i - 1].last : 0)
+    assert.equal(v.way, 123)
+    assert.ok(Math.abs(v.from * 2500 - 250 - route[v.first][0] * 111320) < 0.001)
+    assert.ok(Math.abs(v.to * 2500 - 250 - route[v.last][0] * 111320) < 0.001)
+  }
+  const final = visits.at(-1)
+  assert.equal(final.last, route.length - 1)
+  assert.ok(final.planarEnd - final.planarStart < network.edges[final.link].meters)
+})

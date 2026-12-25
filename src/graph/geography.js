@@ -115,6 +115,10 @@ export function stageGeography(query, facts, pilot, samples) {
       b = samples[sample]
     return facts.altitude + a.y + ((b.y - a.y) * (m - a.meters)) / (b.meters - a.meters || 1)
   }
+  batch(
+    facts.observations.flatMap((o) => (o.dependsOn ?? []).map((parent) => ({ id: o.id, parent }))),
+    'MATCH (a:Observation {id:r.id}),(b:Observation {id:r.parent}) CREATE (a)-[:DEPENDS_ON]->(b)',
+  )
   const visits = facts.sections.map((s, seq) => {
     const start = s.start * length,
       end = s.end * length
@@ -132,7 +136,8 @@ export function stageGeography(query, facts, pilot, samples) {
     visits,
     `MATCH (stage:Stage)
     CREATE (stage)-[:CONTAINS]->(s:RoadSection) SET s = r
-    CREATE (s)-[:DERIVED_FROM]->(:SourceSpan {way:r.way, start:r.start, end:r.end})
+    CREATE (s)-[:DERIVED_FROM]->(:SourceSpan {way:r.way, start:r.start, end:r.end,
+      sourceKey:r.sourceKey, visit:r.visit, sourceStart:r.sourceStart, sourceEnd:r.sourceEnd})
     CREATE (s)-[:HAS_PROFILE]->(:ElevationProfile {startM:r.low, endM:r.high})`,
   )
   batch(
@@ -171,7 +176,7 @@ export function stageGeography(query, facts, pilot, samples) {
   const observed = new Set(facts.observations.map((o) => o.id))
   for (const s of visits) {
     if (observed.has('aerial')) support(s, 'image', 'imagery', 'aerial')
-    support(s, 'width', s.width, s.width === null ? 'default' : 'width')
+    support(s, 'width', s.width, s.widthEvidence ?? (s.width === null ? 'default' : 'width'))
     support(s, 'grade', (s.high - s.low) / (s.end - s.start), 'grade')
   }
   for (const r of materials) support(r, 'surface', r.surface, r.evidence)
@@ -273,7 +278,8 @@ export function stageGeography(query, facts, pilot, samples) {
   const geographic = geographicQueries(query, length)
   const sections = query(`MATCH (:Stage)-[:CONTAINS]->(r:RoadSection)
     RETURN r.seq AS seq, r.key AS key, r.start AS start, r.end AS end, r.width AS width,
-           r.cover AS cover, r.way AS way ORDER BY seq`)
+           r.cover AS cover, r.way AS way, r.widthEvidence AS widthEvidence, r.visit AS visit, r.sourceKey AS sourceKey,
+           r.sourceStart AS sourceStart, r.sourceEnd AS sourceEnd ORDER BY seq`)
   if (sections.length !== visits.length) throw new Error('Incomplete geographic section chain.')
   const places = geographic.landmarks()
   const named = new Map()

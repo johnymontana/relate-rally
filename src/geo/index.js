@@ -35,9 +35,10 @@ export function localTerrain() {
 
 // Keep the original plan geometry, subdividing to sample road grade. Bare-earth
 // lidar dips at bridges and rock cuts, so filter isolated pits and limit grade.
-export function drape(line, terrain) {
+export function drape(line, terrain, vertices) {
   const route = []
   for (let i = 1; i < line.length; i++) {
+    vertices?.push(route.length)
     const a = line[i - 1], b = line[i]
     const steps = Math.ceil(distance(a, b) / 4.9)
     for (let j = 0; j < steps; j++) {
@@ -46,6 +47,7 @@ export function drape(line, terrain) {
       route.push([lon, lat, sampleHeight(terrain, lon, lat)])
     }
   }
+  vertices?.push(route.length)
   const [x, y] = line.at(-1)
   route.push([x, y, sampleHeight(terrain, x, y)])
   const median = route.map((p, i) => {

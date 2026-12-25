@@ -5,7 +5,7 @@ export const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x))
 
 // Local tangent approximation. Use a floating origin to avoid losing the
 // centimeter-scale road/suspension offsets in WebGL's float32 coordinates.
-export function project(route) {
+export function project(route, stationing = false) {
   const [lon, lat, alt] = route[0],
     sx = 111320 * Math.cos((lat * Math.PI) / 180),
     sz = 111132
@@ -22,13 +22,25 @@ export function project(route) {
     }
     return { x: q.x / 10, y: q.y / 10, z: q.z / 10 }
   })
-  return { points, lon, lat, alt, sx, sz }
+  const geo = { points, lon, lat, alt, sx, sz }
+  if (stationing) {
+    // Apply the same piecewise arc table Three used to place the samples.
+    // This follows the ordered spline even where it crosses itself.
+    const arc = curve.getLengths()
+    const last = arc.length - 1
+    geo.sampleIndices = route.map((_, i) => {
+      const t = (i * last) / (route.length - 1)
+      const k = Math.min(last - 1, Math.floor(t))
+      return (blend(arc[k], arc[k + 1], t - k) / arc[last]) * (points.length - 1)
+    })
+  }
+  return geo
 }
 
 // Reversing a saved revision must keep the same tangent frame and samples.
 // Reprojecting from the other end changes scale and even the sample count.
 export function courseGeo(course) {
-  if (!course.facts?.reversed) return project(course.route)
+  if (!course.facts?.reversed) return project(course.route, !!course.visits?.length)
   const geo = project(course.route.toReversed())
   geo.points.reverse()
   return geo
