@@ -37,6 +37,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0029](ADR/0029.md) | Rendering | Keep one physical footprint for places, wings and courtyards |
 | [0030](ADR/0030.md) | Graph | Measure roadside canopy by visit and preserve gaps in cover |
 | [0031](ADR/0031.md) | Graph | Reserve roadside footprints without adding race connections |
+| [0032](ADR/0032.md) | Graph | Keep directional sight estimates separate from verified calls |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 

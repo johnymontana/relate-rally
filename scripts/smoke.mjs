@@ -165,6 +165,11 @@ try {
   assert.match(await page.innerText('[data-provenance]'), /12 m from centreline/)
   const joins = spatialLoads
   if (!process.argv.includes('--portable')) assert.equal(joins, 1)
+  await page.locator('[data-scrub]').fill('850')
+  assert.match(await page.innerText('[data-view-model]'),/Terrain blocks/)
+  await page.locator('[data-scrub]').fill('936')
+  assert.match(await page.innerText('[data-view-model]'),/Facade may be visible/)
+  assert.match(await page.innerText('[data-sight]'),/visibility unverified/)
   await page.tap('[data-landmark]')
   await page
     .getByText(/Hôtel-Restaurant Les Chamois/, { exact: false })

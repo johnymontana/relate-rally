@@ -131,6 +131,7 @@ export function courseFacts(course, geo, pilot) {
         id: 'model',
         source: 'dem',
         method: '2 m terrain rays, partial obstacle coverage',
+        dependsOn: ['grade', 'height', 'forest'],
         confidence: 'estimated',
       },
       {
@@ -252,6 +253,7 @@ export function courseFacts(course, geo, pilot) {
     buildings: pilot?.buildings ?? [],
     crossings: pilot?.spatial?.crossings ?? [],
     views: pilot?.spatial?.views ?? [],
+    ...(pilot?.spatial?.outlooks?.length && { outlooks: pilot.spatial.outlooks }),
     parts,
     stations:
       pilot?.spatial?.stations?.filter((s) => pilot.buildings?.some((b) => b.id === s.building)) ?? [],
@@ -271,6 +273,7 @@ export function reverseFacts(facts) {
     }),
     ...(facts.openings && { openings: flip(facts.openings) }),
     crossings: flip(facts.crossings),
+    ...(facts.outlooks && { outlooks: flip(facts.outlooks).map((v) => ({ ...v, direction: -v.direction })) }),
     views: flip(facts.views).map((v) => ({ ...v, direction: -v.direction })),
     stations: facts.stations.map((s) => ({
       ...s,
@@ -465,6 +468,13 @@ export function validateFacts(facts, id, length, spans) {
   keys(places)
   for (const p of places) require(validKey(p.name) && validKey(p.category))
   for (const p of facts.parts) require(buildings.has(p.building))
-  for (const v of facts.views) require(buildings.has(v.building) && [1, -1].includes(v.direction))
+  intervals(facts.outlooks ?? [])
+  for (const v of facts.views) require(buildings.has(v.building))
+  for (const v of facts.outlooks ?? []) require(validKey(v.id))
+  for (const v of [...facts.views, ...(facts.outlooks ?? [])]) {
+    require([1, -1].includes(v.direction))
+    require(v.state === undefined || ['visible', 'blocked', 'unknown'].includes(v.state))
+    if (v.occurrence !== undefined) require(Number.isSafeInteger(v.occurrence) && v.occurrence >= 0)
+  }
   for (const c of facts.crossings) require(validKey(c.bridge) && validKey(c.water))
 }

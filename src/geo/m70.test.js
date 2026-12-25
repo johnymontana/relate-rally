@@ -253,17 +253,36 @@ test('spatially-relate enriches the M70 graph without changing the road or requi
 
 test('directional raster estimates at the summit remain separate from confirmed sightings', async (t) => {
   const { sightGrid } = await import('./sight.js')
-  const { modelViews } = await import('./visibility.js')
+  const { evaluateViews } = await import('./visibility.js')
   const { courseFacts } = await import('../graph/facts.js')
   const grid = sightGrid(course.geo, terrain, pack.buildings)
   const binary = await readFile(new URL(import.meta.resolve('@johnymontana/spatially-relate/raster.wasm')))
-  const views = await modelViews(course.geo, pack.buildings, grid, binary)
+  const { views } = await evaluateViews(course.geo, pack.buildings, grid, binary, pack)
   assert.ok(views.length > 0)
   const facts = courseFacts(course, course.geo, course.pilot)
   facts.views = views
   const g = open(t, { ...course, facts })
   assert.deepEqual(g.geography.cues, [])
   assert.ok(g.geography.estimates.length > 0)
+  const line = (m, graph = g) => graph.geography.sightLines.find((v) => v.start <= m && v.end > m)
+  assert.equal(line(850).state, 'blocked')
+  assert.equal(line(915).reason, 'canopy')
+  assert.equal(line(936).state, 'visible')
+  assert.equal(line(945).state, 'visible')
+  assert.equal(line(955).reason, 'angularSize')
+  assert.equal(line(991), undefined)
+  assert.ok(!g.geography.estimates.some((v) => v.start <= 850 && v.end > 850))
+  const { reverseFacts } = await import('../graph/facts.js')
+  const r = open(t, {
+    ...course,
+    points: course.points.toReversed(),
+    facts: reverseFacts(facts),
+    pilot: reversePilot(course.pilot),
+    surfaceSpans: reverseSurfaces(course.surfaceSpans),
+  })
+  assert.equal(line(r.length - 991, r).state, 'visible')
+  assert.equal(line(r.length - 936, r), undefined)
+  assert.deepEqual(r.geography.cues, [])
 })
 
 test('calibrated summit sections share the frozen driving line and agree with GEOS after reversal and reload', async (t) => {

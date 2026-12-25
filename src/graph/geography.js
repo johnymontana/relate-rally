@@ -242,10 +242,18 @@ export function stageGeography(query, facts, pilot, samples) {
       .filter((o) => o.confidence === 'confirmed' && !o.ambiguous && !o.conflict)
       .map((o) => o.id),
   )
-  const eligible = (r) => confirmed.has(r.evidence) && !r.ambiguous && !r.conflict
+  const eligible = (r) => r.evidence !== 'model' && confirmed.has(r.evidence) && !r.ambiguous && !r.conflict
   const crossings = facts.crossings.filter(eligible).map((c, visit) => ({ ...inMetres(c), visit }))
-  const visible = clips(facts.views.filter((v) => v.direction === 1 && eligible(v)).map(inMetres))
-  const modeled = clips(facts.views.filter((v) => v.direction === 1 && v.evidence === 'model').map(inMetres))
+  const clear = (v) => v.state === undefined || v.state === 'visible'
+  const visible = clips(facts.views.filter((v) => v.direction === 1 && clear(v) && eligible(v)).map(inMetres))
+  const tests = clips(facts.views.filter((v) => v.direction === 1 && v.evidence === 'model').map(inMetres))
+  const modeled = tests.filter(clear)
+  const outlooks = clips(
+    (facts.outlooks ?? [])
+      .filter((v) => v.direction === 1 && clear(v) && (v.evidence === 'model' || eligible(v)))
+      .map((v) => ({ ...inMetres(v), confirmed: eligible(v) })),
+  )
+  for (const r of outlooks) support(r, 'outlook', r.id, r.evidence)
   for (const r of clips(crossings)) support(r, 'crossing', r.bridge, r.evidence)
   for (const r of visible) support(r, 'visible', r.building, r.evidence)
   for (const r of modeled) support(r, 'sightEstimate', r.building, r.evidence)
@@ -334,6 +342,18 @@ export function stageGeography(query, facts, pilot, samples) {
     CREATE (b)-[:VISIBLE_FROM {start:r.start,end:r.end,evidence:r.evidence}]->(s)`,
   )
 
+  batch(
+    tests.map((t) => ({ ...t, state: t.state ?? 'visible', revision })),
+    `MATCH (s:RoadSection {seq:r.seq}), (b:Building {key:r.building})
+    CREATE (b)-[:SIGHT_TEST {start:r.start,end:r.end,revision:r.revision,state:r.state,method:r.method,
+      blocker:r.blocker,occurrence:r.occurrence,reason:r.reason,evidence:r.evidence}]->(s)`,
+  )
+  batch(
+    outlooks,
+    `MATCH (s:RoadSection {seq:r.seq})
+    CREATE (s)-[:LOOKS_TOWARD {start:r.start,end:r.end,confirmed:r.confirmed,evidence:r.evidence}]->
+    (:ViewSector {key:r.id,method:r.method,occurrence:r.occurrence})`,
+  )
   const geographic = geographicQueries(query, length)
   const sections = query(`MATCH (:Stage)-[:CONTAINS]->(r:RoadSection)
     RETURN r.seq AS seq, r.key AS key, r.start AS start, r.end AS end, r.width AS width,
@@ -390,6 +410,12 @@ export function stageGeography(query, facts, pilot, samples) {
     },
     crossings: geographic.crossings(),
     cues: geographic.visible(),
+    sightLines: query(`MATCH (b:Building)-[v:SIGHT_TEST]->(s:RoadSection)
+      RETURN b.key AS building,s.seq AS seq,v.start AS start,v.end AS end,v.state AS state,v.reason AS reason,
+        v.occurrence AS occurrence,v.method AS method,v.blocker AS blocker,v.revision AS revision ORDER BY start,building`),
+    outlooks: query(`MATCH (s:RoadSection)-[r:LOOKS_TOWARD]->(v:ViewSector)
+      RETURN v.key AS id,s.seq AS seq,r.start AS start,r.end AS end,r.confirmed AS confirmed,
+        r.evidence AS evidence,v.method AS method,v.occurrence AS occurrence ORDER BY start,id`),
     estimates: query(`MATCH (s:RoadSection)-[e:SUPPORTED_BY]->(:Observation)
       WHERE e.field = 'sightEstimate'
       RETURN e.start AS start, e.end AS end, e.value AS building ORDER BY start, building`),
