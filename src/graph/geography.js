@@ -98,6 +98,7 @@ export function stageGeography(query, facts, pilot, samples) {
   // Labels and properties are fixed by the schema. Values always use parameters.
   for (const label of [
     'RoadSection',
+    'RoadsideFeature',
     'Building',
     'Forest',
     'Bridge',
@@ -174,6 +175,44 @@ export function stageGeography(query, facts, pilot, samples) {
           end: Math.min(r.end, s.end),
         })),
     )
+  // Place topology-backed junctions on the calibrated visit boundary. Never
+  // snap a side road to a coincident section on another level.
+  const entrances = (facts.branches ?? [])
+    .filter((b) => b.at != null)
+    .map((b) => {
+      const at = b.at * length
+      return {
+        id: b.id,
+        kind: b.kind,
+        junction: b.junction,
+        level: b.level,
+        start: at,
+        end: at,
+        seq: visits.find((s) => s.end > at)?.seq ?? visits.length - 1,
+      }
+    })
+  const openings = (facts.openings ?? []).map(inMetres)
+  const features = new Map(
+    [...entrances, ...openings].map((r) => [
+      r.id,
+      { id: r.id, kind: r.kind, level: r.level ?? 0, junction: r.junction },
+    ]),
+  )
+  batch(
+    [...features.values()],
+    'CREATE (:RoadsideFeature {key:r.id, kind:r.kind, level:r.level, junction:r.junction})',
+  )
+  batch(
+    [...entrances, ...clips(openings)],
+    `MATCH (s:RoadSection {seq:r.seq}), (f:RoadsideFeature {key:r.id})
+    CREATE (s)-[:BORDERS {start:r.start, end:r.end}]->(f)`,
+  )
+  batch(
+    openings,
+    `MATCH (f:RoadsideFeature {key:r.id})
+    CREATE (f)-[:ENTERED_AT]->(:RoadEvent {at:r.start})
+    CREATE (f)-[:EXITED_AT]->(:RoadEvent {at:r.end})`,
+  )
   const materials = clips(facts.surfaces.map(inMetres))
   const cover = clips(facts.forests.map(inMetres))
   const evidence = []
@@ -332,6 +371,9 @@ export function stageGeography(query, facts, pilot, samples) {
   const geography = {
     ...pilot,
     revision,
+    branches: facts.branches ?? [],
+    roadside: query(`MATCH (s:RoadSection)-[r:BORDERS]->(f:RoadsideFeature)
+      RETURN s.seq AS seq, f.key AS id, f.kind AS kind, f.level AS level, r.start AS start, r.end AS end ORDER BY start, id`),
     sections,
     surfaces,
     coverage: materialCoverage(surfaces, facts.observations),

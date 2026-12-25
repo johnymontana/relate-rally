@@ -1,5 +1,6 @@
 // These statements run in the embedded Relate WASM engine. The line property
 // is a flat lon/lat list because graph properties cannot contain nested lists.
+import { approaches } from '../geo/branches.js'
 import { evidenceWeight } from '../materials.js'
 import { RelateDb } from '@relate/relate-wasm'
 import { distance } from '../geo/presets.js'
@@ -418,6 +419,7 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
     }
     return {
       route,
+      branches: approaches(network, path, visits),
       visits,
       ways,
       length: meters,

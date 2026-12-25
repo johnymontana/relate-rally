@@ -34,6 +34,10 @@ export function courseFacts(course, geo, pilot) {
     (course.linear ? partition(course.linear, length, course.materialRows) : splitLine(samples, length, ways))
   const terrain = course.terrain ?? {}
   const fictional = !!course.fictional
+  const branches = (course.branches ?? pilot?.branches ?? []).map(({ anchor, ...b }) => ({
+    ...b,
+    ...(course.linear && { at: course.linear.anchors[anchor][1] / length }),
+  }))
   const date = pilot?.sourceDate
   const sources = [
     { id: 'roads', name: fictional ? 'Practice generator' : 'OpenStreetMap', date: course.roadDate ?? null },
@@ -243,6 +247,8 @@ export function courseFacts(course, geo, pilot) {
     sources,
     observations,
     forests,
+    ...(branches.length && { branches }),
+    ...(pilot?.spatial?.openings && { openings: pilot.spatial.openings }),
     buildings: pilot?.buildings ?? [],
     crossings: pilot?.spatial?.crossings ?? [],
     views: pilot?.spatial?.views ?? [],
@@ -260,6 +266,10 @@ export function reverseFacts(facts) {
     sections: facts.sections.map(flipSection).reverse(),
     surfaces: flip(facts.surfaces),
     forests: flip(facts.forests).map((f) => (f.side ? { ...f, side: reverseSide(f.side) } : f)),
+    ...(facts.branches && {
+      branches: facts.branches.map((b) => (b.at == null ? b : { ...b, at: 1 - b.at })),
+    }),
+    ...(facts.openings && { openings: flip(facts.openings) }),
     crossings: flip(facts.crossings),
     views: flip(facts.views).map((v) => ({ ...v, direction: -v.direction })),
     stations: facts.stations.map((s) => ({
@@ -301,6 +311,18 @@ export function validateFacts(facts, id, length, spans) {
   require(facts.version === 1 && validKey(id) && facts.revision === id && typeof facts.reversed === 'boolean')
   require(Number.isFinite(facts.length) && facts.length > 0 && Math.abs(facts.length - length) < 0.001)
   require(Number.isFinite(facts.altitude) && Number.isFinite(facts.planned) && facts.planned > 0)
+  keys(facts.branches ?? [])
+  for (const b of facts.branches ?? []) {
+    require(b.kind === 'branch' && validKey(b.junction) && Number.isSafeInteger(b.level))
+    require(b.at == null || (Number.isFinite(b.at) && b.at >= 0 && b.at <= 1))
+    require(Number.isFinite(b.radius) && b.radius >= 1 && b.radius <= 6)
+    require(
+      b.line.length >= 2 &&
+        b.line.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)),
+    )
+  }
+  intervals(facts.openings ?? [])
+  for (const o of facts.openings ?? []) require(validKey(o.id) && validKey(o.kind))
   intervals(facts.sections, true)
   intervals(facts.surfaces, true)
   if (facts.linear) validateLinear(facts)

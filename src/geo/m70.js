@@ -46,10 +46,16 @@ export function compilePilot(course, geo, pack) {
   if (course.fictional || pack?.version !== 1 || !course.ways?.some((w) => pack.ways.includes(w.id)))
     return null
   if (pack.coverZones) {
-    const allowed = ['forest', 'open', 'water', 'parking', 'structure', 'entrance']
+    const allowed = ['forest', 'open', 'water', 'parking', 'structure', 'entrance', 'wall', 'sidewalk']
     const coverZones = pack.coverZones
       .filter((z) => z.reviewed === true && allowed.includes(z.kind) && rings(z).every(validRing))
-      .map(({ kind, ring, holes }) => ({ kind, ring, ...(holes && { holes }) }))
+      .map(({ kind, ring, holes, id, level }, index) => ({
+        kind,
+        ring,
+        id: id ?? 'zone/' + index,
+        level: Number.isSafeInteger(level) ? level : 0,
+        ...(holes && { holes }),
+      }))
     pack = { ...pack, coverZones }
   }
   const ways = wayEnds(course.route, course.ways)
@@ -102,6 +108,7 @@ export function compilePilot(course, geo, pack) {
   // Freeze the small evidence snapshot in the save. Never fetch on race load.
   return {
     version: pack.version,
+    ...(course.branches?.length && { branches: course.branches }),
     sourceDate: pack.sourceDate,
     bounds: pack.bounds,
     heights: pack.heights,

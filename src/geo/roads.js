@@ -83,6 +83,13 @@ export function asWays({ elements }) {
     .map(({ id, nodes, geometry, tags = {} }) => ({
       wayId: id,
       nodeIds: nodes,
+      level: /^-?\d+$/.test(tags.layer)
+        ? Number(tags.layer)
+        : tags.bridge && tags.bridge !== 'no'
+          ? 1
+          : tags.tunnel && tags.tunnel !== 'no'
+            ? -1
+            : 0,
       line: geometry.map((p) => [p.lon, p.lat]),
       ...classifySurface(tags),
       ...mappedWidth(tags),

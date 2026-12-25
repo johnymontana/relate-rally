@@ -24,6 +24,18 @@ export function lineReference(geo) {
   return { samples, length, coordinates, fraction, at }
 }
 
+export function openingLayers(geo, zones) {
+  return zones.map(({ id, kind, ring, holes = [] }) => {
+    const polygons = [ring, ...holes].map(
+      (r) =>
+        '(' +
+        [...r, r[0]].map(([x, y]) => [(x - geo.lon) * geo.sx, (y - geo.lat) * geo.sz].join(' ')).join(',') +
+        ')',
+    )
+    return { id, kind, opening: true, geom: 'POLYGON(' + polygons.join(',') + ')' }
+  })
+}
+
 export function encounters(store, geo, buildings, layers = []) {
   const line = lineReference(geo)
   const frame = 'rally'
@@ -55,7 +67,8 @@ export function encounters(store, geo, buildings, layers = []) {
     }
   }
   const forests = [],
-    crossings = []
+    crossings = [],
+    openings = []
   if (layers.length) {
     const geom = 'LINESTRING(' + line.coordinates.map((p) => p.join(' ')).join(',') + ')'
     const rows = store.overlay({
@@ -65,6 +78,11 @@ export function encounters(store, geo, buildings, layers = []) {
     })
     for (const row of rows) {
       const layer = layers.find((l) => l.id === row.target)
+      if (row.kind === 'inside' && layer.opening) {
+        const start = line.at(row.startM, row.segment)
+        const end = line.at(row.endM, row.endSegment)
+        if (end > start) openings.push({ id: layer.id, kind: layer.kind, start, end })
+      }
       if (row.kind === 'inside' && layer.kind === 'forest') {
         forests.push({
           id: layer.id,
@@ -102,5 +120,5 @@ export function encounters(store, geo, buildings, layers = []) {
         })
     }
   }
-  return { stations, forests, crossings }
+  return { stations, forests, crossings, ...(openings.length && { openings }) }
 }

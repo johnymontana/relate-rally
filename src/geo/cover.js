@@ -20,6 +20,13 @@ export const forecourt = [
   [7.39091, 43.97782],
 ]
 
+export function groundZones(pack) {
+  return [
+    ...(pack?.bounds ? [{ id: 'ign/turini/forecourt', kind: 'parking', ring: forecourt }] : []),
+    ...(pack?.coverZones ?? []),
+  ]
+}
+
 export function gridHeight(pack, lon, lat) {
   if (!pack.heights?.length) return null
   const [w, s, e, n] = pack.bounds

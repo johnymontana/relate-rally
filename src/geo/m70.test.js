@@ -199,10 +199,20 @@ test('spatially-relate enriches the M70 graph without changing the road or requi
   const { joinFootprints, sectionLines } = await import('./footprints.js')
   const { associate } = await import('./proximity.js')
   const lines = sectionLines(course.geo, course.pilot.sections)
-  const { rows, stations } = await joinFootprints(lines, pack.buildings, {
-    relateWasm: await readFile(wasm),
-    spatialWasm: await readFile(new URL(import.meta.resolve('@johnymontana/spatially-relate/spatial.wasm'))),
-  }, course.geo)
+  const { groundZones } = await import('./cover.js')
+  const { openingLayers } = await import('./encounters.js')
+  const { occupancy } = await import('./occupancy.js')
+  const { rows, stations, openings } = await joinFootprints(
+    lines,
+    pack.buildings,
+    {
+      relateWasm: await readFile(wasm),
+      spatialWasm: await readFile(
+        new URL(import.meta.resolve('@johnymontana/spatially-relate/spatial.wasm')),
+      ),
+    },
+    course.geo,
+  )
   assert.equal(stations[0].building, hotel)
   assert.ok(stations[0].at > 0.45 && stations[0].at < 0.75)
   assert.equal(lines.length, 61)
@@ -241,7 +251,7 @@ test('spatially-relate enriches the M70 graph without changing the road or requi
   }
 })
 
-test('directional raster estimates at the summit remain separate from confirmed sightings', async t => {
+test('directional raster estimates at the summit remain separate from confirmed sightings', async (t) => {
   const { sightGrid } = await import('./sight.js')
   const { modelViews } = await import('./visibility.js')
   const { courseFacts } = await import('../graph/facts.js')
@@ -266,7 +276,10 @@ test('calibrated summit sections share the frozen driving line and agree with GE
   calibrate(draft, geo)
   const pilot = compilePilot(draft, geo, pack)
   const lines = sectionLines(geo, pilot.sections)
-  const { rows, stations } = await joinFootprints(
+  const { groundZones } = await import('./cover.js')
+  const { openingLayers } = await import('./encounters.js')
+  const { occupancy } = await import('./occupancy.js')
+  const { rows, stations, openings } = await joinFootprints(
     lines,
     pack.buildings,
     {
@@ -276,6 +289,7 @@ test('calibrated summit sections share the frozen driving line and agree with GE
       ),
     },
     geo,
+    openingLayers(geo, groundZones(pilot)),
   )
   const geos = JSON.parse(
     await readFile(new URL('../../tests/fixtures/ign-calibrated.json', import.meta.url)),
@@ -285,7 +299,8 @@ test('calibrated summit sections share the frozen driving line and agree with GE
   assert.equal(actual.size, geos.pairs.length)
   for (const [i, id, m] of geos.pairs) assert.ok(Math.abs(actual.get(i + '/' + id) - m) < 0.02)
   pilot.buildings = associate(pack.buildings, lines.length, rows)
-  pilot.spatial = { stations }
+  assert.ok(openings.some((o) => o.id === 'ign/turini/forecourt' && o.end > o.start))
+  pilot.spatial = { stations, openings }
   const facts = courseFacts(draft, geo, pilot)
   const f = open(t, { ...draft, pilot, facts: JSON.parse(JSON.stringify(facts)) })
   const r = open(t, {
@@ -296,6 +311,21 @@ test('calibrated summit sections share the frozen driving line and agree with GE
     facts: reverseFacts(facts),
   })
   assert.deepEqual(f.points, open(t, course).points)
+  const forks = f.geography.roadside.filter((o) => o.kind === 'branch')
+  assert.equal(forks.length, 4)
+  assert.equal(forks.filter((o) => o.id.includes('/4716539478/')).length, 2)
+  assert.ok(f.geography.roadside.some((o) => o.kind === 'parking'))
+  for (const entry of forks) {
+    const opposite = r.geography.roadside.find((o) => o.id === entry.id)
+    assert.ok(Math.abs(entry.start + opposite.start - f.length) < 1e-6)
+  }
+  for (const graph of [f, r]) {
+    const road = new Road(graph, draft.surface)
+    const mask = occupancy(road, geo)
+    const fork = graph.geography.roadside.find((o) => o.id.includes('/4716539478/'))
+    assert.ok(mask.debug(fork.start).rejected.some((r) => r.kind === 'parking' || r.kind === 'branch'))
+    assert.ok(mask.apron({ x: (7.3916029 - geo.lon) * geo.sx, z: (geo.lat - 43.9775666) * geo.sz }))
+  }
   assert.equal(f.geography.sections[0].sourceStart, r.geography.sections.at(-1).sourceEnd)
   assert.equal(f.geography.landmarks[0].id, hotel)
   assert.equal(r.geography.landmarks[0].id, hotel)
