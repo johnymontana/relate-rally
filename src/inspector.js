@@ -58,7 +58,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     </div>
     <button data-other hidden></button>
     <p data-turn></p>
-    <button data-hint hidden></button>
+    <button data-pace-hint hidden></button>
     <dl class="rrb-measures">
       <div><dt>Elevation</dt><dd data-altitude></dd></div>
       <div><dt>Grade</dt><dd data-grade></dd></div>
@@ -211,10 +211,10 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     const hints = prefs.contextNotes ? profile.context : []
     const hint = hintAt(hints, m)
     const upcoming = hints?.find((h) => h.start > m) ?? hints?.[0]
-    get('hint').hidden = !upcoming
+    get('pace-hint').hidden = !upcoming
     if (upcoming) {
-      set('hint', 'Pace hint · ' + upcoming.label + ' · ' + unit(upcoming.start))
-      get('hint').onclick = () => seek(upcoming.start)
+      set('pace-hint', 'Pace hint · ' + upcoming.label + ' · ' + unit(upcoming.start))
+      get('pace-hint').onclick = () => seek(upcoming.start)
     }
     const turn =
       note.direction === 'finish' ? 'Finish' : (note.direction === 'left' ? 'Left ' : 'Right ') + note.grade
