@@ -245,8 +245,15 @@ export function stageGeography(query, facts, pilot, samples) {
   const eligible = (r) => r.evidence !== 'model' && confirmed.has(r.evidence) && !r.ambiguous && !r.conflict
   const crossings = facts.crossings.filter(eligible).map((c, visit) => ({ ...inMetres(c), visit }))
   const clear = (v) => v.state === undefined || v.state === 'visible'
-  const visible = clips(facts.views.filter((v) => v.direction === 1 && clear(v) && eligible(v)).map(inMetres))
-  const tests = clips(facts.views.filter((v) => v.direction === 1 && v.evidence === 'model').map(inMetres))
+  const bridgeViews = facts.views
+    .filter((v) => v.bridge && v.direction === 1 && clear(v) && eligible(v))
+    .map(inMetres)
+  const visible = clips(
+    facts.views.filter((v) => v.building && v.direction === 1 && clear(v) && eligible(v)).map(inMetres),
+  )
+  const tests = clips(
+    facts.views.filter((v) => v.building && v.direction === 1 && v.evidence === 'model').map(inMetres),
+  )
   const modeled = tests.filter(clear)
   const outlooks = clips(
     (facts.outlooks ?? [])
@@ -336,6 +343,11 @@ export function stageGeography(query, facts, pilot, samples) {
     CREATE (s)-[:CROSSES {start:r.start,end:r.end,visit:r.visit,evidence:r.evidence}]->(b)`,
   )
   batch(
+    bridgeViews.flatMap((v) => visits.filter((s) => overlap(v, s)).map((s) => ({ ...v, seq: s.seq }))),
+    `MATCH (s:RoadSection {seq:r.seq}), (b:Bridge {key:r.bridge})
+      CREATE (b)-[:VISIBLE_FROM {start:r.start,end:r.end,evidence:r.evidence}]->(s)`,
+  )
+  batch(
     visible,
     `
     MATCH (s:RoadSection {seq:r.seq}), (b:Building {key:r.building})
@@ -410,6 +422,8 @@ export function stageGeography(query, facts, pilot, samples) {
     },
     crossings: geographic.crossings(),
     cues: geographic.visible(),
+    bridgeViews: query(`MATCH (b:Bridge)-[v:VISIBLE_FROM]->(:RoadSection)
+      RETURN DISTINCT b.key AS bridge, v.start AS start, v.end AS end, v.evidence AS evidence ORDER BY start, bridge`),
     sightLines: query(`MATCH (b:Building)-[v:SIGHT_TEST]->(s:RoadSection)
       RETURN b.key AS building,s.seq AS seq,v.start AS start,v.end AS end,v.state AS state,v.reason AS reason,
         v.occurrence AS occurrence,v.method AS method,v.blocker AS blocker,v.revision AS revision ORDER BY start,building`),

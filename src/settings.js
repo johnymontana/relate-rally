@@ -19,6 +19,7 @@ const options = {
 for (const [key, label] of Object.entries({
   sound: 'Engine sound',
   telemetry: 'Stage coach',
+  contextNotes: 'Contextual pace notes',
   haptics: 'Vibration',
   abs: 'Anti-lock brakes',
   tc: 'Traction control',
@@ -62,6 +63,8 @@ function page(tab, inRace) {
     ${choice('units')}${choice('camera')}${slider('motion', 'Camera motion')}
     ${inRace ? '' : choice('quality')}${choice('sound')}
     ${navigator.vibrate ? choice('haptics') : '<p>Vibration is unavailable in this browser.</p>'}
+    ${choice('contextNotes')}
+    <p>Show short road and landmark hints alongside bend calls on supported custom courses.</p>
     ${choice('telemetry')}
     <p>Optional coaching compares your last eight finishes per stage on this device. Only completed runs are saved. Changing the driving setup mid-run skips coaching until restart.</p>
     <button class="setup-action" id="forget">Clear coaching history</button>

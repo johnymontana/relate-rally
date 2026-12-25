@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { debrief, instruments } from './instruments.js'
+import { prefs } from './ui.js'
 import { idle } from './controls.js'
 import { report } from './graph/telemetry.js'
 
-function hud() {
+function hud(context) {
   const nodes = {}
   const root = {
     querySelector(selector) {
@@ -18,6 +19,7 @@ function hud() {
   }
   const draw = instruments(root, {
     length: 500,
+    context,
     surfaceSpans: [
       { surface: 'asphalt', end: 0.4 },
       { surface: 'gravel', end: 1 },
@@ -104,4 +106,28 @@ test('the debrief shows the braking point and compares prior controls as escaped
   assert.match(html, /Spanning Tree/)
   assert.doesNotMatch(html, /<(script|img)>/)
   assert.equal(debrief(null), '')
+})
+
+test('context can be hidden or reset without replacing the linked bend or its remaining distance', (t) => {
+  const original = prefs.contextNotes
+  t.after(() => {
+    prefs.contextNotes = original
+  })
+  const { draw, nodes } = hud([{ start: 40, end: 90, label: 'After bridge' }])
+  const car = { s: 50, u: 17 }
+  prefs.contextNotes = true
+  draw(car, idle(), 0)
+  const arrow = nodes.turn.innerHTML,
+    following = nodes.after.innerHTML
+  assert.equal(nodes['pace-context'].textContent, 'After bridge')
+  assert.equal(nodes.meters.textContent, '90 m')
+  prefs.contextNotes = false
+  draw(car, idle(), 50)
+  assert.equal(nodes['pace-context'].hidden, true)
+  assert.equal(nodes.turn.innerHTML, arrow)
+  assert.equal(nodes.after.innerHTML, following)
+  draw.reset(50)
+  prefs.contextNotes = true
+  draw(car, idle(), 100)
+  assert.equal(nodes['pace-context'].hidden, true)
 })

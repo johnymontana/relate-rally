@@ -669,6 +669,7 @@ export function mountBuilder(root, onSelect) {
         geography: graph.geography,
         facts: course.facts,
         calls: graph.calls,
+        context: graph.context,
         requested,
       }
     } finally {
@@ -941,7 +942,12 @@ export function mountBuilder(root, onSelect) {
       nameInput.focus()
       return
     }
-    const course = { ...draft, route: draft.route.slice(), inspectedAt: inspector.state().m }
+    const course = {
+      ...draft,
+      context: profile.context,
+      route: draft.route.slice(),
+      inspectedAt: inspector.state().m,
+    }
     const active = request.signal
     el('reverse').disabled = el('save').disabled = true
     el('save').textContent = 'Saving…'

@@ -627,3 +627,16 @@
     font-size: 11px;
   }
 }
+
+#pace-context:not([hidden]) {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  border-radius: 3px;
+  padding: 4px 8px;
+  color: #9dffe5;
+  background: #0b0e17ef;
+  font: 700 14px 'Barlow', sans-serif;
+}

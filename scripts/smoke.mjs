@@ -165,6 +165,8 @@ try {
   assert.match(await page.innerText('[data-provenance]'), /12 m from centreline/)
   const joins = spatialLoads
   if (!process.argv.includes('--portable')) assert.equal(joins, 1)
+  await page.tap('[data-pace-hint]')
+  assert.match(await page.innerText('[data-turn]'), /Steep climb · (Left|Right)/)
   await page.locator('[data-scrub]').fill('850')
   assert.match(await page.innerText('[data-view-model]'),/Terrain blocks/)
   await page.locator('[data-scrub]').fill('936')
@@ -183,6 +185,7 @@ try {
     await page.tap('[data-landmark]')
   }
   const inspected = await driverInspector(page)
+  assert.match(await page.innerText('[data-pace-hint]'), /Steep descent/)
   assert.match(await page.innerText('[data-credits]'), /turini-[a-f0-9]{16}/)
   assert.match(await page.innerText('[data-credits]'), /BD ORTHO/)
   assert.match(await page.innerText('[data-share]'), /Surface evidence mapped .*estimated/)
