@@ -9,9 +9,9 @@ export async function decodeNetwork(blob) {
   const bytes = new Uint8Array(await blob.slice(0, 2).arrayBuffer())
   const body =
     bytes[0] === 31 && bytes[1] === 139 ? blob.stream().pipeThrough(new DecompressionStream('gzip')) : blob
-  const { ways } = await new Response(body).json()
+  const { ways, timestamp } = await new Response(body).json()
   if (!ways?.length) throw new Error('Missing road network in the Turini map pack')
-  return ways
+  return ways.map((way) => ({ ...way, timestamp }))
 }
 
 let local

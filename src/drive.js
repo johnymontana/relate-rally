@@ -25,6 +25,15 @@ export function project(route) {
   return { points, lon, lat, alt, sx, sz }
 }
 
+// Reversing a saved revision must keep the same tangent frame and samples.
+// Reprojecting from the other end changes scale and even the sample count.
+export function courseGeo(course) {
+  if (!course.facts?.reversed) return project(course.route)
+  const geo = project(course.route.toReversed())
+  geo.points.reverse()
+  return geo
+}
+
 // Arc-length table from the traversed Relate path. Render and dynamics
 // access exactly the same centerline and grade.
 export class Road {

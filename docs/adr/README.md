@@ -27,6 +27,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0019](ADR/0019.md) | Graph | Local driving telemetry and stage coaching |
 | [0020](ADR/0020.md) | Graph | Attach measured M70 sections and summit landmarks to a custom stage |
 | [0021](ADR/0021.md) | Graph | Measure nearby buildings with spatially-relate in an isolated worker |
+| [0022](ADR/0022.md) | Graph | Compile geographic evidence by visit for the race and section inspector |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 

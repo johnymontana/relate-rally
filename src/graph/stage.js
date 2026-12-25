@@ -1,3 +1,4 @@
+import { courseFacts, validateFacts } from './facts.js'
 import { stageGeography } from './geography.js'
 import { RelateDb } from '@relate/relate-wasm'
 import { measure, paceNotes } from './course.js'
@@ -6,10 +7,15 @@ import { telemetry, analyseRun } from './telemetry.js'
 
 // The active stage owns its database. Throwing during construction drops the
 // entire partial graph. Replaying a stage can reuse the same open handle.
-export function openStage({ id, name, surface, points, surfaceSpans, pilot }, previous) {
+export function openStage({ id, name, surface, points, surfaceSpans, pilot, facts }, previous) {
   if (!id) throw new Error('A stage needs an ID.')
   const samples = measure(points)
   const notes = paceNotes(samples)
+  const lengthM = samples.at(-1).meters
+  const sections = surfaceSpans?.length ? surfaceSpans : [{ surface, end: 1 }]
+  if (!facts && pilot?.version === 1 && pilot.sections?.length)
+    facts = courseFacts({ id, surface, surfaceSpans: sections, length: lengthM }, { points, alt: 0 }, pilot)
+  if (facts) validateFacts(facts, id, lengthM, sections)
   let db = new RelateDb()
 
   function query(cypher, params) {
@@ -78,7 +84,6 @@ export function openStage({ id, name, surface, points, surfaceSpans, pilot }, pr
 
     // Persist normalized surface transitions rather than a single road
     // type for routes crossing multiple road classes. Old saves use one span.
-    const sections = surfaceSpans?.length ? surfaceSpans : [{ surface, end: 1 }]
     query(
       `MATCH (s:Stage)
       UNWIND $sections AS part
@@ -137,7 +142,8 @@ export function openStage({ id, name, surface, points, surfaceSpans, pilot }, pr
     }
 
     return {
-      geography: stageGeography(query, pilot, length),
+      ...stageGeography(query, facts, pilot, samples),
+      calls: notes.map(n => ({ ...n, meters: samples[n.seq].meters })),
       points: route,
       length,
       splits,

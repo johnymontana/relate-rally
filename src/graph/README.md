@@ -85,3 +85,7 @@ ORDER BY start
 [Proposed ADR 0021](../../docs/adr/ADR/0021.md) adds a [spatial worker](../geo/footprints.js) between planning and preview. It measures horizontal distances to nearby footprints. The stage graph stores each distance on the corresponding relationship. A missing distance on an older or approximate course remains unknown.
 
 The inspector highlights the footprint and reports the first and last nearby sections. These bounds can include gaps in proximity. The renderer resolves the same key once. A section's width is the full mapped width in metres or null for the course default. The existing surface and timing relations are unchanged.
+
+## Geographic evidence on custom courses
+
+[Proposed ADR 0022](../../docs/adr/ADR/0022.md) extends the section graph to new custom courses. [The inspector guide](../../docs/section-inspector.md) explains scoped queries, interval conventions, the relationship between estimated and confirmed evidence, and the current spatially-relate workarounds. The inspector and race reuse the same driving samples. Reloading requires only saved facts and the bundled game assets.

@@ -1,3 +1,4 @@
+import { basicInspector, driverInspector, inspectSaved } from './inspector.mjs'
 // Run after npm run build. Optional CHROMIUM_PATH picks a system browser.
 import { chromium } from 'playwright'
 import { settingsChecks, drivingChecks } from './phone.mjs'
@@ -88,10 +89,10 @@ try {
   assert.ok(Math.abs(parseFloat(secondLength) - 2.5) < 0.05)
   assert.equal(secondProfile, 'downhill')
   assert.match(await page.locator('[data-match]').textContent(), /rolling terrain.*70% asphalt · 30% gravel/)
-  await page.tap('[data-reverse]')
+  await page.locator('[data-reverse]').press('Enter')
   assert.equal(await stats.nth(1).textContent(), 'uphill')
   await page.fill('[aria-label="Course name"]', 'Smoke run')
-  await page.tap('[data-save]')
+  await page.locator('[data-save]').press('Enter')
   await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Smoke run')
   await page.reload()
   await page.waitForFunction(() => document.querySelector('.counter b')?.textContent === '05')
@@ -123,6 +124,7 @@ try {
   await page.tap('[data-pilot]')
   await generate()
   assert.equal(await page.isVisible('[data-evidence]'), false)
+  await basicInspector(page)
   const controlLength = await stats.first().textContent()
   assert.equal(spatialLoads, 0)
   await page.tap('[data-back]')
@@ -141,7 +143,7 @@ try {
     .first()
     .waitFor()
   const range = await page.innerText('[data-landmark]')
-  await page.tap('[data-reverse]')
+  const inspected = await driverInspector(page)
   assert.notEqual(await page.innerText('[data-landmark]'), range)
   assert.match(await page.innerText('[data-provenance]'), /12 m from centreline/)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
@@ -161,6 +163,7 @@ try {
   await page.waitForFunction(() => document.querySelector('.signal')?.textContent === 'GO')
   await page.tap('#pause')
   await page.tap('#exit')
+  await inspectSaved(page, inspected)
   assert.equal(spatialLoads, joins)
   console.log('M70 baseline, spatial footprint join, section inspector, reverse, save, reload and race passed.')
   assert.deepEqual(errors, [])

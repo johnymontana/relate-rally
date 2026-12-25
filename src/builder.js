@@ -28,8 +28,12 @@ import {
 import { buildStage, presets, turiniBounds } from './geo/index.js'
 import { clipWays, localNetwork } from './geo/network.js'
 import { turiniRoads } from './geo/presets.js'
+import { courseFacts, reverseFacts, validateFacts } from './graph/facts.js'
+import { openStage } from './graph/stage.js'
+import { mountInspector } from './inspector.js'
+import { courseGeo, Road } from './drive.js'
 import { reverseSurfaces } from './graph/course.js'
-import { listCourses, deleteCourse, saveCourse, loadCourse, buildGraph } from './graph/index.js'
+import { listCourses, deleteCourse, saveCourse, loadCourse, preloadGraph } from './graph/index.js'
 import { distance as formatLength, esc, prefs, percentage, surfaceSummary } from './ui.js'
 import { approach, compilePilot, reversePilot } from './geo/m70.js'
 import { refineBuildings } from './geo/proximity.js'
@@ -278,12 +282,7 @@ export function mountBuilder(root, onSelect) {
             <div><h3>Turns</h3><b></b></div><div><h3>Difficulty</h3><b></b></div>
           </div>
           <p data-match hidden></p>
-          <svg class="rrb-profile" role="img" aria-label="Elevation profile" viewBox="0 0 300 54" preserveAspectRatio="none">
-            <defs><linearGradient id="rrb-height" x2="0" y2="1">
-              <stop stop-color="#ff393f" stop-opacity=".42"/><stop offset="1" stop-color="#ff393f" stop-opacity=".04"/>
-            </linearGradient></defs>
-            <polygon fill="url(#rrb-height)"/><polyline stroke-width="2" stroke="#ff474c" fill="none"/>
-          </svg>
+          <section class="rrb-inspector" data-inspector aria-label="Section inspector"></section>
           <div class="rrb-evidence" data-evidence hidden>
             <h3>Turini · Local evidence</h3>
             <p data-width></p>
@@ -333,7 +332,7 @@ export function mountBuilder(root, onSelect) {
     vertices = [],
     drag,
     draft
-  let request, searchRequest, screen, profile
+  let request, searchRequest, screen, profile, inspector
 
   const choices = [...$('.rrb-preferences').querySelectorAll('select')]
   function refreshChoices() {
@@ -401,6 +400,8 @@ export function mountBuilder(root, onSelect) {
     $('.rrb-footer').hidden = el('build').hidden && el('save').hidden
   }
   function show(next) {
+    inspector?.close()
+    inspector = null
     screen = next
     actions()
     for (const key of ['editor', 'progress', 'preview', 'library']) el(key).hidden = key !== next
@@ -410,17 +411,19 @@ export function mountBuilder(root, onSelect) {
     $('.rrb-content').scrollTop = 0
     message()
   }
-  function fit(bounds) {
+  function mapPadding() {
     const panel = $('.rrb-panel')
     const left =
       getComputedStyle($('.rrb-map')).position === 'absolute' ? panel.offsetLeft + panel.offsetWidth + 34 : 24
-    map.invalidateSize({ pan: false })
-    map.fitBounds(bounds, {
+    return {
       paddingTopLeft: [left, 43],
       paddingBottomRight: [left > 24 ? 112 : 68, 34],
       animate: false,
-      maxZoom: 16,
-    })
+    }
+  }
+  function fit(bounds) {
+    map.invalidateSize({ pan: false })
+    map.fitBounds(bounds, { ...mapPadding(), maxZoom: 16 })
   }
   function refocus() {
     if (screen === 'preview') fit(L.latLngBounds(draft.route.map(latLng)))
@@ -640,8 +643,26 @@ export function mountBuilder(root, onSelect) {
     refocus()
   }
   el('abort').onclick = el('new').onclick = el('back').onclick = edit
-  function preview() {
-    const { climb, turns, heights } = profile
+  function compilePreview(course, geo, requested) {
+    const graph = openStage({ ...course, points: geo.points })
+    try {
+      const road = new Road(graph, course.surface)
+      return {
+        ...graph.profile(),
+        road,
+        geo,
+        geography: graph.geography,
+        facts: course.facts,
+        calls: graph.calls,
+        requested,
+      }
+    } finally {
+      graph.close()
+    }
+  }
+  function preview(resume = inspector?.state()) {
+    inspector?.close()
+    const { climb, turns } = profile
     const height = prefs.units === 'km' ? Math.round(climb) + ' m' : Math.round(climb * 3.28084) + ' ft'
     const { network, match, preferences: wants } = draft
     const fields = [
@@ -669,35 +690,33 @@ export function mountBuilder(root, onSelect) {
     el('match').hidden = !notice.length
     el('match').classList.toggle('rrb-partial', missed.length > 0 || (specificSurface && share < 0.8))
     el('match').textContent = notice.join(' ')
-    $('[data-network] span').textContent =
-      'Relate · ' +
-      network.edges.toLocaleString() +
-      (network.edges === 1 ? ' link' : ' links') +
-      ' · ' +
-      network.candidates.toLocaleString() +
-      (network.candidates === 1 ? ' route scored' : ' routes scored')
-    el('network').title = network.nodes.toLocaleString() + ' road nodes in the selected area'
+    el('network').hidden = !network
+    if (network) {
+      $('[data-network] span').textContent =
+        'Relate · ' +
+        network.edges.toLocaleString() +
+        (network.edges === 1 ? ' link' : ' links') +
+        ' · ' +
+        network.candidates.toLocaleString() +
+        (network.candidates === 1 ? ' route scored' : ' routes scored')
+      el('network').title = network.nodes.toLocaleString() + ' road nodes in the selected area'
+    }
     $('.rrb-stats')
       .querySelectorAll('b')
       .forEach((item, i) => {
         item.textContent = fields[i]
       })
-    const floor = Math.min(...heights)
-    const scale = 48 / Math.max(10, Math.max(...heights) - floor)
-    const line = heights
-      .map(
-        (h, i) => ((300 * i) / (heights.length - 1)).toFixed(1) + ',' + (51 - (h - floor) * scale).toFixed(1),
-      )
-      .join(' ')
-    $('.rrb-profile polyline').setAttribute('points', line)
-    $('.rrb-profile polygon').setAttribute('points', '0,54 ' + line + ' 300,54')
-    fit(drawRoute(overlay, draft.route))
+    const { geo, road } = profile
+    const line = road.samples.map((p) => [geo.lon + p.x / geo.sx, geo.lat - p.z / geo.sz])
+    fit(drawRoute(overlay, line))
+    inspector = mountInspector(el('inspector'), map, draft, profile, mapPadding, resume)
     const geography = profile.geography
     el('evidence').hidden = !profile.requested
+    el('landmark').onclick = null
     if (!profile.requested) return
     el('landmark').hidden = true
     el('cover').textContent = el('proximity').textContent = el('provenance').textContent = ''
-    if (!geography) {
+    if (!draft.pilot) {
       el('width').textContent = 'This route misses the mapped M70 approach. Using standard detail.'
       return
     }
@@ -742,36 +761,41 @@ export function mountBuilder(root, onSelect) {
     el('landmark').textContent =
       'Locate Les Chamois · ' + formatLength(place.start) + '–' + formatLength(place.end)
     el('landmark').onclick = () => {
+      const station = draft.facts.stations.find((s) => s.building === feature.id && s.place === place.place)
+      inspector.seek(station ? station.at * draft.length : (place.start + place.end) / 2)
       fit(marker.getBounds())
-      marker.openTooltip()
     }
     el('provenance').textContent =
-      place.name + closest +
+      place.name +
+      closest +
       ' · IGN footprint ' +
       place.id +
       ' · Overture Places / Meta · ' +
       geography.sourceDate
   }
   el('reverse').onclick = () => {
-    draft.route.reverse()
-    if (draft.pilot) {
-      draft.pilot = reversePilot(draft.pilot)
-      const reverse = (s) => ({ ...s, start: draft.length - s.end, end: draft.length - s.start })
-      for (const field of ['sections', 'landmarks'])
-        profile.geography[field] = profile.geography[field].map(reverse).reverse()
-    }
-    draft.surfaceSpans = reverseSurfaces(draft.surfaceSpans)
-    const { match } = draft
+    const prior = inspector.state()
+    const match = { ...draft.match, climb: draft.match.descent, descent: draft.match.climb }
     match.elevation = { uphill: 'downhill', downhill: 'uphill' }[match.elevation] || match.elevation
-    const ascent = match.climb
-    match.climb = match.descent
-    match.descent = ascent
-    profile.heights.reverse()
-    const oldClimb = profile.climb
-    profile.climb = profile.descent
-    profile.descent = oldClimb
-    preview()
+    const candidate = {
+      ...draft,
+      route: draft.route.toReversed(),
+      match,
+      pilot: draft.pilot && reversePilot(draft.pilot),
+      facts: reverseFacts(draft.facts),
+      surfaceSpans: reverseSurfaces(draft.surfaceSpans),
+    }
+    try {
+      const next = compilePreview(candidate, courseGeo(candidate), profile.requested)
+      draft = candidate
+      profile = next
+      preview({ ...prior, m: draft.length - prior.m })
+    } catch (error) {
+      message(error.message)
+    }
   }
+  const newId = () =>
+    'custom-' + Array.from(crypto.getRandomValues(new Uint32Array(4)), (x) => x.toString(36)).join('')
   el('build').onclick = async () => {
     if (input.value.trim() && input.value.trim() !== selected?.name) {
       $('.rrb-search').requestSubmit()
@@ -791,42 +815,43 @@ export function mountBuilder(root, onSelect) {
       const location =
         selected?.location || (localBounds.contains(L.latLngBounds(area)) ? localPlaces[0].location : '')
       const name = (selected?.name || data.name || 'Custom course').slice(0, 48)
-      const id =
-        'custom-' + Array.from(crypto.getRandomValues(new Uint32Array(4)), (x) => x.toString(36)).join('')
+      const id = newId()
       onProgress('Building the stage in Relate…')
-      const { project } = await import('./drive.js')
+      await preloadGraph()
       if (signal.aborted) return
-      const geo = project(data.route)
+      const geo = courseGeo(data)
       const requested = el('pilot').getAttribute('aria-pressed') === 'true'
       let pilot = requested ? compilePilot(data, geo, summit) : null
       if (pilot && summit.buildings?.length) {
         onProgress('Measuring nearby buildings…')
-        pilot = await refineBuildings(pilot, geo, summit.buildings, signal)
+        pilot = await refineBuildings(
+          pilot,
+          geo,
+          summit.buildings,
+          signal,
+          undefined,
+          data.terrain,
+          summit.layers,
+        )
         if (signal.aborted) return
         onProgress('Building the stage in Relate…')
       }
-      // Horizontal source spans belong to planning only.
+      const facts = courseFacts({ ...data, id }, geo, pilot)
+      // Only the direction-aware fact set should retain worker intervals.
+      if (pilot) delete pilot.spatial
       delete data.ways
-      const graph = await buildGraph({
-        id,
+      const candidate = {
+        ...data,
         name,
-        surface: data.surface,
-        surfaceSpans: data.surfaceSpans,
-        points: geo.points,
-        pilot,
-      })
-      try {
-        if (signal.aborted) return
-        profile = {
-          ...graph.profile(),
-          geography: graph.geography,
-          requested,
-          heights: graph.points.map((p) => p.y),
-        }
-        draft = { ...data, name, location, id, polygon, length: graph.length, ...(pilot && { pilot }) }
-      } finally {
-        graph.close()
+        location,
+        id,
+        polygon,
+        length: facts.length,
+        facts,
+        ...(pilot && { pilot }),
       }
+      profile = compilePreview(candidate, geo, requested)
+      draft = candidate
       nameInput.value = name
       const source = draft.fictional ? 'Simulated road · No mapped route available' : draft.roadSource
       el('source').textContent = [
@@ -855,18 +880,19 @@ export function mountBuilder(root, onSelect) {
       nameInput.focus()
       return
     }
-    const course = { ...draft, route: draft.route.slice() }
-    el('save').disabled = true
+    const course = { ...draft, route: draft.route.slice(), inspectedAt: inspector.state().m }
+    const active = request.signal
+    el('reverse').disabled = el('save').disabled = true
     el('save').textContent = 'Saving…'
     try {
       await saveCourse(course)
-      if (!lifetime.signal.aborted && screen === 'preview' && draft.id === course.id) onSelect(course)
+      if (!active.aborted && screen === 'preview' && draft.id === course.id) onSelect(course)
     } catch {
-      if (lifetime.signal.aborted) return
+      if (active.aborted || lifetime.signal.aborted) return
       message('Could not save this course. Check that site storage is enabled and has free space.')
     } finally {
       if (!lifetime.signal.aborted) {
-        el('save').disabled = false
+        el('reverse').disabled = el('save').disabled = false
         el('save').innerHTML = 'Save &amp; select ' + icon(ChevronRight)
       }
     }
@@ -924,7 +950,54 @@ export function mountBuilder(root, onSelect) {
             }
           }
         }
-        row.append(select, remove)
+        const inspect = document.createElement('button')
+        inspect.dataset.inspect = ''
+        inspect.textContent = 'Inspect'
+        inspect.setAttribute('aria-label', 'Inspect ' + entry.name)
+        inspect.onclick = async () => {
+          request?.abort()
+          request = new AbortController()
+          const { signal } = request
+          try {
+            const [course] = await Promise.all([loadCourse(entry.id), preloadGraph()])
+            if (signal.aborted || screen !== 'library') return
+            if (!course) throw new Error('Saved stage unavailable.')
+            const geo = courseGeo(course)
+            const id = newId()
+            const surfaceSpans = course.surfaceSpans?.length
+              ? course.surfaceSpans
+              : [{ surface: course.surface, end: 1 }]
+            if (course.facts) validateFacts(course.facts, course.id, course.length, surfaceSpans)
+            const facts = course.facts
+              ? { ...course.facts, revision: id }
+              : courseFacts({ ...course, id, surfaceSpans }, geo, course.pilot)
+            const copy = {
+              ...course,
+              id,
+              name: (course.name + ' copy').slice(0, 48),
+              surfaceSpans,
+              preferences: course.preferences ?? { elevation: 'any', difficulty: 'any', surface: 'any' },
+              match: course.match ?? {
+                elevation: 'unknown',
+                difficulty: 'unknown',
+                surfaces: { [course.surface]: 1 },
+              },
+              facts,
+              length: facts.length,
+            }
+            profile = compilePreview(copy, geo, !!copy.pilot)
+            draft = copy
+            nameInput.value = copy.name
+            el('source').textContent = [copy.roadSource, copy.terrain.source, copy.imagery?.source]
+              .filter(Boolean)
+              .join(' · ')
+            show('preview')
+            preview({ m: copy.inspectedAt ?? 0 })
+          } catch (error) {
+            if (!signal.aborted) message(error.message)
+          }
+        }
+        row.append(select, inspect, remove)
         el('library').append(row)
       }
     } catch {
@@ -942,6 +1015,7 @@ export function mountBuilder(root, onSelect) {
   return () => {
     request?.abort()
     searchRequest?.abort()
+    inspector?.close()
     lifetime.abort()
     observer.disconnect()
     map.remove()

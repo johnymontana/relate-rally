@@ -1,6 +1,8 @@
 // This module and the spatial WASM bridge only run inside the enrichment worker.
 import { openSpatial } from '@johnymontana/spatially-relate'
+import { encounters } from './encounters.js'
 import { measure } from '../graph/course.js'
+import { placesIn } from '../graph/facts.js'
 
 // Section boundaries are fractions of 3D driving distance at sample vertices.
 // Keep every bend and share the boundary vertex between consecutive lines.
@@ -35,21 +37,53 @@ async function importLayer(store, label, type, rows) {
   if (report.nodesCreated !== rows.length) throw new Error('Incomplete ' + label + ' layer')
 }
 
-export async function joinFootprints(lines, buildings, wasm) {
+export async function joinFootprints(lines, buildings, wasm, geo, layers) {
   const store = await openSpatial({ ...wasm, ontology: false })
   try {
     await importLayer(store, 'Section', 'LineString', lines)
     const polygons = buildings.map(({ id, ring }) => ({ id, coordinates: [[...ring, ring[0]]] }))
     await importLayer(store, 'Building', 'Polygon', polygons)
     const report = await store.run('geo-enrich', {
-      from: 'Section', to: 'Building', predicate: 'dwithin', geometry: true,
-      'distance-m': 100, props: ['distanceM'],
+      from: 'Section',
+      to: 'Building',
+      predicate: 'dwithin',
+      geometry: true,
+      'distance-m': 100,
+      props: ['distanceM'],
     })
     check(report)
     const { rows } = await store.query(`MATCH (s:Section)-[r:NEAR]->(b:Building)
       RETURN s.key AS section, b.key AS building, r.distanceM AS distanceM`)
     if (rows.length !== report.details.pairs) throw new Error('Incomplete building associations')
-    return rows
+    if (!geo) return rows
+    const places = buildings.flatMap((b) =>
+      placesIn(b)
+        .filter((p) => p.point)
+        .map((place) => ({ id: b.id, place })),
+    )
+    if (places.length) {
+      await importLayer(
+        store,
+        'Place',
+        'Point',
+        places.map((b) => ({ id: b.place.id, coordinates: b.place.point })),
+      )
+      check(
+        await store.run('geo-enrich', {
+          from: 'Place',
+          to: 'Building',
+          predicate: 'within',
+        }),
+      )
+      const matches = await store.query(`MATCH (p:Place)-[:WITHIN]->(b:Building)
+        RETURN p.key AS place, b.key AS building`)
+      for (const b of places) {
+        const parents = matches.rows.filter((r) => r.place === b.place.id)
+        if (parents.length !== 1 || parents[0].building !== b.id)
+          throw new Error('Unresolved place containment')
+      }
+    }
+    return { rows, ...encounters(store, geo, buildings, layers) }
   } finally {
     await store.close()
   }

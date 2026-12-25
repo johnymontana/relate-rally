@@ -44,7 +44,7 @@ function earth(road, course, geo) {
   return { ground, samples }
 }
 
-function landscape(scene, road, geo, course, land, maps, summit) {
+function landscape(scene, road, geo, course, land, maps, summit, reduced) {
   const sat = course.imagery && new T.CanvasTexture(course.imagery.canvas)
   const material = new T.MeshLambertMaterial({ map: maps.ground, vertexColors: true })
   if (sat) {
@@ -103,7 +103,6 @@ function landscape(scene, road, geo, course, land, maps, summit) {
   // beside the running surface instead of allocating a dense rectangular DEM.
   const chunks = new Map(),
     size = 96
-  const reduced = low()
   for (let i = 0; i < land.samples.length; i += 14) {
     const p = land.samples[i],
       u = Math.floor(p.x / size),
@@ -311,7 +310,7 @@ function signage(text, accent) {
 
 // Instanced trackside props are grouped in segments, so out-of-view
 // stretches can be skipped entirely, including in the shadow pass.
-function scenery(scene, road, land, maps, summit) {
+function scenery(scene, road, land, maps, summit, reduced) {
   let seed = 19465
   const rand = () => {
     seed = (1664525 * seed + 1013904223) >>> 0
@@ -362,7 +361,6 @@ function scenery(scene, road, land, maps, summit) {
     side: T.DoubleSide,
   })
   const scratch = new T.Object3D()
-  const reduced = low()
   const sections = []
   for (let base = -15; base < road.length + 35; base += 120) {
     const batches = new Map(),
@@ -537,7 +535,25 @@ function scenery(scene, road, land, maps, summit) {
   }
 }
 
-export async function world(scene, road, geo, course) {
+async function previewTexture(file, signal) {
+  const path = '/textures/' + file
+  const response = await fetch(globalThis.rallyFiles?.[path] ?? path, { signal })
+  if (!response.ok) throw new Error('Missing preview texture')
+  const bitmap = await createImageBitmap(await response.blob(), { imageOrientation: 'flipY' })
+  if (signal.aborted) {
+    bitmap.close()
+    signal.throwIfAborted()
+  }
+  signal.addEventListener('abort', () => bitmap.close(), { once: true })
+  const map = new T.Texture(bitmap)
+  map.colorSpace = T.SRGBColorSpace
+  map.wrapS = map.wrapT = T.RepeatWrapping
+  map.needsUpdate = true
+  return map
+}
+
+export async function world(scene, road, geo, course, previewSignal) {
+  const reduced = !!previewSignal || low()
   const uses = (type) => road.surfaceSpans.some(({ surface }) => surface === type)
   const list = [
     'sky.jpg',
@@ -549,14 +565,15 @@ export async function world(scene, road, geo, course) {
     uses('dirt') && 'gravel_road.jpg',
   ]
   const [sky, fir, rock, ground, gravel, asphalt, dirt] = await Promise.all(
-    list.map((file) => file && texture(file)),
+    list.map((file) => file && (previewSignal ? previewTexture(file, previewSignal) : texture(file))),
   )
+  previewSignal?.throwIfAborted()
   const maps = { fir, rock, ground, gravel, asphalt, dirt }
   sky.mapping = T.EquirectangularReflectionMapping
   scene.background = sky
   scene.environment = sky
   scene.environmentIntensity = 0.43
-  scene.fog = new T.FogExp2(0xb3c8d3, low() ? 0.0046 : 0.00335)
+  scene.fog = new T.FogExp2(0xb3c8d3, reduced ? 0.0046 : 0.00335)
   const sun = new T.DirectionalLight(0xffefc8, 3.2)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
@@ -567,10 +584,10 @@ export async function world(scene, road, geo, course) {
   scene.add(sun, sun.target, new T.HemisphereLight(0xd8e8ff, 0x90785f, 1.48))
   const land = earth(road, course, geo)
   const summit = summitScene(scene, road, geo, land, maps)
-  const showLand = landscape(scene, road, geo, course, land, maps, summit)
+  const showLand = landscape(scene, road, geo, course, land, maps, summit, reduced)
   track(scene, road, maps)
-  const show = scenery(scene, road, land, maps, summit)
-  const range = low() ? 410 : 700
+  const show = scenery(scene, road, land, maps, summit, reduced)
+  const range = reduced ? 410 : 700
   return (s) => {
     show(s)
     const p = road.at(s + 13)

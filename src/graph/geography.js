@@ -1,52 +1,311 @@
-// Keep NEXT exclusively for the racing line. Build this optional layer once,
-// then hand off plain rows to the preview, vehicle and renderer.
-export function stageGeography(query, pilot, length) {
-  if (pilot?.version !== 1 || !pilot.sections?.length) return null
-  const rows = pilot.sections.map((section, seq) => ({
-    ...section,
-    seq,
-    start: section.start * length,
-    end: section.end * length,
-  }))
-  query(
-    `MATCH (s:Stage)
-    UNWIND $rows AS r
-    CREATE (s)-[:CONTAINS]->(p:RoadSection) SET p = r
-    WITH p ORDER BY p.seq
-    WITH collect(p) AS chain
-    UNWIND range(1, size(chain)-1) AS i
-    WITH chain[i-1] AS a, chain[i] AS b
-    CREATE (a)-[:NEXT_SECTION]->(b)`,
-    { rows },
-  )
-  query(`CREATE (f:Forest {source:'IGN MNH'})
-    WITH f MATCH (p:RoadSection) WHERE p.cover = 'forest'
-    CREATE (p)-[:SURROUNDED_BY]->(f)`)
-  for (const b of pilot.buildings ?? []) {
-    query(
-      `CREATE (b:Building {key:$id, height:$height})
-      WITH b UNWIND $near AS n
-      MATCH (r:RoadSection) WHERE r.seq = n.seq
-      CREATE (r)-[:PASSES_NEAR {distanceM:n.distanceM}]->(b)`,
-      {
-        id: b.id, height: b.height,
-        near: b.near.map((seq, i) => ({ seq, distanceM: b.distances?.[i] ?? null })),
-      },
+// Each openStage owns one isolated Relate database. Only plain query results
+// leave it. The driving NEXT chain is never used to order geographic visits.
+import { interiorMetres } from '@johnymontana/spatially-relate'
+import { placesIn } from './facts.js'
+
+function geographicQueries(query, length) {
+  function landmarks(from = 0, to = length) {
+    if (to <= from) return []
+    return query(
+      `MATCH (s:RoadSection)-[n:PASSES_NEAR]->(b:Building)-[:CONTAINS]->(p:Place)
+      WHERE s.end > $from AND s.start < $to
+      RETURN s.seq AS seq, s.start AS start, s.end AS end, b.key AS building, p.key AS place,
+        p.name AS name, p.category AS category, n.distanceM AS distanceM
+      ORDER BY seq, building, place`,
+      { from, to },
     )
-    if (b.place) {
-      const { id, name, category } = b.place
-      query(
-        `MATCH (b:Building {key:$building})
-        CREATE (b)-[:CONTAINS]->(:Place {key:$id,name:$name,category:$category})`,
-        { building: b.id, id, name, category },
-      )
+  }
+  function forests(from = 0, to = length) {
+    if (to <= from) return []
+    return query(
+      `MATCH (s:RoadSection)-[r:SURROUNDED_BY]->(f:Forest)
+      WHERE r.end > $from AND r.start < $to
+      RETURN f.key AS id, s.seq AS seq, r.start AS start, r.end AS end, r.evidence AS evidence
+      ORDER BY start, end, id`,
+      { from, to },
+    )
+  }
+  function forestMetres(from = 0, to = length) {
+    if (to <= from) return 0
+    return interiorMetres(
+      forests(from, to).map((r) => ({
+        route: 'stage',
+        part: 0,
+        kind: 'inside',
+        startM: Math.max(from, r.start),
+        endM: Math.min(to, r.end),
+      })),
+    )
+  }
+  function crossings(from = 0, to = length) {
+    if (to <= from) return []
+    return query(
+      `MATCH (s:RoadSection)-[r:CROSSES]->(b:Bridge)-[w:CROSSES]->(v:Water)
+      WHERE r.end > $from AND r.start < $to AND r.visit = w.visit
+      RETURN DISTINCT b.key AS bridge, v.key AS water, r.start AS start, r.end AS end,
+        r.evidence AS evidence ORDER BY start, bridge, water`,
+      { from, to },
+    )
+  }
+  function visible(from = 0, to = length) {
+    if (to <= from) return []
+    return query(
+      `MATCH (b:Building)-[v:VISIBLE_FROM]->(s:RoadSection)
+      WHERE v.end > $from AND v.start < $to
+      RETURN b.key AS building, s.seq AS seq, v.start AS start, v.end AS end,
+        v.evidence AS evidence ORDER BY start, building, seq`,
+      { from, to },
+    )
+  }
+  function provenance(m, field) {
+    return query(
+      `MATCH (r:RoadSection)-[e:SUPPORTED_BY]->(o:Observation)-[:FROM_SOURCE]->(v:SourceRelease)
+      WHERE r.start <= $m AND (r.end > $m OR ($m = $length AND r.end = $length))
+        AND e.field = $field AND e.start <= $m AND (e.end > $m OR ($m = $length AND e.end = $length))
+      RETURN r.seq AS seq, e.way AS way, e.field AS field, e.value AS value, e.start AS start,
+        e.end AS end, o.id AS observation, o.method AS method, o.confidence AS confidence,
+        v.id AS source, v.name AS name, v.release AS release, v.date AS date, v.resolution AS resolution
+      ORDER BY observation, value`,
+      { m, field, length },
+    )
+  }
+  return { landmarks, forests, forestMetres, crossings, visible, provenance }
+}
+
+export function stageGeography(query, facts, pilot, samples) {
+  if (!facts) return { geography: null, geographic: null }
+  const { revision, buildings } = facts
+  const length = samples.at(-1).meters
+  const batch = (rows, statement) => {
+    for (let i = 0; i < rows.length; i += 128)
+      query('UNWIND $rows AS r ' + statement, { rows: rows.slice(i, i + 128) })
+  }
+  // Labels and properties are fixed by the schema. Values always use parameters.
+  for (const label of [
+    'RoadSection',
+    'Building',
+    'Forest',
+    'Bridge',
+    'Water',
+    'Observation',
+    'SourceRelease',
+  ]) {
+    const field = ['Observation', 'SourceRelease'].includes(label)
+      ? 'id'
+      : label === 'RoadSection'
+        ? 'seq'
+        : 'key'
+    query(`CREATE INDEX by${label} FOR (n:${label}) ON (n.${field})`)
+  }
+  query('MATCH (s:Stage) SET s.revision = $revision, s.reversed = $reversed', {
+    revision,
+    reversed: facts.reversed,
+  })
+  batch(facts.sources, 'CREATE (v:SourceRelease) SET v = r')
+  batch(
+    facts.observations,
+    `MATCH (v:SourceRelease {id:r.source})
+    CREATE (o:Observation)-[:FROM_SOURCE]->(v) SET o = r`,
+  )
+
+  let sample = 1
+  function height(m) {
+    while (sample < samples.length - 1 && samples[sample].meters < m) sample++
+    const a = samples[sample - 1],
+      b = samples[sample]
+    return facts.altitude + a.y + ((b.y - a.y) * (m - a.meters)) / (b.meters - a.meters || 1)
+  }
+  const visits = facts.sections.map((s, seq) => {
+    const start = s.start * length,
+      end = s.end * length
+    return {
+      ...s,
+      key: revision + (facts.reversed ? '/r/' : '/f/') + seq,
+      seq,
+      start,
+      end,
+      low: height(start),
+      high: height(end),
+    }
+  })
+  batch(
+    visits,
+    `MATCH (stage:Stage)
+    CREATE (stage)-[:CONTAINS]->(s:RoadSection) SET s = r
+    CREATE (s)-[:DERIVED_FROM]->(:SourceSpan {way:r.way, start:r.start, end:r.end})
+    CREATE (s)-[:HAS_PROFILE]->(:ElevationProfile {startM:r.low, endM:r.high})`,
+  )
+  batch(
+    visits.slice(1).map((s) => ({ a: s.seq - 1, b: s.seq })),
+    `
+    MATCH (a:RoadSection {seq:r.a}), (b:RoadSection {seq:r.b}) CREATE (a)-[:NEXT_SECTION]->(b)`,
+  )
+
+  const inMetres = (r) => ({ ...r, start: r.start * length, end: r.end * length })
+  const overlap = (r, s) => r.start < s.end && r.end > s.start
+  const clips = (rows) =>
+    rows.flatMap((r) =>
+      visits
+        .filter((s) => overlap(s, r))
+        .map((s) => ({
+          ...r,
+          seq: s.seq,
+          start: Math.max(r.start, s.start),
+          end: Math.min(r.end, s.end),
+        })),
+    )
+  const materials = clips(facts.surfaces.map(inMetres))
+  const cover = clips(facts.forests.map(inMetres))
+  const evidence = []
+  function support(row, field, value, observation) {
+    evidence.push({
+      seq: row.seq,
+      way: row.way ?? visits[row.seq].way,
+      start: row.start,
+      end: row.end,
+      field,
+      value,
+      observation,
+    })
+  }
+  for (const s of visits) {
+    support(s, 'width', s.width, s.width === null ? 'default' : 'width')
+    support(s, 'grade', (s.high - s.low) / (s.end - s.start), 'grade')
+  }
+  for (const r of materials) support(r, 'surface', r.surface, r.evidence)
+  for (const r of cover) support(r, 'forest', r.id, r.evidence)
+  const confirmed = new Set(
+    facts.observations
+      .filter((o) => o.confidence === 'confirmed' && !o.ambiguous && !o.conflict)
+      .map((o) => o.id),
+  )
+  const eligible = (r) => confirmed.has(r.evidence) && !r.ambiguous && !r.conflict
+  const crossings = facts.crossings.filter(eligible).map((c, visit) => ({ ...inMetres(c), visit }))
+  const visible = clips(facts.views.filter((v) => v.direction === 1 && eligible(v)).map(inMetres))
+  const modeled = clips(facts.views.filter((v) => v.direction === 1 && v.evidence === 'model').map(inMetres))
+  for (const r of clips(crossings)) support(r, 'crossing', r.bridge, r.evidence)
+  for (const r of visible) support(r, 'visible', r.building, r.evidence)
+  for (const r of modeled) support(r, 'sightEstimate', r.building, r.evidence)
+  for (const b of buildings) {
+    for (const seq of b.near) {
+      support(visits[seq], 'near', b.id, 'near')
+      for (const p of placesIn(b)) support(visits[seq], 'place', p.id, 'place')
     }
   }
+  batch(
+    evidence,
+    `MATCH (s:RoadSection {seq:r.seq}), (o:Observation {id:r.observation})
+    CREATE (s)-[:SUPPORTED_BY {field:r.field, value:r.value, way:r.way, start:r.start, end:r.end}]->(o)`,
+  )
+  batch(
+    materials,
+    `MATCH (s:RoadSection {seq:r.seq})
+    CREATE (s)-[:HAS_SURFACE {start:r.start, end:r.end, evidence:r.evidence, way:r.way}]->(:RoadMaterial {kind:r.surface})`,
+  )
+  const unique = (rows, field) => [...new Set(rows.map((r) => r[field]))].map((key) => ({ key }))
+  batch(unique(cover, 'id'), 'CREATE (:Forest {key:r.key})')
+  batch(
+    cover,
+    `MATCH (s:RoadSection {seq:r.seq}), (f:Forest {key:r.id})
+    CREATE (s)-[:SURROUNDED_BY {start:r.start,end:r.end,evidence:r.evidence}]->(f)`,
+  )
+  batch(
+    facts.forests.filter((f) => Number.isFinite(f.minimumHeight)).map(inMetres),
+    `
+    MATCH (f:Forest {key:r.id}), (o:Observation {id:r.evidence})
+    CREATE (f)-[:HAS_CANOPY_HEIGHT]->(:Measurement {minimumM:r.minimumHeight,
+      start:r.start, end:r.end})-[:SUPPORTED_BY]->(o)`,
+  )
+
+  batch(
+    buildings.map((b) => ({ key: b.id, height: b.height })),
+    'CREATE (:Building {key:r.key, height:r.height})',
+  )
+  const nearby = buildings.flatMap((b) =>
+    b.near.map((seq, i) => ({
+      seq,
+      building: b.id,
+      distanceM: b.distances?.[i] ?? null,
+    })),
+  )
+  batch(
+    nearby,
+    `MATCH (s:RoadSection {seq:r.seq}), (b:Building {key:r.building})
+    CREATE (s)-[:PASSES_NEAR {distanceM:r.distanceM,evidence:'near'}]->(b)`,
+  )
+  batch(
+    buildings.flatMap((b) => placesIn(b).map((p) => ({ ...p, building: b.id }))),
+    `
+    MATCH (b:Building {key:r.building})
+    CREATE (b)-[:CONTAINS {evidence:'place'}]->(:Place {key:r.id,name:r.name,category:r.category})`,
+  )
+
+  // A nearby POI, a planar intersection or an incomplete sight line cannot
+  // authorize a directional cue. Only independently confirmed facts qualify.
+  batch(
+    facts.parts.filter(eligible),
+    `MATCH (b:Building {key:r.building})
+    CREATE (b)-[:HAS_PART {evidence:r.evidence}]->(:BuildingPart {key:r.id})`,
+  )
+  batch(unique(crossings, 'bridge'), 'CREATE (:Bridge {key:r.key})')
+  batch(unique(crossings, 'water'), 'CREATE (:Water {key:r.key})')
+  batch(
+    crossings,
+    `MATCH (b:Bridge {key:r.bridge}), (w:Water {key:r.water})
+    CREATE (b)-[:CROSSES {visit:r.visit,evidence:r.evidence}]->(w)`,
+  )
+  batch(
+    crossings.flatMap((c) => visits.filter((s) => overlap(c, s)).map((s) => ({ ...c, seq: s.seq }))),
+    `
+    MATCH (s:RoadSection {seq:r.seq}), (b:Bridge {key:r.bridge})
+    CREATE (s)-[:CROSSES {start:r.start,end:r.end,visit:r.visit,evidence:r.evidence}]->(b)`,
+  )
+  batch(
+    visible,
+    `
+    MATCH (s:RoadSection {seq:r.seq}), (b:Building {key:r.building})
+    CREATE (b)-[:VISIBLE_FROM {start:r.start,end:r.end,evidence:r.evidence}]->(s)`,
+  )
+
+  const geographic = geographicQueries(query, length)
   const sections = query(`MATCH (:Stage)-[:CONTAINS]->(r:RoadSection)
-    RETURN r.seq AS seq, r.start AS start, r.end AS end, r.width AS width,
+    RETURN r.seq AS seq, r.key AS key, r.start AS start, r.end AS end, r.width AS width,
            r.cover AS cover, r.way AS way ORDER BY seq`)
-  const landmarks = query(`MATCH (r:RoadSection)-[link:PASSES_NEAR]->(b:Building)-[:CONTAINS]->(p:Place)
-    RETURN b.key AS id, p.name AS name, p.category AS category,
-      min(r.start) AS start, max(r.end) AS end, min(link.distanceM) AS distanceM ORDER BY start`)
-  return { ...pilot, sections, landmarks }
+  if (sections.length !== visits.length) throw new Error('Incomplete geographic section chain.')
+  const places = geographic.landmarks()
+  const named = new Map()
+  for (const p of places) {
+    const key = p.place
+    if (!named.has(key)) named.set(key, { ...p, id: p.building })
+    const landmark = named.get(key)
+    landmark.end = p.end
+    if (p.distanceM !== null && (landmark.distanceM === null || p.distanceM < landmark.distanceM))
+      landmark.distanceM = p.distanceM
+  }
+  const surfaces = query(`MATCH (s:RoadSection)-[r:HAS_SURFACE]->(m:RoadMaterial)
+    RETURN r.start AS start, r.end AS end, m.kind AS surface, r.evidence AS evidence,
+      r.way AS way, s.seq AS seq ORDER BY start`)
+  const objects = query('MATCH (b:Building) RETURN b.key AS id ORDER BY id')
+  const keyed = new Map(buildings.map((b) => [b.id, b]))
+  const meshes = objects.map((b) => keyed.get(b.id))
+  const geography = {
+    ...pilot,
+    revision,
+    sections,
+    surfaces,
+    buildings: meshes,
+    masks: meshes.map((b) => b.ring),
+    landmarks: [...named.values()],
+    places,
+    forests: geographic.forests(),
+    forestMetres: geographic.forestMetres(),
+    crossings: geographic.crossings(),
+    cues: geographic.visible(),
+    estimates: query(`MATCH (s:RoadSection)-[e:SUPPORTED_BY]->(:Observation)
+      WHERE e.field = 'sightEstimate'
+      RETURN e.start AS start, e.end AS end, e.value AS building ORDER BY start, building`),
+    parts: query(`MATCH (b:Building)-[r:HAS_PART]->(p:BuildingPart)
+      RETURN b.key AS building, p.key AS part, r.evidence AS evidence ORDER BY building, part`),
+  }
+  return { geography, geographic }
 }

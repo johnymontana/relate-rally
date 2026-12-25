@@ -20,6 +20,8 @@ The pack stores a little-endian uint16 header (width, height, block size), a byt
 
 The optional [M70 pilot](../../docs/m70.md) under [proposed ADR 0020](../../docs/adr/ADR/0020.md) adds a separate versioned evidence extract for the summit. Review its OSM way matches before refreshing the snapshot. It never substitutes a preset for the generated line.
 
+Under [proposed ADR 0022](../../docs/adr/ADR/0022.md), the [worker](footprints.worker.js) checks reviewed place locations against the footprint polygons and calculates directional sight estimates on a small terrain grid. The [inspector guide](../../docs/section-inspector.md) explains how Rally converts planar distances, handles repeated visits and keeps estimates separate from confirmed relationships. A saved course retains those results locally.
+
 ## Other selections
 
 For areas outside the pack the browser runs the same OpenStreetMap Overpass query used by the offline packer. It requests motor roads including minor roads, service roads and tracks, excluding pedestrian paths and common restricted-access tags. See `overpassQuery` in [roads.js](roads.js) for the exact filters. The browser adds a 180 m margin to catch crossings, then clips the returned segments to the selection polygon. Incomplete map coverage and unusually long segments with both endpoints outside the request can leave gaps.

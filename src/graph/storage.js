@@ -1,3 +1,4 @@
+import { validateFacts } from './facts.js'
 import { openDB } from 'idb'
 import { clearTelemetry } from './telemetry.js'
 
@@ -27,6 +28,10 @@ async function encode(course) {
 export async function saveCourse(course) {
   const { id, name, surface, location, length, fictional } = course
   if (!id || !name) throw new Error('A saved course needs an ID and a name.')
+  if (course.facts) {
+    const spans = course.surfaceSpans?.length ? course.surfaceSpans : [{ surface, end: 1 }]
+    validateFacts(course.facts, id, length, spans)
+  }
   const payload = await encode(course)
   const tx = (await storage()).transaction(['catalog', 'courses'], 'readwrite')
   await Promise.all([
