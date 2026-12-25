@@ -70,7 +70,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     <p data-profile></p><p data-quality></p><p data-sight></p>
     <p data-view-model hidden></p>
     <details data-detail><summary>Sources &amp; coverage</summary>
-      <p data-line></p><p data-share></p><p data-origin></p><p data-elevation></p><p data-land></p><p data-height-source></p><div data-credits></div>
+      <p data-line></p><p data-routing hidden></p><p data-share></p><p data-origin></p><p data-elevation></p><p data-land></p><p data-height-source></p><div data-credits></div>
     </details>
     <label class="rrb-motion"><input type="checkbox" data-occupancy> Show roadside clearances</label>
     <p data-clearances hidden></p>
@@ -82,6 +82,26 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       line.textContent = row
       get('credits').append(line)
     }
+  }
+  if (course.selection) {
+    const r = course.selection
+    get('routing').hidden = false
+    set(
+      'routing',
+      'Original search · ' +
+        course.network.candidates +
+        ' routes scored · cost ' +
+        r.loss.toFixed(2) +
+        ' · length ' +
+        r.distanceLoss.toFixed(2) +
+        ' · elevation ' +
+        r.elevationLoss.toFixed(2) +
+        ' · surface ' +
+        r.surfaceLoss.toFixed(2) +
+        ' · turns ' +
+        r.cornerLoss.toFixed(2) +
+        '. Scores use estimated road and terrain data before final smoothing.',
+    )
   }
   const slider = get('scrub')
   let selected,

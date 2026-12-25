@@ -17,7 +17,7 @@ const stage = await buildStage(ring, {
 1. [Geographic preprocessing](../geo/README.md) clips and splits every eligible road returned for the selection. It samples the elevation grid along each link. The [planner](planner.js) creates one indexed `Junction` per endpoint and a `ROAD` relationship for every physical link, including disconnected roads. A junction stores location and elevation. Each relationship stores geometry, source way ID where available, name, surface and inference flag, length, ascent, descent, heading changes and its routing cost. Relate checks the node and relationship counts against the input.
 2. Cypher calculates a positive cost from road length, surface, grade and curvature. JavaScript groups connected components and supplies possible endpoint pairs. Small networks use all viable pairs. Larger ones use a deterministic sample of geographic and elevation extremes, dead ends, preferred surfaces and other junctions. The endpoint budget limits CPU time. It does not truncate the road graph.
 3. Relate computes weighted paths with `CALL apoc.algo.dijkstra(a,b,'ROAD','cost')`. For each path, the browser traces both orientations, cuts the last link at the target or 8 km, and eliminates duplicate prefixes. It samples the full profile, measures the distance on each surface and grades the bends using the game's pace notes, including turns across junctions.
-4. Cypher ranks the resulting candidates using `UNWIND $courses` and `ORDER BY loss, id LIMIT 1`. The planner reads the winner's geometry and surface sections back from the graph. The preview reports the number of links imported and distinct candidates scored.
+4. Cypher ranks the resulting candidates using `UNWIND $courses` and `ORDER BY loss, confidence DESC, id LIMIT 1`. The planner reads the winner's geometry and surface sections back from the graph. The preview reports the number of links imported and distinct candidates scored.
 
 ### Scoring
 
@@ -30,7 +30,17 @@ The lowest total penalty wins. [Proposed ADR 0027](../../docs/adr/ADR/0027.md) b
 | Surface | Fraction of target distance covered by the requested surface, or fraction of actual distance when no target is set. Short sections cannot win solely by being 100% of a preferred surface. |
 | Corner difficulty | Sum grade weights of 4, 2.8, 1.6, 1, 0.45 and 0.15 for pace calls 1 through 6, divided by kilometres. Below 3 is easy, 3 to below 8 is moderate, and 8 or above is hard. |
 
-The preview measures the smoothed 3D racing line, which can differ slightly in distance, climb and turn count from the source used to score candidates. A browser worker owns the temporary area database. Cancelling terminates the worker. On completion the planner frees the graph, and only the chosen course and its metadata pass to the editor. Saving the route keeps it playable without contacting the map services again.
+The preview measures the smoothed 3D racing line, which can differ slightly in distance, climb and turn count from the source used to score candidates. A browser worker owns the temporary area database. Cancelling terminates the worker. On completion the planner frees the graph, and returns one course or a short list for comparison. Saving the route keeps it playable without contacting the map services again.
+
+### Comparing routes
+
+Turn **Compare routes** on before generating. Select A, B or C to bring its line to the front and see which preferences it misses. The profile uses horizontal metres with each route scaled to its own elevation range. A lower sum of the four contributions is a closer fit. Only the confirmed choice gets a driving line and full section evidence. In **Sources & coverage** the original search cost remains available after reversing or saving.
+
+Under [proposed ADR 0034](../../docs/adr/ADR/0034.md), A preserves the normal winner. Two extra Dijkstra passes at most multiply the exploration cost of already used links by 12 between its bounding junctions. Both directions go through the same clipping, minimum distance, cap, duplicate-prefix check and scoring as the other paths. The 12× factor never enters the scores. A comparison is bounded by the same endpoint sample and can miss other routes.
+
+On each clipped link, intersect the used metre ranges in a common orientation. A pair of 75 m prefixes from opposite ends of a 100 m link shares 50 m. The published spatially-relate `interiorMetres` unions repeated intersections. The planner handles candidate selection locally pending [upstream #163](https://github.com/johnymontana/spatially-relate/issues/163). The package's alternative router takes one set of stops, while the existing candidates use many endpoint pairs.
+
+Reject a candidate below 60% of A's length. Against every earlier choice, require at least 120 m distinct on the shorter route and at most 75% shared. A single chain offers one route. The current closed-stage road policy applies throughout. Exact pins, compulsory spans and exclusions belong to [#26](https://github.com/johnymontana/relate-rally/issues/26) and are not yet supported.
 
 ## Preview and race
 

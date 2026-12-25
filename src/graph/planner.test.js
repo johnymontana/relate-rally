@@ -255,3 +255,73 @@ test('equivalent routes prefer supported surface metres and retain raw tags on t
   }
   assert.equal(plan([unknown], { surface: 'asphalt' }).visits[0].surfaceEvidence, 'unsupported')
 })
+
+test('comparison preserves the original diamond winner, explores another arm and charges only real shared metres', () => {
+  const roads = [
+    way([
+      [0, 0],
+      [300, 0],
+    ]),
+    way([
+      [300, 0],
+      [700, 0],
+    ]),
+    way(
+      [
+        [300, 0],
+        [500, 150],
+        [700, 0],
+      ],
+      'gravel',
+    ),
+    way([
+      [700, 0],
+      [1000, 0],
+    ]),
+  ]
+  const options = { distance: 1000, surface: 'asphalt', compare: true }
+  const choice = plan(roads, options)
+  const original = plan(roads, { ...options, compare: false })
+  assert.deepEqual(choice.route, original.route)
+  assert.deepEqual(choice.alternatives, plan(roads, options).alternatives)
+  assert.ok(choice.alternatives.length >= 1 && choice.alternatives.length <= 2)
+  assert.ok(choice.alternatives.some((c) => c.route.some((p) => p[1] > 0.001)))
+  for (const candidate of [choice, ...choice.alternatives]) {
+    const { selection: s } = candidate
+    assert.ok(Math.abs(s.loss - s.distanceLoss - s.elevationLoss - s.surfaceLoss - s.cornerLoss) < 1e-7)
+    assert.ok(candidate.length >= 300 && candidate.length <= 1000.01)
+    assert.ok(s.shared.every((m) => m <= 0.75 * candidate.length))
+  }
+})
+test('comparison uses the physical interval union for reverse cuts, split spans and repeated visits', async () => {
+  const { coverage, sharedMetres } = await import('./alternatives.js')
+  const edges = [{ a: 7, b: 9, meters: 100 }]
+  const a = coverage({ links: [0], vertices: [7, 9] }, edges, 75)
+  const b = coverage({ links: [0], vertices: [9, 7] }, edges, 75)
+  assert.equal(sharedMetres(a, b), 50)
+  assert.equal(sharedMetres(b, a), 50)
+  a.get(0).push([25, 45], [35, 48])
+  assert.equal(sharedMetres(a, b), 50)
+  assert.equal(sharedMetres(a, new Map([[1, [[0, 75]]]])), 0)
+})
+test('short spurs and opposite directions do not fill the shortlist in a valley', () => {
+  const road = way([
+    [0, 0],
+    [500, 0],
+    [1000, 0],
+  ])
+  assert.deepEqual(plan([road], { compare: true, distance: 350 }).alternatives, [])
+  assert.deepEqual(
+    plan(
+      [
+        road,
+        way([
+          [500, 0],
+          [500, 40],
+        ]),
+      ],
+      { compare: true },
+    ).alternatives,
+    [],
+  )
+})
