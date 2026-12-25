@@ -1,3 +1,4 @@
+import { offlineChecks } from './offline.mjs'
 import { legacyCourse } from './legacy.mjs'
 import { basicInspector, driverInspector, inspectSaved } from './inspector.mjs'
 // Run after npm run build. Optional CHROMIUM_PATH picks a system browser.
@@ -12,6 +13,8 @@ try {
     executablePath: process.env.CHROMIUM_PATH,
     args: ['--enable-unsafe-swiftshader'],
   })
+  await offlineChecks(browser)
+  console.log('Offline upgrade, compatible records, quota rollback and shared asset deletion passed.')
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, hasTouch: true })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -180,6 +183,7 @@ try {
   assert.notEqual(await page.innerText('[data-landmark]'), range)
   assert.match(await page.innerText('[data-provenance]'), /12 m from centreline/)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  assert.match(await page.innerText('[data-storage]'), /MiB of map data/)
   await page.fill('[aria-label="Course name"]', 'M70 pilot')
   await page.tap('[data-save]')
   await page.getByRole('heading', { name: 'M70 pilot' }).waitFor()

@@ -11,9 +11,15 @@ export async function legacyCourse(page) {
       })
     const db = await request(indexedDB.open('relate-rally'))
     try {
-      const tx = db.transaction(['courses', 'catalog', 'records'], 'readwrite')
+      const tx = db.transaction(['courses', 'catalog', 'records', 'assets'], 'readwrite')
       const store = tx.objectStore('courses')
       const original = (await request(store.getAll())).find((c) => c.name === 'M70 pilot')
+      const assets = original.manifest.assets
+      const read = (name) => request(tx.objectStore('assets').get(assets[name]))
+      original.terrain.data = await read('grid')
+      original.terrain.tiles.table = await read('index')
+      original.terrain.tiles.data = await read('tiles')
+      original.imagery.image = await read('image')
       const id = 'legacy-turini',
         name = 'Legacy Turini'
       // Restore the unmodified forward route. Old files have no local frame flag.

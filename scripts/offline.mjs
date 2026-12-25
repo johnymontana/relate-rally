@@ -1,0 +1,161 @@
+import { project } from '../src/drive.js'
+import { measure } from '../src/graph/course.js'
+import { build } from 'vite'
+import assert from 'node:assert/strict'
+
+// Bundle the public storage calls only for this test, then run them against
+// native IndexedDB in a fresh origin with every network request blocked.
+export async function offlineChecks(browser) {
+  const bundle = await build({
+    configFile: false,
+    logLevel: 'error',
+    build: { write: false, lib: { entry: 'src/graph/storage.js', formats: ['iife'], name: 'storageChecks' } },
+  })
+  const context = await browser.newContext()
+  try {
+    const page = await context.newPage()
+    const url = 'http://127.0.0.1:4173/'
+    await page.route('**/*', (route) =>
+      route.request().url() === url
+        ? route.fulfill({ body: '<!doctype html>', contentType: 'text/html' })
+        : route.abort(),
+    )
+    await page.goto(url)
+    await context.setOffline(true)
+    await page.addScriptTag({ content: bundle[0].output[0].code })
+    const route = [
+      [0, 0, 0],
+      [0.001, 0, 0],
+    ]
+    const length = measure(project(route).points).at(-1).meters
+    const result = await page.evaluate(
+      async ({ route, length }) => {
+        const { loadCourse, listCourses, saveCourse, saveRecord, deleteCourse, record } = storageChecks
+        const check = (ok, msg) => {
+          if (!ok) throw new Error(msg)
+        }
+        const request = (r) =>
+          new Promise((resolve, reject) => {
+            r.onsuccess = () => resolve(r.result)
+            r.onerror = () => reject(r.error)
+          })
+        const done = (tx) =>
+          new Promise((resolve, reject) => {
+            tx.oncomplete = resolve
+            tx.onabort = () => reject(tx.error)
+          })
+        const initial = indexedDB.open('relate-rally', 1)
+        initial.onupgradeneeded = () => {
+          for (const store of ['courses', 'records', 'catalog'])
+            initial.result.createObjectStore(store, { keyPath: 'id' })
+        }
+        const old = await request(initial)
+        const legacy = { id: 'old', surface: 'asphalt', name: 'Original', length: 100 }
+        const tx = old.transaction(['catalog', 'courses', 'records'], 'readwrite')
+        tx.objectStore('catalog').put(legacy)
+        tx.objectStore('courses').put({
+          ...legacy,
+          route: [
+            [0, 0, 0],
+            [0, 0.001, 0],
+          ],
+        })
+        tx.objectStore('records').put({ id: 'old', seconds: 41 })
+        await done(tx)
+        old.close()
+        check((await listCourses())[0].best === 41 && !(await loadCourse('old')).manifest, 'v1 migration')
+        const db = await request(indexedDB.open('relate-rally'))
+        const count = () => request(db.transaction('assets').objectStore('assets').count())
+        const canvas = document.createElement('canvas')
+        const grid = new Float32Array([2, 1, 3, 4])
+        const source = {
+          name: 'First',
+          id: 'a',
+          surface: 'asphalt',
+          length,
+          route,
+          terrain: { data: grid },
+          imagery: { canvas },
+        }
+        const a = await saveCourse(source)
+        await saveCourse({ ...source, id: 'b', name: 'Second' })
+        check((await count()) === 2, 'shared asset count')
+        const first = 'a@' + a.manifest.physics
+        await saveRecord({ id: first, seconds: 32 })
+        const paint = canvas.getContext('2d')
+        paint.fillRect(0, 0, 30, 30)
+        const repaint = await saveCourse(source)
+        check(
+          repaint.manifest.physics === a.manifest.physics &&
+            repaint.manifest.appearance !== a.manifest.appearance,
+          'cosmetic edit',
+        )
+        const best = async (id) => (await listCourses()).find((row) => row.id === id).best
+        check((await best('a')) === 32 && (await best('b')) === null, 'compatible record')
+        const changed = await saveCourse({ ...source, grip: 0.5 })
+        check((await best('a')) === null, 'changed grip')
+        const second = 'a@' + changed.manifest.physics
+        await saveRecord({ id: second, seconds: 55 })
+        await saveCourse(source)
+        check((await best('a')) === 32, 'prior history')
+        const original = IDBObjectStore.prototype.put
+        for (const cause of ['AbortError', 'QuotaExceededError']) {
+          IDBObjectStore.prototype.put = function (...args) {
+            if (this.name === 'catalog') throw new DOMException('injected write failure', cause)
+            return original.apply(this, args)
+          }
+          let failed
+          try {
+            await saveCourse({
+              ...source,
+              name: 'Must roll back',
+              terrain: { data: new Float32Array([5, 5, 5, 5]) },
+            })
+          } catch (e) {
+            failed = e.name
+          } finally {
+            IDBObjectStore.prototype.put = original
+          }
+          check(failed === cause && (await count()) === 3, 'transaction rollback ' + cause)
+          const intact = await loadCourse('a')
+          check(
+            intact.name === 'First' && intact.terrain.data[0] === 2 && intact.imagery.canvas,
+            'prior payload',
+          )
+        }
+        const read = IDBObjectStore.prototype.get
+        IDBObjectStore.prototype.get = function (...args) {
+          if (['assets', 'courses'].includes(this.name)) throw new Error('catalog decoded an asset')
+          return read.apply(this, args)
+        }
+        try {
+          check((await listCourses()).length === 3, 'catalog')
+        } finally {
+          IDBObjectStore.prototype.get = read
+        }
+        const bad = db.transaction('assets', 'readwrite')
+        bad.objectStore('assets').put(new Blob(['broken']), repaint.manifest.assets.image)
+        await done(bad)
+        const noImage = await loadCourse('a')
+        check(
+          noImage.imagery === null && noImage.frozen.points.length === a.frozen.points.length,
+          'bad image fallback',
+        )
+        await deleteCourse('a')
+        check((await count()) === 2 && (await loadCourse('b')).imagery.canvas, 'shared asset survived')
+        check(
+          !(await record(first)) && !(await record(second)) && (await best('old')) === 41,
+          'history cleanup',
+        )
+        await deleteCourse('b')
+        check((await count()) === 0, 'assets reclaimed')
+        db.close()
+        return 'passed'
+      },
+      { route, length },
+    )
+    assert.equal(result, 'passed')
+  } finally {
+    await context.close()
+  }
+}

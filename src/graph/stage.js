@@ -1,3 +1,4 @@
+import { comparisonKey } from './revision.js'
 import { courseFacts, validateFacts } from './facts.js'
 import { stageGeography } from './geography.js'
 import { RelateDb } from '@relate/relate-wasm'
@@ -7,10 +8,11 @@ import { telemetry, analyseRun } from './telemetry.js'
 
 // The active stage owns its database. Throwing during construction drops the
 // entire partial graph. Replaying a stage can reuse the same open handle.
-export function openStage({ id, name, surface, points, surfaceSpans, pilot, facts }, previous) {
+export function openStage({ id, name, surface, points, surfaceSpans, pilot, facts, manifest }, previous) {
   if (!id) throw new Error('A stage needs an ID.')
   const samples = measure(points)
   const notes = paceNotes(samples)
+  const comparison = comparisonKey(id, manifest)
   const lengthM = samples.at(-1).meters
   const sections = surfaceSpans?.length ? surfaceSpans : [{ surface, end: 1 }]
   if (!facts && pilot?.version === 1 && pilot.sections?.length)
@@ -118,7 +120,7 @@ export function openStage({ id, name, surface, points, surfaceSpans, pilot, fact
 
     async function finish(seconds, splits = null) {
       if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('Invalid finish time.')
-      const run = { id, seconds, splits, date: Date.now() }
+      const run = { id: comparison, seconds, splits, date: Date.now() }
       addRun(run, ++attempt)
       const prior = best?.seconds ?? Infinity
       best = fastest()
@@ -167,7 +169,7 @@ export function openStage({ id, name, surface, points, surfaceSpans, pilot, fact
             db.rollback()
           }
         }
-        return telemetry({ id, notes, samples, roadway, analyse }, settings)
+        return telemetry({ id: comparison, notes, samples, roadway, analyse }, settings)
       },
       finish,
       profile,
