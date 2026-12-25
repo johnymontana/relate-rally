@@ -11,6 +11,7 @@ export function inspectAt(profile, metres) {
   const note = calls.find((n) => n.meters > m) ?? calls.at(-1)
   const visible = cues.find((v) => v.end > m)
   const sight = road.geography.estimates.find(contains)
+  const stand = forests.find(contains) ?? (m === road.length ? forests.find((r) => r.end === m) : undefined)
   return {
     m,
     p,
@@ -21,7 +22,8 @@ export function inspectAt(profile, metres) {
     sight,
     height: facts.altitude + p.y,
     grade: 100 * Math.tan(p.slope),
-    forest: forests.some(contains),
+    forest: !!stand,
+    stand,
     bridge: crossings.find(contains),
     nearby: places.filter((r) => r.seq === section.seq),
   }

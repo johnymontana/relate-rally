@@ -192,6 +192,7 @@ export function inventory(course, pilot, pack) {
   }
   if (pilot) {
     link('Width', 'sections', 'topo', 'Reviewed M70 carriageway match', 'mapped')
+    if (pilot.coverZones?.length) link('Cover', 'coverZones', 'ortho', 'Reviewed cover boundaries', 'mapped')
     if (pilot.heights?.length) link('Cover', 'heights', 'canopy', 'Upper median of 8 × 8 cells', 'estimated')
     for (const b of pilot.buildings ?? []) {
       link(

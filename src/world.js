@@ -463,10 +463,11 @@ function scenery(scene, road, land, maps, summit, reduced) {
         for (let i = 0; i < trees; i++) {
           const t = road.point(m + rand() * 3, side * (6.4 + rand() ** 1.6 * 94))
           const g = land.ground(t.x, t.z)
-          if (g.d < 6.2 || summit?.covered(t)) continue
+          if (g.d < 6.2) continue
           const height = (7 + rand() * 14) * (g.d < 10 ? 0.8 : 1)
           const width = height * (0.35 + rand() * 0.26),
             yaw = rand() * Math.PI
+          if (g.d < g.width + width / 2 + 1 || summit?.covered(t, width / 2 + 1)) continue
           const shade = new T.Color().setScalar(0.48 + rand() * 0.65)
           shade.b *= 1.12
           for (let j = 0; j < (g.d < 22 ? 2 : 1); j++)

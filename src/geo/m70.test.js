@@ -300,3 +300,38 @@ test('calibrated summit sections share the frozen driving line and agree with GE
   assert.equal(f.geography.landmarks[0].id, hotel)
   assert.equal(r.geography.landmarks[0].id, hotel)
 })
+
+test('the summit clearing, tree sides and height observations survive offline reversal', async (t) => {
+  const { firstOpening, reverseSide } = await import('./cover.js')
+  const { courseFacts, reverseFacts } = await import('../graph/facts.js')
+  const original = courseFacts(course, course.geo, course.pilot)
+  const facts = JSON.parse(JSON.stringify(original))
+  const forward = open(t, { ...course, facts }).geography
+  const reversed = open(t, {
+    ...course,
+    points: course.points.toReversed(),
+    facts: reverseFacts(facts),
+    pilot: reversePilot(course.pilot),
+    surfaceSpans: reverseSurfaces(course.surfaceSpans),
+  }).geography
+  const opening = firstOpening(forward.sections)
+  assert.ok(Math.abs(opening.start - 928) < 3)
+  assert.ok(
+    reversed.sections.some(
+      (s) => s.cover === 'open' && Math.abs(s.end - (facts.length - opening.start)) < 0.001,
+    ),
+  )
+  const metres = forward.coverMetres
+  assert.ok(metres.open > 12 && metres.forest > 10 && metres.unknown > 100)
+  assert.ok(Math.abs(metres.open + metres.forest + metres.unknown - facts.length) < 0.001)
+  for (const key of Object.keys(metres)) assert.ok(Math.abs(metres[key] - reversed.coverMetres[key]) < 0.001)
+  assert.ok(forward.forests.length)
+  for (const f of forward.forests) {
+    assert.ok(f.medianM >= 5 && f.p90M >= f.medianM)
+    const back = reversed.forests.find((b) => Math.abs(facts.length - b.end - f.start) < 0.001)
+    assert.equal(back.side, reverseSide(f.side))
+    assert.equal(back.medianM, f.medianM)
+  }
+  const ground = (x, z) => ({ d: 100, width: 2.75, y: x + z })
+  assert.deepEqual(forestTrees(forward, course.geo, ground), forestTrees(reversed, course.geo, ground))
+})

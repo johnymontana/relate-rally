@@ -1,3 +1,4 @@
+import { reverseSide } from '../geo/cover.js'
 // Only compact facts go into IndexedDB. Fractions refer to one directed
 // traversal of the smoothed line, including repeated visits to a coordinate.
 import { placesIn, rings, validRing } from '../geo/buildings.js'
@@ -110,7 +111,7 @@ export function courseFacts(course, geo, pilot) {
   if (pilot) {
     sources.push(
       { id: 'topo', name: 'IGN BD TOPO', date },
-      { id: 'canopy', name: 'IGN LiDAR HD MNH', date, resolution: 0.5 },
+      { id: 'canopy', name: 'IGN LiDAR HD MNH', date, resolution: 4 },
       { id: 'places', name: 'Overture Places / Meta', date, release: '2026-12-16.0' },
     )
     observations.push(
@@ -119,7 +120,7 @@ export function courseFacts(course, geo, pilot) {
       {
         id: 'forest',
         source: 'canopy',
-        method: 'Six lateral height samples on a 4 m grid',
+        method: 'Six side probes on a 4 m grid from 0.5 m samples',
         confidence: 'estimated',
       },
       {
@@ -136,6 +137,15 @@ export function courseFacts(course, geo, pilot) {
       },
       { id: 'place', source: 'places', method: 'Reviewed footprint containment', confidence: 'mapped' },
     )
+  }
+  if (pilot?.coverZones?.length) {
+    sources.push({ id: 'coverMap', name: 'IGN BD ORTHO', date })
+    observations.push({
+      id: 'coverMap',
+      source: 'coverMap',
+      method: 'Reviewed side-band cover',
+      confidence: 'mapped',
+    })
   }
   const parts = []
   for (const b of pilot?.buildings ?? []) {
@@ -199,7 +209,22 @@ export function courseFacts(course, geo, pilot) {
     }
   const forests = sections.flatMap((s) =>
     s.cover === 'forest'
-      ? [{ id: 'summit', start: s.start, end: s.end, evidence: 'forest', minimumHeight: 5 }]
+      ? [
+          {
+            id: 'summit',
+            start: s.start,
+            end: s.end,
+            evidence: s.mappedCover ? 'coverMap' : 'forest',
+            ...(s.treeSide
+              ? {
+                  side: s.treeSide,
+                  valid: s.validCover,
+                  density: s.treeDensity,
+                  ...(s.canopyM != null && { minimumHeight: 5, medianM: s.canopyM, p90M: s.canopyP90 }),
+                }
+              : { minimumHeight: 5 }),
+          },
+        ]
       : [],
   )
   forests.push(...(pilot?.spatial?.forests ?? []))
@@ -234,7 +259,7 @@ export function reverseFacts(facts) {
     reversed: !facts.reversed,
     sections: facts.sections.map(flipSection).reverse(),
     surfaces: flip(facts.surfaces),
-    forests: flip(facts.forests),
+    forests: flip(facts.forests).map((f) => (f.side ? { ...f, side: reverseSide(f.side) } : f)),
     crossings: flip(facts.crossings),
     views: flip(facts.views).map((v) => ({ ...v, direction: -v.direction })),
     stations: facts.stations.map((s) => ({
@@ -344,6 +369,19 @@ export function validateFacts(facts, id, length, spans) {
         end <= width.end + 1e-12, 'sections.widthEvidence')
     }
     require(['unknown', 'open', 'forest'].includes(s.cover))
+    if (s.validCover != null) require(Number.isFinite(s.validCover) && s.validCover >= 0 && s.validCover <= 1)
+    if (s.treeSide) {
+      require(s.cover === 'forest' && ['left', 'right', 'both'].includes(s.treeSide))
+      require(Number.isFinite(s.treeDensity) && s.treeDensity > 0 && s.treeDensity <= 1)
+      if (s.canopyM != null)
+        require(
+          Number.isFinite(s.canopyM) &&
+            s.canopyM >= 5 &&
+            Number.isFinite(s.canopyP90) &&
+            s.canopyP90 >= s.canopyM &&
+            s.canopyP90 <= 35,
+        )
+    }
   }
   let i = 0
   for (const s of facts.surfaces) {
