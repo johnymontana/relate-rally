@@ -3,7 +3,7 @@ import { summitScene } from './summit.js'
 import * as T from 'three'
 import { sampleHeight } from './geo/terrain.js'
 import { texture, canvasTexture, low } from './graphics.js'
-import { blend, clamp, wrap } from './drive.js'
+import { blend, clamp, wrap, lateralPoint } from './drive.js'
 
 // Road cuts only affect the rendered embankment. Preserve the DEM itself
 // and original geographic registration for future course edits.
@@ -39,8 +39,10 @@ function earth(road, course, geo) {
     }
     const d = Math.sqrt(min)
     const y = p.y + Math.tan(p.slope) * ((x - p.x) * Math.sin(p.h) - (z - p.z) * Math.cos(p.h))
-    const t = clamp((d - p.width - 1.65) / 6.8, 0, 1)
-    return { d, width: p.width, y: blend(y - 0.11, raw, t * t * (3 - 2 * t)) }
+    const offset = (x - p.x) * Math.cos(p.h) + (z - p.z) * Math.sin(p.h)
+    const width = (offset < 0 ? p.left : p.right) + Math.max(0, p.shoulder - 0.8)
+    const t = clamp((d - width - 1.65) / 6.8, 0, 1)
+    return { d, width, y: blend(y + p.bank * offset - 0.11, raw, t * t * (3 - 2 * t)) }
   }
   return { ground, samples }
 }
@@ -165,6 +167,10 @@ function track(scene, road, maps) {
   // markings and tire grip agree, even for sections shorter than a mesh step.
   const distances = new Set(road.surfaceSpans.slice(0, -1).map(({ end }) => end * road.length))
   for (let m = -24; m < road.length + 38; m += 1.5) distances.add(m)
+  for (const { start, end } of road.tapers) {
+    distances.add(start)
+    distances.add(end)
+  }
   const rows = [...distances].sort((a, b) => a - b).map((m) => ({ ...road.at(m), m }))
   function strip(crossSection, material, repeat, asphaltOnly = false) {
     const deck = Array.isArray(material)
@@ -174,12 +180,13 @@ function track(scene, road, maps) {
       groups = deck ? surfaces.map(() => []) : [[]]
     for (let i = 0; i < rows.length; i++) {
       const p = rows[i]
-      const section = crossSection(p.width)
+      const section = crossSection(p)
       const surface = rows[i - 1]?.surface ?? p.surface
       const indices = groups[deck ? surfaces.indexOf(surface) : 0]
       for (let j = 0; j < section.length; j++) {
         const [d, dy, t, c] = section[j]
-        xyz.push(p.x + Math.cos(p.h) * d, p.y + dy, p.z + Math.sin(p.h) * d)
+        const q = lateralPoint(p, d)
+        xyz.push(q.x, q.y + dy, q.z)
         uv.push(t, p.m / repeat)
         colors.push(c, c, c)
         if (i && j && (!asphaltOnly || surface === 'asphalt')) {
@@ -239,14 +246,21 @@ function track(scene, road, maps) {
         vertexColors: true,
       }),
   )
-  strip((w) => profile.map(([offset, c]) => [w * offset, 0, (offset + 1) * 0.5, c]), materials, 8)
+  strip(
+    (p) => profile.map(([offset, c]) => [(offset < 0 ? p.left : p.right) * offset, 0, (offset + 1) * 0.5, c]),
+    materials,
+    8,
+  )
   for (const side of [-1, 1]) {
     strip(
-      (w) => [
-        [w * side, -0.008, 0, 0.9],
-        [(w + 0.8) * side, -0.06, 0.19, 0.7],
-        [(w + 1.7) * side, -0.19, 0.45, 0.65],
-      ],
+      (p) => {
+        const w = side < 0 ? p.left : p.right
+        return [
+          [w * side, -0.008, 0, 0.9],
+          [(w + p.shoulder) * side, -0.06, 0.19, 0.7],
+          [(w + p.shoulder + 0.9) * side, -0.19, 0.45, 0.65],
+        ]
+      },
       new T.MeshLambertMaterial({
         map: maps.gravel,
         side: T.DoubleSide,
@@ -257,10 +271,13 @@ function track(scene, road, maps) {
     )
     if (paved) {
       strip(
-        (w) => [
-          [side * (w - 0.22) - 0.064, 0.008, 0, 1],
-          [side * (w - 0.22) + 0.064, 0.008, 0.1, 1],
-        ],
+        (p) => {
+          const w = side < 0 ? p.left : p.right
+          return [
+            [side * (w - 0.22) - 0.064, 0.008, 0, 1],
+            [side * (w - 0.22) + 0.064, 0.008, 0.1, 1],
+          ]
+        },
         new T.MeshLambertMaterial({ color: 0xf4efde }),
         4,
         true,
@@ -378,10 +395,10 @@ function scenery(scene, road, land, maps, summit, reduced) {
     const end = Math.min(road.length + 35, base + 120)
     for (let m = base; m < end; m += 3) {
       for (let side of [-1, 1]) {
-        const w = road.widthAt(m)
-        const d = side * (w + 0.64)
+        const w = road.widthAt(m, side)
+        const d = road.railAt(m, side)
         const p = road.point(m, d),
-          q = road.point(m + 3, side * (road.widthAt(m + 3) + 0.64))
+          q = road.point(m + 3, road.railAt(m + 3, side))
         if (summit?.apron(p)) continue
         const diff = wrap(road.at(m + 11).h - road.at(m - 9).h)
         const downhill =
@@ -495,14 +512,15 @@ function scenery(scene, road, land, maps, summit, reduced) {
   ]) {
     const p = road.at(s)
     const gate = new T.Group()
-    gate.position.set(p.x, p.y, p.z)
+    const center = road.point(s, (p.right - p.left) / 2)
+    gate.position.set(center.x, center.y, center.z)
     gate.rotation.y = -p.h
     for (const side of [-1, 1]) {
       const post = new T.Mesh(
         new T.BoxGeometry(0.48, 5.4, 0.55),
         new T.MeshStandardMaterial({ color: 0x12141b }),
       )
-      post.position.set(side * (p.width + 0.35), 2.5, 0)
+      post.position.set(side * (p.width + 0.35), 2.5 + p.bank * side * p.width, 0)
       post.castShadow = true
       gate.add(post)
       for (let i = 0; i < 3; i++) {
@@ -510,7 +528,7 @@ function scenery(scene, road, land, maps, summit, reduced) {
           new T.BoxGeometry(0.49, 0.24, 0.56),
           new T.MeshLambertMaterial({ color: 0xf6151c }),
         )
-        mark.position.set(post.position.x, 1 + i * 0.4, 0)
+        mark.position.set(post.position.x, 1 + i * 0.4 + p.bank * side * p.width, 0)
         gate.add(mark)
       }
     }
@@ -527,7 +545,8 @@ function scenery(scene, road, land, maps, summit, reduced) {
       new T.MeshLambertMaterial({ color: 0xf2eee2 }),
     )
     band.rotation.set(-Math.PI / 2 + p.slope, -p.h, 0, 'YXZ')
-    band.position.set(p.x, p.y + 0.022, p.z)
+    band.rotateY(-Math.atan(p.bank))
+    band.position.set(center.x, center.y + 0.022, center.z)
     band.receiveShadow = true
     scene.add(band)
   }

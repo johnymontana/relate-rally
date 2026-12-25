@@ -1,5 +1,6 @@
 // Only compact facts go into IndexedDB. Fractions refer to one directed
 // traversal of the smoothed line, including repeated visits to a coordinate.
+import { applyProfiles, validateProfile } from '../geo/width.js'
 import { inventory } from '../geo/releases.js'
 import { pinned } from '../geo/region.js'
 import { partition, flipSection, validateLinear } from '../geo/references.js'
@@ -134,6 +135,7 @@ export function courseFacts(course, geo, pilot) {
       { id: 'place', source: 'places', method: 'Reviewed footprint containment', confidence: 'mapped' },
     )
   }
+  applyProfiles(course, sections, sources, observations)
   const ledger = inventory(course, pilot, course.pack?.version === pinned.version ? pinned : null)
   for (const [source, field] of [
     ['roads', 'Road'],
@@ -291,6 +293,15 @@ export function validateFacts(facts, id, length, spans) {
   require(observations.has('grade'))
   for (const s of facts.sections) {
     require(s.width === null || (Number.isFinite(s.width) && s.width > 0))
+    validateProfile(s)
+    for (const field of ['shoulder', 'bank']) {
+      const id = s[field + 'Evidence']
+      if (!id) continue
+      const o = byId.get(id)
+      require(o?.field === field &&
+        o.visit === s.visit &&
+        o.value === (field === 'bank' && facts.reversed ? -s[field] : s[field]), 'sections.' + field)
+    }
     const width = byId.get(s.widthEvidence ?? (s.width === null ? 'default' : 'width'))
     require(width, 'sections.widthEvidence')
     if (s.widthEvidence) {

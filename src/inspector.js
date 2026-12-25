@@ -64,7 +64,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       <div><dt>Right edge</dt><dd data-right></dd></div>
       <div><dt>Cover</dt><dd data-forest></dd></div>
     </dl>
-    <p data-quality></p><p data-sight></p>
+    <p data-profile></p><p data-quality></p><p data-sight></p>
     <details data-detail><summary>Sources &amp; coverage</summary>
       <p data-line></p><p data-share></p><p data-origin></p><p data-elevation></p><p data-land></p><p data-height-source></p><div data-credits></div>
     </details>
@@ -121,7 +121,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
   )
   set(
     'share',
-    'Mapped width ' +
+    (course.geometryAssists?.minimumWidth ? 'Width with assistance ' : 'Mapped width ') +
       unit(width) +
       ' · standard ' +
       unit(length - width) +
@@ -171,15 +171,27 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     set('grade', (grade > 0 ? '+' : '') + grade.toFixed(1) + '%')
     set('altitude', unit(height))
     set('material', p.surface)
-    set('left', unit(p.width, 2))
-    set('right', unit(p.width, 2))
+    set('left', unit(p.left, 2))
+    set('right', unit(p.right, 2))
+    set(
+      'profile',
+      'Shoulder ' +
+        unit(p.shoulder, 2) +
+        (s.shoulder == null ? ' (standard)' : '') +
+        ' · Bank ' +
+        (s.bank == null && !p.bank ? 'neutral (unknown)' : (100 * p.bank).toFixed(1) + '%'),
+    )
     set('forest', forest ? 'Forest' : s.cover)
     const quality = observations.get(material.evidence).confidence
     set(
       'quality',
       facts.fictional
         ? 'Fictional practice road · no mapped road evidence'
-        : (s.widthEvidence ? 'Edited width' : s.width ? 'Mapped width' : 'Width unknown · standard edges') +
+        : (s.widthEvidence
+            ? observations.get(s.widthEvidence).confidence + ' width'
+            : s.width
+              ? 'Mapped width'
+              : 'Width unknown · standard edges') +
             ' · ' +
             quality +
             ' surface' +
@@ -211,6 +223,10 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
         (wayVisit?.tracktype ? ' · tracktype=' + wayVisit.tracktype : '') +
         '. ' +
         source(s.widthEvidence ?? (s.width ? 'width' : 'default')) +
+        (observations.get(s.widthEvidence)?.confidence === 'assisted'
+          ? ' · original ' + unit(observations.get(s.widthEvidence).raw, 2)
+          : '') +
+        (s.shoulder != null ? ' · shoulder ' + unit(s.shoulder, 2) : '') +
         '. Width includes any taper.',
     )
     set(

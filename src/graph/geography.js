@@ -191,6 +191,8 @@ export function stageGeography(query, facts, pilot, samples) {
   for (const s of visits) {
     if (observed.has('aerial')) support(s, 'image', 'imagery', 'aerial')
     support(s, 'width', s.width, s.widthEvidence ?? (s.width === null ? 'default' : 'width'))
+    if (s.shoulderEvidence) support(s, 'shoulder', s.shoulder, s.shoulderEvidence)
+    if (s.bankEvidence) support(s, 'bank', s.bank, s.bankEvidence)
     support(s, 'grade', (s.high - s.low) / (s.end - s.start), 'grade')
   }
   for (const r of materials) support(r, 'surface', r.surface, r.evidence)
@@ -292,6 +294,7 @@ export function stageGeography(query, facts, pilot, samples) {
   const geographic = geographicQueries(query, length)
   const sections = query(`MATCH (:Stage)-[:CONTAINS]->(r:RoadSection)
     RETURN r.seq AS seq, r.key AS key, r.start AS start, r.end AS end, r.width AS width,
+           r.left AS left, r.right AS right, r.shoulder AS shoulder, r.bank AS bank,
            r.cover AS cover, r.way AS way, r.widthEvidence AS widthEvidence, r.visit AS visit, r.sourceKey AS sourceKey,
            r.sourceStart AS sourceStart, r.sourceEnd AS sourceEnd ORDER BY seq`)
   if (sections.length !== visits.length) throw new Error('Incomplete geographic section chain.')

@@ -31,6 +31,8 @@ for (const variant of ['07', 'alpine', 'tarmac']) {
     assert.ok(bytes.byteLength <= 4 * 1024 * 1024, 'Vehicle must fit the 4 MiB download budget')
     const { scene } = await new GLTFLoader().register(embeddedLivery).parseAsync(bytes, '')
     assert.ok(scene.getObjectsByProperty('isMesh', true).length <= 26, 'Budget includes all four wheels')
+    const envelope = new Box3().setFromObject(scene, true)
+    assert.ok(envelope.min.x >= -1.08 && envelope.max.x <= 1.08, 'Check the road clearance envelope')
     const body = scene.getObjectByName('Body')
     assert.ok(body)
     const parts = body.getObjectsByProperty('isMesh', true)

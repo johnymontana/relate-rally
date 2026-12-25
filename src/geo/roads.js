@@ -1,3 +1,4 @@
+import { mappedWidth } from './width.js'
 import { classifySurface } from '../materials.js'
 import { distance } from './presets.js'
 
@@ -39,7 +40,7 @@ export function inside(point, ring) {
       y <= Math.max(a[1], b[1])
     )
       return true
-    const straddles = (a[1] > y) !== (b[1] > y)
+    const straddles = a[1] > y !== b[1] > y
     if (straddles && x < (dx * (y - a[1])) / dy + a[0]) result = !result
   }
   return result
@@ -84,6 +85,7 @@ export function asWays({ elements }) {
       nodeIds: nodes,
       line: geometry.map((p) => [p.lon, p.lat]),
       ...classifySurface(tags),
+      ...mappedWidth(tags),
       name: tags.name || tags.ref || 'Rally stage',
     }))
 }

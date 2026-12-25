@@ -42,6 +42,7 @@ import {
   storageEstimate,
 } from './graph/index.js'
 import { distance as formatLength, esc, prefs, percentage, surfaceSummary } from './ui.js'
+import { NarrowRoad } from './geo/width.js'
 import { calibrate } from './geo/references.js'
 import { approach, compilePilot, reversePilot } from './geo/m70.js'
 import { refineBuildings } from './geo/proximity.js'
@@ -307,6 +308,7 @@ export function mountBuilder(root, onSelect) {
         </div>
         <div data-library hidden></div>
         <p class="rrb-error" role="alert" hidden></p>
+        <button class="rrb-cta" data-widen hidden>Regenerate with a 2.4 m minimum</button>
       </div>
       <div class="rrb-footer">
         <button class="rrb-cta" data-build>Generate course ${icon(ChevronRight)}</button>
@@ -411,6 +413,7 @@ export function mountBuilder(root, onSelect) {
   function show(next) {
     inspector?.close()
     inspector = null
+    el('widen').hidden = true
     screen = next
     actions()
     for (const key of ['editor', 'progress', 'preview', 'library']) el(key).hidden = key !== next
@@ -695,6 +698,7 @@ export function mountBuilder(root, onSelect) {
     const share = match.surfaces[wants.surface] || 0
     const specificSurface = wants.surface !== 'any'
     const notice = []
+    if (draft.geometryAssists?.minimumWidth) notice.push('Assisted width · narrow sections widened to 2.4 m.')
     if (missed.length) notice.push('Closest match for ' + new Intl.ListFormat('en').format(missed) + '.')
     if (specificSurface && !share) notice.push('No ' + wants.surface + ' on this route.')
     const coverage = profile.geography.coverage
@@ -816,7 +820,9 @@ export function mountBuilder(root, onSelect) {
   }
   const newId = () =>
     'custom-' + Array.from(crypto.getRandomValues(new Uint32Array(4)), (x) => x.toString(36)).join('')
-  el('build').onclick = async () => {
+  el('build').onclick = () => generate(false)
+  el('widen').onclick = () => generate(true)
+  async function generate(widen) {
     if (input.value.trim() && input.value.trim() !== selected?.name) {
       $('.rrb-search').requestSubmit()
       return
@@ -858,6 +864,8 @@ export function mountBuilder(root, onSelect) {
         if (signal.aborted) return
         onProgress('Building the stage in Relate…')
       }
+      if (widen && data.linear?.visits.some((v) => v.carriageway < 2.4))
+        data.geometryAssists = { minimumWidth: 2.4 }
       const facts = courseFacts({ ...data, id }, geo, pilot)
       // Only the direction-aware fact set should retain worker intervals.
       if (pilot) delete pilot.spatial
@@ -900,7 +908,9 @@ export function mountBuilder(root, onSelect) {
     } catch (error) {
       if (signal.aborted) return
       edit()
+      if (error instanceof NarrowRoad) el('widen').hidden = false
       message(error.message)
+      if (!el('widen').hidden) el('widen').scrollIntoView({ block: 'nearest' })
     }
   }
   el('save').onclick = async () => {
