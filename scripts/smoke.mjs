@@ -1,3 +1,4 @@
+import { legacyCourse } from './legacy.mjs'
 import { basicInspector, driverInspector, inspectSaved } from './inspector.mjs'
 // Run after npm run build. Optional CHROMIUM_PATH picks a system browser.
 import { chromium } from 'playwright'
@@ -129,7 +130,9 @@ try {
   assert.equal(spatialLoads, 0)
   await page.tap('[data-back]')
   await page.tap('[data-pilot]')
+  const started = performance.now()
   await generate()
+  const loadMs = Math.round(performance.now() - started)
   assert.equal(await stats.first().textContent(), controlLength)
   assert.match(await page.innerText('[data-width]'), /5.5 m mapped/)
   assert.match(await page.innerText('[data-cover]'), /forest opening/)
@@ -143,6 +146,12 @@ try {
     .first()
     .waitFor()
   const range = await page.innerText('[data-landmark]')
+  if (process.argv.includes('--benchmark')) {
+    const { sampleFrames } = await import('./sample-frames.mjs')
+    const frames = await sampleFrames(page)
+    console.log(JSON.stringify({ portable: process.argv.includes('--portable'), loadMs, ...frames }))
+    await page.tap('[data-landmark]')
+  }
   const inspected = await driverInspector(page)
   assert.notEqual(await page.innerText('[data-landmark]'), range)
   assert.match(await page.innerText('[data-provenance]'), /12 m from centreline/)
@@ -164,6 +173,8 @@ try {
   await page.tap('#pause')
   await page.tap('#exit')
   await inspectSaved(page, inspected)
+  await legacyCourse(page)
+  console.log('Legacy stage, personal best, reverse inspection and race passed.')
   assert.equal(spatialLoads, joins)
   console.log('M70 baseline, spatial footprint join, section inspector, reverse, save, reload and race passed.')
   assert.deepEqual(errors, [])

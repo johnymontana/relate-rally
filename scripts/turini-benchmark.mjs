@@ -1,0 +1,209 @@
+// Offline reference capture. Normal runs never update the approved values.
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import init from '@relate/relate-wasm'
+import { drape, presets, turiniBounds } from '../src/geo/index.js'
+import { decodeNetwork, prepareNetwork } from '../src/geo/network.js'
+import { decodeTurini } from '../src/geo/terrain.js'
+import { compilePilot } from '../src/geo/m70.js'
+import { sectionLines } from '../src/geo/footprints.js'
+import { courseGeo, Road } from '../src/drive.js'
+import { openStage } from '../src/graph/stage.js'
+import { planCourse } from '../src/graph/planner.js'
+import summit from '../src/geo/m70.json' with { type: 'json' }
+
+const manifest = new URL('../tests/fixtures/turini.json', import.meta.url)
+const positions = {
+  turini: [725, 1810, 2928],
+  argent: [129, 2264, 2434],
+  mairis: [914, 1225, 1864],
+  moulinet: [1009, 2228, 5083],
+  m70: [325, 925, 975],
+}
+const file = (path) => readFileSync(new URL('../' + path, import.meta.url))
+const digest = (data) => createHash('sha256').update(data).digest('hex')
+const mm = (x) => Math.round(x * 1000) || 0
+function pose(road, calls, m) {
+  const xyz = ({ x, y, z }, h) => [mm(x), mm(y + h), mm(z)]
+  const note = calls.find((n) => n.meters > m)
+  return {
+    m,
+    eye: xyz(road.at(m), 1.45),
+    look: xyz(road.at(m + 12), 1.18),
+    next: [note.direction, note.grade, mm(note.meters)],
+  }
+}
+
+function fingerprint(points) {
+  return digest(JSON.stringify(points.map(({ x, y, z }) => [mm(x), mm(y), mm(z)])))
+}
+
+export async function capture({ lines } = {}) {
+  const start = performance.now()
+  await init({
+    module_or_path: readFileSync(new URL(import.meta.resolve('@relate/relate-wasm/relate_bg.wasm'))),
+  })
+  const sources = [
+    'public/geo/roads.json.gz',
+    'public/geo/turini.dem',
+    'public/geo/turini.jpg',
+    'src/geo/turini.json',
+    'src/geo/m70.json',
+  ]
+  const blob = (path) => new Blob([file(path)])
+  const terrain = await decodeTurini(blob(sources[1]))
+  const ways = await decodeNetwork(blob(sources[0]))
+  const ring = [
+    [7.384, 43.97725],
+    [7.384, 43.981],
+    [7.392, 43.981],
+    [7.392, 43.97725],
+  ]
+  const preferences = { surface: 'asphalt', elevation: 'uphill' }
+  const planned = planCourse(prepareNetwork(ways, ring, terrain), terrain, preferences)
+  const control = { ...planned, id: 'm70' }
+  const courses = [...presets.map((p) => ({ ...p, route: drape(p.route, terrain) })), control]
+  const stages = {}
+  for (const course of courses) {
+    const { id, name, surface } = course
+    const geo = courseGeo(course)
+    const graph = openStage({ ...course, points: geo.points })
+    try {
+      const road = new Road(graph, surface)
+      const views = positions[id].map((m) => pose(road, graph.calls, m))
+      const stage = {
+        name,
+        origin: [geo.lon, geo.lat, geo.alt],
+        direction: 'forward',
+        lengthMm: mm(road.length),
+        line: fingerprint(graph.points),
+        surfaces: graph.surfaceSpans.map((s) => [s.surface, mm(s.end * road.length)]),
+        views,
+      }
+      if (id === 'm70') {
+        const pilot = compilePilot(course, geo, summit)
+        if (lines) writeFileSync(lines, JSON.stringify(sectionLines(geo, pilot.sections)), { flag: 'wx' })
+        const enhanced = openStage({ ...course, points: geo.points, pilot })
+        try {
+          assert.deepEqual(enhanced.points, graph.points)
+          assert.deepEqual(enhanced.splits, graph.splits)
+          assert.equal(enhanced.geographic.landmarks(0, 400).length, 0)
+          stage.inferredMm = mm(planned.length * planned.match.inferred)
+          stage.ways = planned.ways.map((w) => [w.id, mm(w.end)])
+          stage.anchors = [course.route[0], course.route.at(-1)]
+        } finally {
+          enhanced.close()
+        }
+      }
+      stages[id] = stage
+    } finally {
+      graph.close()
+    }
+  }
+  return {
+    snapshot: {
+      schema: 1,
+      planner: 'ADR 0005, Relate 1.7.0',
+      seed: 93712,
+      bounds: turiniBounds,
+      ring,
+      preferences,
+      osm: ways[0].timestamp,
+      inputs: Object.fromEntries(sources.map((path) => [path, digest(file(path))])),
+      stages,
+    },
+    loadMs: Math.round(performance.now() - start),
+  }
+}
+
+export function compare(actual, expected = JSON.parse(readFileSync(manifest))) {
+  const drift = {}
+  for (const [id, prev] of Object.entries(expected.stages)) {
+    const current = actual.stages[id]
+    assert.ok(current, 'Missing stage ' + id)
+    drift[id] = Math.max(
+      ...prev.views.map((v, i) => Math.hypot(...v.eye.map((x, k) => current.views[i].eye[k] - x))),
+    )
+    assert.equal(drift[id], 0, id + ' camera drift in mm')
+    assert.equal(current.line, prev.line, id + ' changed driving line')
+    assert.deepEqual(current.surfaces, prev.surfaces, id + ' changed surface boundaries')
+  }
+  assert.deepEqual(actual, expected)
+  return drift
+}
+
+// Missing controls and uncollected responses never satisfy release gates.
+export function evaluate(widths, responses, stageIds) {
+  const errors = widths
+    .filter((r) => Number.isFinite(r.surveyed) && r.surveyed > 0)
+    .map((r) => Math.abs(r.mapped - r.surveyed))
+    .sort((a, b) => a - b)
+  const mid = Math.floor(errors.length / 2)
+  const median = errors.length ? (errors[mid] + errors[Math.floor((errors.length - 1) / 2)]) / 2 : null
+  const stages = {}
+  for (const stage of stageIds) {
+    const drivers = new Map()
+    for (const r of responses.filter((r) => r.stage === stage && r.familiar === true)) {
+      assert.ok(
+        typeof r.driver === 'string' &&
+          r.driver.trim() &&
+          ['pilot', 'control', 'unsure'].includes(r.preference),
+      )
+      assert.ok(typeof r.pilotRecognized === 'boolean' && typeof r.controlRecognized === 'boolean')
+      const d = drivers.get(r.driver) ?? { n: 0, preferred: 0, pilot: 0, control: 0 }
+      d.n++
+      d.preferred += Number(r.preference === 'pilot')
+      d.pilot += Number(r.pilotRecognized)
+      d.control += Number(r.controlRecognized)
+      drivers.set(r.driver, d)
+    }
+    const average = (key) =>
+      drivers.size ? [...drivers.values()].reduce((n, d) => n + d[key] / d.n, 0) / drivers.size : null
+    const preference = average('preferred'),
+      pilot = average('pilot'),
+      control = average('control')
+    stages[stage] = {
+      drivers: drivers.size,
+      preference,
+      pilot,
+      control,
+      passed: drivers.size >= 10 && preference >= 0.7 && pilot > control,
+    }
+  }
+  return {
+    width: { independent: errors.length, medianErrorM: median, passed: median !== null && median < 0.5 },
+    stages,
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  const flag = (key) => {
+    const i = process.argv.indexOf(key)
+    return i === -1 ? null : process.argv[i + 1]
+  }
+  const { snapshot, loadMs } = await capture({ lines: flag('--lines') })
+  if (flag('--candidate'))
+    writeFileSync(flag('--candidate'), JSON.stringify(snapshot, null, 2) + '\n', { flag: 'wx' })
+  else {
+    const rows = file('docs/m70-controls.csv').toString().trim().split(/\r?\n/).slice(1)
+    const widths = rows.map((row) => {
+      const f = row.split(',')
+      return { mapped: +f[3], surveyed: f[7] ? +f[7] : null }
+    })
+    const responses = flag('--responses') ? JSON.parse(readFileSync(flag('--responses'))) : []
+    console.log(
+      JSON.stringify(
+        {
+          loadMs,
+          driftMm: compare(snapshot),
+          inferredM: snapshot.stages.m70.inferredMm / 1000,
+          ...evaluate(widths, responses, Object.keys(snapshot.stages)),
+        },
+        null,
+        2,
+      ),
+    )
+  }
+}
