@@ -33,3 +33,5 @@ The browser requests IGN LiDAR HD and orthophotos in France or the USGS 3DEP mos
 For live builds the terrain and imagery providers receive the bounding box of the entire selection with a 350 m margin. The Turini pack requires no requests to external map services. The optional data preparation script runs separately during development, and a deployed game needs only static files.
 
 Run `node src/geo/geo.test.js` to exercise the pack, clipping, route selection, offline behaviour and cancellation without network access.
+
+[Proposed ADR 0024](../../docs/adr/ADR/0024.md) pins the reviewed inputs for each build. Follow the [regional release guide](../../docs/regional-packs.md) when refreshing files or changing reuse permissions.

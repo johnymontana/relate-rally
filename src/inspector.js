@@ -1,3 +1,4 @@
+import { credits } from './geo/releases.js'
 import L from 'leaflet'
 import { createElement, Play, Pause, Video, ChevronRight, ChevronLeft } from 'lucide'
 import { prefs } from './ui.js'
@@ -64,10 +65,17 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     </dl>
     <p data-quality></p><p data-sight></p>
     <details data-detail><summary>Sources &amp; coverage</summary>
-      <p data-line></p><p data-share></p><p data-origin></p><p data-elevation></p><p data-land></p>
+      <p data-line></p><p data-share></p><p data-origin></p><p data-elevation></p><p data-land></p><p data-height-source></p><div data-credits></div>
     </details>
     <button data-gap>Next uncertain section ${icon(ChevronRight)}</button>
     <label class="rrb-motion"><input type="checkbox" data-reduced> Reduce motion</label>`
+  if (facts.ledger) {
+    for (const row of [facts.ledger.pack, ...credits(facts.ledger)].filter(Boolean)) {
+      const line = document.createElement('p')
+      line.textContent = row
+      get('credits').append(line)
+    }
+  }
   const slider = get('scrub')
   let selected,
     playing = false,
@@ -208,6 +216,20 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       ]
         .filter(Boolean)
         .join('. '),
+    )
+    const building = nearby[0]?.building
+    const heightRecord =
+      building && facts.ledger?.records.find((r) => r.asset === building && r.field === 'Building height')
+    set(
+      'height-source',
+      heightRecord
+        ? 'Building height · ' +
+            unit(heightRecord.valueM, 1) +
+            ' · ' +
+            heightRecord.dataset +
+            ' · ' +
+            heightRecord.method
+        : '',
     )
     get('previous').disabled = m <= 0
     get('next').disabled = m >= length

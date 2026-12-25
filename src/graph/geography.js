@@ -168,7 +168,9 @@ export function stageGeography(query, facts, pilot, samples) {
       observation,
     })
   }
+  const observed = new Set(facts.observations.map((o) => o.id))
   for (const s of visits) {
+    if (observed.has('aerial')) support(s, 'image', 'imagery', 'aerial')
     support(s, 'width', s.width, s.width === null ? 'default' : 'width')
     support(s, 'grade', (s.high - s.low) / (s.end - s.start), 'grade')
   }
@@ -188,6 +190,7 @@ export function stageGeography(query, facts, pilot, samples) {
   for (const r of modeled) support(r, 'sightEstimate', r.building, r.evidence)
   for (const b of buildings) {
     for (const seq of b.near) {
+      if (observed.has('height')) support(visits[seq], 'height', b.height, 'height')
       support(visits[seq], 'near', b.id, 'near')
       for (const p of placesIn(b)) support(visits[seq], 'place', p.id, 'place')
     }

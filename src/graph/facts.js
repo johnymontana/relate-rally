@@ -1,5 +1,7 @@
 // Only compact facts go into IndexedDB. Fractions refer to one directed
 // traversal of the smoothed line, including repeated visits to a coordinate.
+import { inventory } from '../geo/releases.js'
+import { pinned } from '../geo/region.js'
 import { measure } from './course.js'
 
 function splitLine(samples, length, ways) {
@@ -54,6 +56,15 @@ export function courseFacts(course, geo, pilot) {
       confidence: terrain.fictional || fictional ? 'fictional' : terrain.source ? 'estimated' : 'unknown',
     },
   ]
+  if (course.imagery) {
+    sources.push({ id: 'image', name: course.imagery.source })
+    observations.push({
+      id: 'aerial',
+      source: 'image',
+      method: 'Aerial mosaic resampled on terrain',
+      confidence: 'mapped',
+    })
+  }
   if (pilot) {
     sources.push(
       { id: 'topo', name: 'IGN BD TOPO', date },
@@ -61,6 +72,7 @@ export function courseFacts(course, geo, pilot) {
       { id: 'places', name: 'Overture Places / Meta', date, release: '2026-12-16.0' },
     )
     observations.push(
+      { id: 'height', source: 'topo', method: 'Height of the reviewed IGN footprint', confidence: 'mapped' },
       { id: 'width', source: 'topo', method: 'Reviewed M70 carriageway match', confidence: 'mapped' },
       {
         id: 'forest',
@@ -82,6 +94,20 @@ export function courseFacts(course, geo, pilot) {
       },
       { id: 'place', source: 'places', method: 'Reviewed footprint containment', confidence: 'mapped' },
     )
+  }
+  const ledger = inventory(course, pilot, course.pack?.version === pinned.version ? pinned : null)
+  for (const [source, field] of [
+    ['roads', 'Road'],
+    ['image', 'Image'],
+    ['dem', 'Elevation'],
+  ]) {
+    const target = sources.find((s) => s.id === source)
+    const record = ledger.records.find((r) => r.field === field)
+    if (target && record) {
+      target.release = record.release
+      target.date ??= record.accessed
+      target.resolution ??= record.pitch
+    }
   }
   // Surface transitions remain exactly those used by Road.surfaceAt. Preserve
   // changes in evidence even when consecutive links use the same material.
@@ -110,6 +136,7 @@ export function courseFacts(course, geo, pilot) {
   forests.push(...(pilot?.spatial?.forests ?? []))
   return {
     version: 1,
+    ledger,
     revision: course.id,
     reversed: false,
     length,

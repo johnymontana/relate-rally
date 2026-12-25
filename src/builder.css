@@ -845,3 +845,9 @@
   overflow-wrap: anywhere;
   color: var(--muted);
 }
+.rrb-panel .rrb-privacy {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0;
+  line-height: 1.35;
+}

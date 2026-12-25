@@ -1,11 +1,13 @@
+import { checkedBlob } from './region.js'
 import { distance, presets, turiniBounds } from './presets.js'
 import { decodeTurini, sampleHeight } from './terrain.js'
 export { sampleHeight, presets, turiniBounds }
 
-export async function raster(url, bounds, source, signal) {
+export async function raster(url, bounds, source, signal, layer) {
   const response = await fetch(url, { signal })
   if (!response.ok) throw new Error('Image unavailable')
-  const image = await createImageBitmap(await response.blob())
+  const blob = await response.blob()
+  const image = await createImageBitmap(layer ? await checkedBlob(layer,blob) : blob)
   const canvas = document.createElement('canvas')
   canvas.width = image.width
   canvas.height = image.height
@@ -18,8 +20,8 @@ let local
 async function loadTurini() {
   const base = import.meta.env?.BASE_URL ?? '/'
   const [terrain, imagery] = await Promise.all([
-    fetch(base + 'geo/turini.dem').then(r => r.blob()).then(decodeTurini),
-    raster(base + 'geo/turini.jpg', turiniBounds, 'IGN BD ORTHO').catch(() => undefined),
+    fetch(base + 'geo/turini.dem').then(r => r.blob()).then(blob => checkedBlob('terrain',blob)).then(decodeTurini),
+    raster(base + 'geo/turini.jpg', turiniBounds, 'IGN BD ORTHO', undefined,'image').catch(() => undefined),
   ])
   return { terrain, imagery }
 }
