@@ -1,3 +1,4 @@
+import { stageGeography } from './geography.js'
 import { RelateDb } from '@relate/relate-wasm'
 import { measure, paceNotes } from './course.js'
 import { saveRecord } from './storage.js'
@@ -5,7 +6,7 @@ import { telemetry, analyseRun } from './telemetry.js'
 
 // The active stage owns its database. Throwing during construction drops the
 // entire partial graph. Replaying a stage can reuse the same open handle.
-export function openStage({ id, name, surface, points, surfaceSpans }, previous) {
+export function openStage({ id, name, surface, points, surfaceSpans, pilot }, previous) {
   if (!id) throw new Error('A stage needs an ID.')
   const samples = measure(points)
   const notes = paceNotes(samples)
@@ -136,6 +137,7 @@ export function openStage({ id, name, surface, points, surfaceSpans }, previous)
     }
 
     return {
+      geography: stageGeography(query, pilot, length),
       points: route,
       length,
       splits,

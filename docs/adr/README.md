@@ -25,6 +25,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0017](ADR/0017.md) | Simulation | Sample independent driving controls on the physics clock |
 | [0018](ADR/0018.md) | Simulation | Share tyre grip between braking, drive and cornering at each axle |
 | [0019](ADR/0019.md) | Graph | Local driving telemetry and stage coaching |
+| [0020](ADR/0020.md) | Graph | Attach measured M70 sections and summit landmarks to a custom stage |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 

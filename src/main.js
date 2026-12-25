@@ -111,6 +111,8 @@ async function info() {
       `<div class="topo">${trackSVG(s)}</div>
       <div class="stage-details"><span>${icon('Route')}${distance(stage.length)}</span><span>${icon('Mountain')}${climb > 0 ? '+' : ''}${climb} ${metric ? 'm' : 'ft'}</span><span>${icon('Road')}${esc(s.surface)}</span></div>
       ${courseSummary(s)}
+      ${s.pilot ? '<p class="copy" data-summit>Turini pilot · M70 width from IGN BD TOPO' +
+        (s.pilot.buildings?.some(b => b.place) ? ' · Les Chamois · Overture Places / Meta' : '') + '</p>' : ''}
       <div class="rowopt"><span>Personal best</span><b>${best ? clock(best) : 'No time yet'}</b></div>
       <p class="copy">${s.fictional ? 'Generated road · ' : ''}${esc(s.roadSource)} · ${esc(s.terrain.source)}${s.terrain.resolution ? ' (' + s.terrain.resolution + ' m grid)' : ''}${s.imagery ? ' · ' + esc(s.imagery.source) : ''} · <a href="/geo/credits.html" target="_blank" rel="noopener">Map credits</a></p>
       <button class="primary" id="infoRace">Start race ${icon('ChevronsRight')}</button>`,

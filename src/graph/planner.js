@@ -63,7 +63,7 @@ const PATHS = `
 const GEOMETRY = `
   MATCH (a:Junction)-[r:ROAD]->(b:Junction) WHERE r.id IN $links
   RETURN r.id AS id, a.id AS a, b.id AS b, r.line AS coords,
-         r.name AS name, r.surface AS surface, r.inferredSurface AS inferredSurface
+         r.wayId AS wayId, r.name AS name, r.surface AS surface, r.inferredSurface AS inferredSurface
 `
 
 // Compare complete, driveable routes. Use the sampled profile, including
@@ -208,7 +208,7 @@ function deflection(line) {
   return (angle * 180) / Math.PI
 }
 
-function trace(path, edges, cap) {
+function trace(path, edges, cap, ways) {
   const line = [],
     spans = [],
     names = new Map(),
@@ -243,6 +243,11 @@ function trace(path, edges, cap) {
     }
     const span = meters - start
     if (span > 0) {
+      // Retain the winning traversal only. A way can occur more than once.
+      if (ways) {
+        if (ways.at(-1) && ways.at(-1).id === edge.wayId) ways.at(-1).end = meters
+        else ways.push({ id: edge.wayId, end: meters })
+      }
       if (spans.at(-1)?.surface === edge.surface) spans.at(-1).end = meters
       else spans.push({ surface: edge.surface, end: meters })
     }
@@ -350,9 +355,11 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
       for (let j = 0; j < coords.length; j += 2) line.push([coords[j], coords[j + 1]])
       selected[edge.id] = { ...edge, line }
     }
-    const { line, meters, name, surface, surfaces, surfaceSpans, inferred } = trace(path, selected, cap)
+    const ways = []
+    const { line, meters, name, surface, surfaces, surfaceSpans, inferred } = trace(path, selected, cap, ways)
     return {
       route: drape(line, terrain),
+      ways,
       length: meters,
       name,
       surface,
