@@ -61,7 +61,7 @@ async function queryRoads(bounds, signal) {
   if (!response.ok) throw new Error('Road service unavailable')
   const json = await response.json()
   if (json.remark || !Array.isArray(json.elements)) throw new Error('Incomplete road data')
-  return asWays(json)
+  return asWays(json).map((way) => ({ ...way, timestamp: json.osm3s?.timestamp_osm_base }))
 }
 
 async function liveTerrain(bounds, signal) {
@@ -113,5 +113,5 @@ export async function build(ring, { onProgress = () => {}, signal, preferences }
   const result = await routeArea({ ways, ring, terrain: data.terrain, preferences }, onProgress, signal)
   signal?.throwIfAborted()
   if (!result) throw new Error(missing)
-  return { ...result, ...data, fictional, roadSource: fictional ? 'Simulated' : 'OpenStreetMap' }
+  return { ...result, ...data, fictional, roadDate: ways[0]?.timestamp, roadSource: fictional ? 'Simulated' : 'OpenStreetMap' }
 }

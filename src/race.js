@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { icon, button, prefs, clock, esc, save, notify, distance } from './ui.js'
-import { Drive, project, Road, blend, wrap, clamp } from './drive.js'
+import { Drive, courseGeo, Road, blend, wrap, clamp } from './drive.js'
 import { buildGraph } from './graph/index.js'
 import { setupFields } from './graph/telemetry.js'
 import { screen, vehicle, low, canvasTexture } from './graphics.js'
@@ -148,7 +148,7 @@ function createCamera(camera, road) {
 }
 
 export async function race(view, course, back, loading) {
-  const geo = project(course.route)
+  const geo = courseGeo(course)
   loading('Building stage in Relate')
   await frame()
   const graph = await buildGraph({
@@ -158,6 +158,7 @@ export async function race(view, course, back, loading) {
     surfaceSpans: course.surfaceSpans,
     points: geo.points,
     pilot: course.pilot,
+    facts: course.facts,
   })
   const road = new Road(graph, course.surface)
   const car = new Drive(road, prefs.livery)

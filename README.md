@@ -46,7 +46,9 @@ Relate loads all eligible mapped roads in the selected area. Cypher searches for
 
 The [Course Builder roadmap](docs/course-builder.md) tracks the next steps. [Proposed ADR 0021](docs/adr/ADR/0021.md) describes how the builder runs the [spatially-relate npm package](https://www.npmjs.com/package/@johnymontana/spatially-relate) in an optional worker after route selection.
 
-Check the elevation profile and data sources, reverse the direction if desired, then name the course and select **Save & select**. Custom courses and best times are local to the current browser and origin. Clearing site storage removes them. Courses can be removed under Saved.
+**Inspect a section** by tapping the map or scrubbing the elevation profile. Check the road edges, grade, surface and next bend, then open **Driver view** to preview the approach. **Reverse** keeps the same location. Use **Sources & coverage** to see how the evidence was obtained. See the [inspector guide](docs/section-inspector.md) and [proposed ADR 0022](docs/adr/ADR/0022.md).
+
+Name the course and select **Save & select**. From **Saved**, choose **Inspect** to revisit your position and save an independent copy. Custom courses and best times are local to the current browser and origin. Clearing site storage removes them. Courses can be removed under Saved.
 
 **Garage** lets you rotate the car and zoom with a pinch or scroll. Choose Works **Shortest Path**, Alpine **Spanning Tree** or Tarmac **Euler Circuit**. The fictional Relate and Neo4j liveries highlight each graph on the hood. The choice carries into the next race. The three variants share one chassis with different suspension heights, tires, bodywork, mass and surface grip. The fixed main-menu illustration is separate from the rendered race.
 

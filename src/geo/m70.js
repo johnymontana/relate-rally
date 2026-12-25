@@ -1,3 +1,4 @@
+import { reverseBuildings } from '../graph/facts.js'
 import { inside } from './roads.js'
 import { distance } from './presets.js'
 import { measure } from '../graph/course.js'
@@ -115,10 +116,5 @@ export function reversePilot(pilot) {
     .slice()
     .reverse()
     .map((s) => ({ ...s, start: 1 - s.end, end: 1 - s.start }))
-  const buildings = pilot.buildings.map((b) => ({
-    ...b,
-    near: b.near.map((i) => sections.length - 1 - i).reverse(),
-    ...(b.distances && { distances: b.distances.slice().reverse() }),
-  }))
-  return { ...pilot, sections, buildings }
+  return { ...pilot, sections, buildings: reverseBuildings(pilot.buildings, sections.length) }
 }

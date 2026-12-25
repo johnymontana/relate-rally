@@ -1,0 +1,343 @@
+import L from 'leaflet'
+import { createElement, Play, Pause, Video, ChevronRight, ChevronLeft } from 'lucide'
+import { prefs } from './ui.js'
+import { inspectAt, mapVisits } from './inspection.js'
+import './inspector.css'
+
+const icon = (shape) => createElement(shape, { width: 16, height: 16, 'aria-hidden': true }).outerHTML
+const unit = (m, digits = 0) =>
+  prefs.units === 'km' ? m.toFixed(digits) + ' m' : (m * 3.28084).toFixed(digits) + ' ft'
+
+export function mountInspector(root, map, course, profile, mapPadding, resume = {}) {
+  const { road, geo, facts } = profile
+  const { samples, length, geography } = road
+  const { sections, surfaces, landmarks } = geography
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches || !prefs.motion
+  const marker = L.circleMarker([geo.lat, geo.lon], {
+    color: '#12171e',
+    fillColor: '#61f3cc',
+    fillOpacity: 1,
+    radius: 7,
+    weight: 3,
+    interactive: false,
+  }).addTo(map)
+  const highlight = L.polyline([], { color: '#61f3cc', weight: 6, interactive: false }).addTo(map)
+  const xy = (p) => [geo.lat - p.z / geo.sz, geo.lon + p.x / geo.sx]
+  const get = (key) => root.querySelector('[data-' + key + ']')
+  const set = (key, value) => {
+    get(key).textContent = value
+  }
+  const floor = Math.min(...samples.map((p) => p.y))
+  const scale = 46 / Math.max(1, Math.max(...samples.map((p) => p.y)) - floor)
+  const points = samples
+    .map((p) => ((300 * p.d) / length).toFixed(3) + ',' + (51 - (p.y - floor) * scale).toFixed(2))
+    .join(' ')
+  root.innerHTML = `
+    <div class="rrb-station"><h3>Section <span data-visit></span></h3><output data-station></output></div>
+    <div data-camera hidden><div data-frame></div><small data-camera-state></small></div>
+    <div class="rrb-scrub">
+      <svg class="rrb-profile" role="img" aria-label="Elevation by driving distance" viewBox="0 0 300 54" preserveAspectRatio="none">
+        <defs><linearGradient id="rrb-height" x2="0" y2="1">
+          <stop stop-color="#ff393f" stop-opacity=".45"/><stop offset="1" stop-color="#ff393f" stop-opacity=".04"/>
+        </linearGradient></defs>
+        <polygon fill="url(#rrb-height)" points="0,54 ${points} 300,54"/>
+        <polyline stroke-width="2" stroke="#ff474c" fill="none" points="${points}"/>
+        <line data-hair y1="0" y2="54" stroke="#61f3cc" stroke-width="2"/>
+      </svg>
+      <input data-scrub type="range" min="0" max="${length}" step="any" aria-label="Position along course">
+    </div>
+    <div class="rrb-transport">
+      <button data-previous aria-label="Previous section">${icon(ChevronLeft)}</button>
+      <button data-ride aria-label="Play preview"></button>
+      <button data-next aria-label="Next section">${icon(ChevronRight)}</button>
+      <button data-driver aria-pressed="false">${icon(Video)}Driver view</button>
+    </div>
+    <button data-other hidden></button>
+    <p data-turn></p>
+    <dl class="rrb-measures">
+      <div><dt>Elevation</dt><dd data-altitude></dd></div>
+      <div><dt>Grade</dt><dd data-grade></dd></div>
+      <div><dt>Surface</dt><dd data-material></dd></div>
+      <div><dt>Left edge</dt><dd data-left></dd></div>
+      <div><dt>Right edge</dt><dd data-right></dd></div>
+      <div><dt>Cover</dt><dd data-forest></dd></div>
+    </dl>
+    <p data-quality></p><p data-sight></p>
+    <details data-detail><summary>Sources &amp; coverage</summary>
+      <p data-line></p><p data-share></p><p data-origin></p><p data-elevation></p><p data-land></p>
+    </details>
+    <button data-gap>Next uncertain section ${icon(ChevronRight)}</button>
+    <label class="rrb-motion"><input type="checkbox" data-reduced> Reduce motion</label>`
+  const slider = get('scrub')
+  let selected,
+    playing = false,
+    animation,
+    lastTime,
+    draw,
+    camera,
+    removed = false
+  get('reduced').checked = resume.reduced ?? reduced
+  get('detail').open = !!resume.details
+  const observations = new Map(facts.observations.map((o) => [o.id, o]))
+  const source = (key) => {
+    const o = observations.get(key)
+    const s = facts.sources.find((s) => s.id === o.source)
+    return [
+      s.name,
+      s.release ? 'release ' + s.release : 'release unknown',
+      s.date?.slice(0, 10) || 'date unknown',
+      s.id === 'canopy' && s.resolution ? unit(s.resolution, 1) + ' grid' : '',
+      o.method,
+      o.confidence,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }
+  const mapped = surfaces.filter((s) => s.evidence === 'mapped').reduce((sum, s) => sum + s.end - s.start, 0)
+  const width = sections.filter((s) => s.width).reduce((sum, s) => sum + s.end - s.start, 0)
+  const dem = facts.sources.find((s) => s.id === 'dem')
+  const pitch = length / (samples.length - 1)
+  set(
+    'line',
+    'Planned ' +
+      unit(facts.planned) +
+      ' → driven ' +
+      unit(length) +
+      ' · ' +
+      unit(pitch, 2) +
+      ' mean sample spacing',
+  )
+  set(
+    'share',
+    'Mapped width ' +
+      unit(width) +
+      ' · standard ' +
+      unit(length - width) +
+      '. Surface tags ' +
+      unit(mapped) +
+      ' · ' +
+      (facts.fictional
+        ? 'fictional '
+        : surfaces.some((r) => r.evidence === 'legacy')
+          ? 'unknown source '
+          : 'estimated ') +
+      unit(length - mapped) +
+      '. Forest ' +
+      unit(geography.forestMetres) +
+      '.',
+  )
+  set(
+    'elevation',
+    source('grade') +
+      ' · native resolution unknown · ' +
+      (dem.resolution ? unit(dem.resolution) + ' grid' : 'grid unknown') +
+      (dem.backgroundResolution ? ' · ' + unit(dem.backgroundResolution) + ' background grid' : ''),
+  )
+  const name = (id) => landmarks.find((p) => p.id === id)?.name ?? id
+  function move(m) {
+    const previous = selected?.section
+    selected = inspectAt(profile, m)
+    const { section: s, p, note, material, grade, height, visible, nearby, sight, bridge, forest } = selected
+    m = selected.m
+    slider.value = m
+    slider.setAttribute('aria-valuetext', unit(m) + ', section ' + (s.seq + 1))
+    root.dataset.metre = String(m)
+    root.dataset.occurrence = String(s.seq)
+    set('station', unit(m) + ' / ' + unit(length))
+    set('visit', s.seq + 1 + ' of ' + sections.length)
+    const x = (300 * m) / length
+    get('hair').setAttribute('x1', x)
+    get('hair').setAttribute('x2', x)
+    if (previous !== s) {
+      const between = samples.filter((p) => p.d > s.start && p.d < s.end)
+      highlight.setLatLngs([road.at(s.start), ...between, road.at(s.end)].map(xy))
+    }
+    marker.setLatLng(xy(p)).bringToFront()
+    // Keep the selected point in the visible part of a zoomed-in map, clear
+    // of the floating editor. Leaflet leaves the map still while it fits.
+    map.panInside(marker.getLatLng(), mapPadding())
+    marker.getElement().dataset.station = String(m)
+    const turn =
+      note.direction === 'finish' ? 'Finish' : (note.direction === 'left' ? 'Left ' : 'Right ') + note.grade
+    set(
+      'turn',
+      turn + ' in ' + unit(Math.max(0, note.meters - m)) + (bridge ? ' · Bridge over ' + bridge.water : ''),
+    )
+    set('grade', (grade > 0 ? '+' : '') + grade.toFixed(1) + '%')
+    set('altitude', unit(height))
+    set('material', p.surface)
+    set('left', unit(p.width, 2))
+    set('right', unit(p.width, 2))
+    set('forest', forest ? 'Forest' : s.cover)
+    const quality = observations.get(material.evidence).confidence
+    set(
+      'quality',
+      facts.fictional
+        ? 'Fictional practice road · no mapped road evidence'
+        : (s.width ? 'Mapped width' : 'Width unknown · standard edges') +
+            ' · ' +
+            quality +
+            ' surface' +
+            (course.terrain.fictional ? ' · simulated elevation' : ''),
+    )
+    set(
+      'sight',
+      visible
+        ? 'Visible landmark · ' + name(visible.building) + ' in ' + unit(Math.max(0, visible.start - m))
+        : (sight
+            ? 'Possible sight line · ' + name(sight.building)
+            : nearby.length
+              ? 'Nearby · ' + nearby.map((p) => p.name).join(', ')
+              : 'No verified landmark ahead') + (sight || nearby.length ? ' · visibility unverified' : ''),
+    )
+    set(
+      'origin',
+      (material.way == null ? '' : 'Way ' + material.way + ' · ') +
+        source(material.evidence) +
+        '. ' +
+        source(s.width ? 'width' : 'default') +
+        '. Width includes any taper.',
+    )
+    set(
+      'land',
+      [
+        s.cover !== 'unknown' && source('forest'),
+        sight && source('model'),
+        nearby.length && source('near'),
+        nearby.length && source('place'),
+      ]
+        .filter(Boolean)
+        .join('. '),
+    )
+    get('previous').disabled = m <= 0
+    get('next').disabled = m >= length
+    draw?.(m)
+  }
+  function pause() {
+    playing = false
+    cancelAnimationFrame(animation)
+    get('ride').innerHTML = icon(Play)
+    get('ride').setAttribute('aria-label', 'Play preview')
+  }
+  function seek(m) {
+    pause()
+    get('other').hidden = true
+    move(m)
+  }
+  function tick(now) {
+    if (!playing || removed) return
+    const dt = now - lastTime
+    if (dt >= (get('reduced').checked ? 1000 : 42)) {
+      move(selected.m + (get('reduced').checked ? 5 : Math.min(250, dt) * 0.016))
+      lastTime = now
+    }
+    if (selected.m >= length) pause()
+    else animation = requestAnimationFrame(tick)
+  }
+  get('ride').onclick = () => {
+    if (playing) return pause()
+    if (selected.m >= length) move(0)
+    get('other').hidden = true
+    playing = true
+    lastTime = performance.now()
+    get('ride').innerHTML = icon(Pause)
+    get('ride').setAttribute('aria-label', 'Pause preview')
+    animation = requestAnimationFrame(tick)
+  }
+  slider.oninput = () => seek(slider.valueAsNumber)
+  slider.onkeydown = (event) => {
+    const steps = {
+      ArrowLeft: -pitch,
+      ArrowDown: -pitch,
+      ArrowRight: pitch,
+      ArrowUp: pitch,
+      PageUp: 40,
+      PageDown: -40,
+      Home: -length,
+      End: length,
+    }
+    if (!Object.hasOwn(steps, event.key)) return
+    event.preventDefault()
+    seek(selected.m + steps[event.key])
+  }
+  get('previous').onclick = () => seek(sections[Math.max(0, selected.section.seq - 1)].start)
+  get('next').onclick = () => seek(selected.section.end)
+  const uncertain = surfaces.filter((r) => r.evidence !== 'mapped' || !sections[r.seq].width)
+  get('gap').hidden = !uncertain.length
+  get('gap').onclick = () => seek((uncertain.find((r) => r.start > selected.m) ?? uncertain[0]).start)
+  function pick({ latlng }) {
+    const x = (latlng.lng - geo.lon) * geo.sx,
+      z = (geo.lat - latlng.lat) * geo.sz
+    const point = map.latLngToContainerPoint(latlng)
+    const radius = latlng.distanceTo(map.containerPointToLatLng(point.add([16, 0])))
+    const visits = mapVisits(samples, x, z, radius, selected.m)
+    if (!visits.length) return
+    seek(visits[0])
+    root.scrollIntoView({ block: 'nearest' })
+    if (visits.length < 2) return
+    let i = 0
+    const other = get('other')
+    other.hidden = false
+    other.textContent = 'Switch visit · ' + visits.length + ' approaches'
+    other.onclick = () => move(visits[++i % visits.length])
+  }
+  map.on('click', pick)
+  function hideCamera() {
+    camera?.abort()
+    camera = draw = null
+    get('driver').setAttribute('aria-pressed', 'false')
+    get('camera').hidden = true
+  }
+  async function showCamera() {
+    camera = new AbortController()
+    const { signal } = camera
+    get('camera').hidden = false
+    root.scrollIntoView({ block: 'start' })
+    get('driver').setAttribute('aria-pressed', 'true')
+    set('camera-state', 'Loading driver view…')
+    try {
+      const { driverPreview } = await import('./driver-preview.js')
+      const render = await driverPreview(get('frame'), profile, course, signal)
+      if (signal.aborted) return
+      draw = render
+      draw(selected.m)
+      set('camera-state', '')
+    } catch {
+      if (signal.aborted) return
+      camera.abort()
+      draw = null
+      set('camera-state', '3D view unavailable · use the map and profile')
+    }
+  }
+  get('driver').onclick = () => (camera ? hideCamera() : showCamera())
+  get('frame').onpointerdown = (event) => {
+    const frame = event.currentTarget
+    frame.setPointerCapture(event.pointerId)
+    const rect = frame.getBoundingClientRect()
+    frame.onpointermove = (e) => {
+      if (frame.hasPointerCapture(e.pointerId)) seek((length * (e.clientX - rect.left)) / rect.width)
+    }
+    frame.onpointermove(event)
+  }
+  pause()
+  move(resume.m ?? 0)
+  if (resume.camera) showCamera()
+  return {
+    seek,
+    state: () => ({
+      m: selected.m,
+      camera: !!camera,
+      reduced: get('reduced').checked,
+      details: get('detail').open,
+    }),
+    close() {
+      removed = true
+      pause()
+      hideCamera()
+      map.off('click', pick)
+      marker.remove()
+      highlight.remove()
+      root.replaceChildren()
+    },
+  }
+}

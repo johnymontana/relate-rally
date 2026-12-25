@@ -198,10 +198,12 @@ test('spatially-relate enriches the M70 graph without changing the road or requi
   const { joinFootprints, sectionLines } = await import('./footprints.js')
   const { associate } = await import('./proximity.js')
   const lines = sectionLines(course.geo, course.pilot.sections)
-  const rows = await joinFootprints(lines, pack.buildings, {
+  const { rows, stations } = await joinFootprints(lines, pack.buildings, {
     relateWasm: await readFile(wasm),
     spatialWasm: await readFile(new URL(import.meta.resolve('@johnymontana/spatially-relate/spatial.wasm'))),
-  })
+  }, course.geo)
+  assert.equal(stations[0].building, hotel)
+  assert.ok(stations[0].at > 0.45 && stations[0].at < 0.75)
   assert.equal(lines.length, 61)
   assert.equal(rows.length, 152)
   const buildings = associate(pack.buildings, lines.length, rows)
@@ -229,4 +231,19 @@ test('spatially-relate enriches the M70 graph without changing the road or requi
       assert.equal(row.distanceM, b.distances[i])
     }
   }
+})
+
+test('directional raster estimates at the summit remain separate from confirmed sightings', async t => {
+  const { sightGrid } = await import('./sight.js')
+  const { modelViews } = await import('./visibility.js')
+  const { courseFacts } = await import('../graph/facts.js')
+  const grid = sightGrid(course.geo, terrain, pack.buildings)
+  const binary = await readFile(new URL(import.meta.resolve('@johnymontana/spatially-relate/raster.wasm')))
+  const views = await modelViews(course.geo, pack.buildings, grid, binary)
+  assert.ok(views.length > 0)
+  const facts = courseFacts(course, course.geo, course.pilot)
+  facts.views = views
+  const g = open(t, { ...course, facts })
+  assert.deepEqual(g.geography.cues, [])
+  assert.ok(g.geography.estimates.length > 0)
 })

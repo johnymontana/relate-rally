@@ -150,7 +150,7 @@ export function forestTrees(pack, geo, ground) {
 
 export function summitScene(scene, road, geo, land, maps) {
   const pack = road.geography
-  if (!pack) return null
+  if (!pack?.bounds && !pack?.buildings?.length) return null
   const buildings = pack.buildings ?? []
   const coords = ({ x, z }) => [geo.lon + x / geo.sx, geo.lat - z / geo.sz]
   const paved = (p) => {
@@ -161,7 +161,8 @@ export function summitScene(scene, road, geo, land, maps) {
     const wall = facade(false)
     const roof = new T.MeshLambertMaterial({ color: 0x584f4d, side: T.DoubleSide })
     for (const b of buildings) {
-      const landmark = pack.landmarks.some((p) => p.id === b.id)
+      // The pitched roof and sign were designed specifically for this footprint.
+      const landmark = b.id === 'BATIMENT0000000328055978' && pack.landmarks.some((p) => p.id === b.id)
       lodge(scene, b, geo, land, landmark ? facade(true) : wall, roof, landmark)
     }
   }

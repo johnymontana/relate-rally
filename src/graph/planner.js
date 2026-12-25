@@ -246,7 +246,7 @@ function trace(path, edges, cap, ways) {
       // Retain the winning traversal only. A way can occur more than once.
       if (ways) {
         if (ways.at(-1) && ways.at(-1).id === edge.wayId) ways.at(-1).end = meters
-        else ways.push({ id: edge.wayId, end: meters })
+        else ways.push({ id: edge.wayId, end: meters, inferred: Boolean(edge.inferredSurface) })
       }
       if (spans.at(-1)?.surface === edge.surface) spans.at(-1).end = meters
       else spans.push({ surface: edge.surface, end: meters })

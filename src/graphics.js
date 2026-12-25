@@ -5,11 +5,11 @@ import { prefs } from './ui.js'
 export const low = () =>
   prefs.quality === 'low' ||
   (prefs.quality === 'auto' && (matchMedia('(pointer:coarse)').matches || navigator.hardwareConcurrency <= 4))
-export function screen(root) {
+export function screen(root, preview = false) {
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(56, 1, 0.13, 2200)
   const renderer = new T.WebGLRenderer({
-    antialias: !low(),
+    antialias: !preview && !low(),
     powerPreference: 'high-performance',
     alpha: true,
   })
@@ -19,7 +19,7 @@ export function screen(root) {
     info && /swiftshader|llvmpipe|software/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.08
-  renderer.shadowMap.enabled = !low()
+  renderer.shadowMap.enabled = !preview && !low()
   renderer.shadowMap.type = T.PCFShadowMap
   const el = renderer.domElement
   el.style.cssText = 'display:block;position:absolute;inset:0;touch-action:none;width:100%;height:100%'
@@ -29,7 +29,7 @@ export function screen(root) {
       h = root.clientHeight || 1
     camera.aspect = w / h
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(devicePixelRatio, low() ? 1 : prefs.quality === 'high' ? 2 : 1.5))
+    renderer.setPixelRatio(Math.min(devicePixelRatio, preview || low() ? 1 : prefs.quality === 'high' ? 2 : 1.5))
     renderer.setSize(w, h, false)
   }
   resize()
@@ -43,7 +43,7 @@ export function screen(root) {
     renderer.forceContextLoss()
     el.remove()
   }
-  return { scene, camera, renderer, close, software }
+  return { scene, camera, renderer, close, resize, software }
 }
 export function disposeTree(obj) {
   const items = new Set()

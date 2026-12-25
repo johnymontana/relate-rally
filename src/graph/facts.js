@@ -1,0 +1,223 @@
+// Only compact facts go into IndexedDB. Fractions refer to one directed
+// traversal of the smoothed line, including repeated visits to a coordinate.
+import { measure } from './course.js'
+
+function splitLine(samples, length, ways) {
+  const rows = []
+  let index = 0
+  for (let i = 1; i < samples.length; i++) {
+    const start = samples[i - 1].meters / length
+    const end = samples[i].meters / length
+    if (start === end) continue
+    while (index + 1 < ways.length && (start + end) / 2 >= ways[index].end) index++
+    const way = ways[index]?.id ?? null
+    const last = rows.at(-1)
+    if (last?.way === way && (end - last.start) * length <= 40) last.end = end
+    else rows.push({ start, end, way, width: null, cover: 'unknown' })
+  }
+  return rows
+}
+
+export function courseFacts(course, geo, pilot) {
+  const samples = measure(geo.points)
+  const length = samples.at(-1).meters
+  const ways = (course.ways ?? []).map((w) => ({ ...w, end: w.end / course.length }))
+  const sections = pilot?.sections ?? splitLine(samples, length, ways)
+  const terrain = course.terrain ?? {}
+  const fictional = !!course.fictional
+  const date = pilot?.sourceDate
+  const sources = [
+    { id: 'roads', name: fictional ? 'Practice generator' : 'OpenStreetMap', date: course.roadDate ?? null },
+    {
+      id: 'dem',
+      name: terrain.source ?? 'Unknown terrain',
+      resolution: terrain.resolution ?? null,
+      backgroundResolution: terrain.backgroundResolution ?? null,
+    },
+    { id: 'game', name: 'Rally road model', release: '1' },
+  ]
+  const observations = [
+    { id: 'mapped', source: 'roads', method: 'Road surface tag', confidence: 'mapped' },
+    { id: 'inferred', source: 'roads', method: 'Road class and track grade', confidence: 'estimated' },
+    {
+      id: 'legacy',
+      source: 'game',
+      method: 'Saved material, original source unavailable',
+      confidence: 'unknown',
+    },
+    { id: 'practice', source: 'roads', method: 'Generated practice road', confidence: 'fictional' },
+    { id: 'default', source: 'game', method: 'Default carriageway', confidence: 'unknown' },
+    {
+      id: 'grade',
+      source: 'dem',
+      method: 'Smoothed elevation samples',
+      confidence: terrain.fictional || fictional ? 'fictional' : terrain.source ? 'estimated' : 'unknown',
+    },
+  ]
+  if (pilot) {
+    sources.push(
+      { id: 'topo', name: 'IGN BD TOPO', date },
+      { id: 'canopy', name: 'IGN LiDAR HD MNH', date, resolution: 0.5 },
+      { id: 'places', name: 'Overture Places / Meta', date, release: '2026-12-16.0' },
+    )
+    observations.push(
+      { id: 'width', source: 'topo', method: 'Reviewed M70 carriageway match', confidence: 'mapped' },
+      {
+        id: 'forest',
+        source: 'canopy',
+        method: 'Six lateral height samples on a 4 m grid',
+        confidence: 'estimated',
+      },
+      {
+        id: 'model',
+        source: 'dem',
+        method: '2 m terrain rays, partial obstacle coverage',
+        confidence: 'estimated',
+      },
+      {
+        id: 'near',
+        source: 'topo',
+        method: pilot.proximity === 'footprint' ? 'Full footprint distance' : 'Corner approximation',
+        confidence: 'estimated',
+      },
+      { id: 'place', source: 'places', method: 'Reviewed footprint containment', confidence: 'mapped' },
+    )
+  }
+  // Surface transitions remain exactly those used by Road.surfaceAt. Preserve
+  // changes in evidence even when consecutive links use the same material.
+  const surfaces = []
+  let start = 0
+  for (const span of course.surfaceSpans ?? [{ surface: course.surface, end: 1 }]) {
+    const cuts = ways.filter((w) => w.end > start && w.end < span.end).map((w) => w.end)
+    for (const end of [...cuts, span.end]) {
+      const way = ways.find((w) => w.end >= end)
+      const evidence = fictional
+        ? 'practice'
+        : !way
+          ? 'legacy'
+          : way.inferred === false
+            ? 'mapped'
+            : 'inferred'
+      surfaces.push({ start, end, surface: span.surface, evidence, way: way?.id ?? null })
+      start = end
+    }
+  }
+  const forests = sections.flatMap((s) =>
+    s.cover === 'forest'
+      ? [{ id: 'summit', start: s.start, end: s.end, evidence: 'forest', minimumHeight: 5 }]
+      : [],
+  )
+  forests.push(...(pilot?.spatial?.forests ?? []))
+  return {
+    version: 1,
+    revision: course.id,
+    reversed: false,
+    length,
+    planned: course.length,
+    fictional,
+    altitude: geo.alt,
+    sections,
+    surfaces,
+    sources,
+    observations,
+    forests,
+    buildings: pilot?.buildings ?? [],
+    crossings: pilot?.spatial?.crossings ?? [],
+    views: pilot?.spatial?.views ?? [],
+    parts: [],
+    stations: pilot?.spatial?.stations ?? [],
+  }
+}
+
+export function reverseFacts(facts) {
+  const flip = (rows) => rows.map((r) => ({ ...r, start: 1 - r.end, end: 1 - r.start })).reverse()
+  return {
+    ...facts,
+    reversed: !facts.reversed,
+    sections: flip(facts.sections),
+    surfaces: flip(facts.surfaces),
+    forests: flip(facts.forests),
+    crossings: flip(facts.crossings),
+    views: flip(facts.views).map((v) => ({ ...v, direction: -v.direction })),
+    stations: facts.stations.map((s) => ({ ...s, at: 1 - s.at })),
+    buildings: reverseBuildings(facts.buildings, facts.sections.length),
+  }
+}
+
+export function reverseBuildings(buildings, count) {
+  return buildings.map((b) => ({
+    ...b,
+    near: b.near.map((i) => count - 1 - i).reverse(),
+    ...(b.distances && { distances: b.distances.slice().reverse() }),
+  }))
+}
+
+export function validateFacts(facts, id, length, spans) {
+  function require(condition) {
+    if (!condition) throw new Error('Invalid geographic revision.')
+  }
+  const validKey = (k) => typeof k === 'string' && k.trim().length > 0
+  function keys(rows) {
+    const ids = new Set(rows.map((r) => r.id))
+    require(ids.size === rows.length && [...ids].every(validKey))
+    return ids
+  }
+  function intervals(rows, chain = false) {
+    let last = 0
+    for (const { start, end } of rows) {
+      require(Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start < end && end <= 1)
+      if (chain) require(start === last)
+      last = end
+    }
+    if (chain) require(last === 1)
+  }
+  require(facts.version === 1 && validKey(id) && facts.revision === id && typeof facts.reversed === 'boolean')
+  require(Number.isFinite(facts.length) && facts.length > 0 && Math.abs(facts.length - length) < 0.001)
+  require(Number.isFinite(facts.altitude) && Number.isFinite(facts.planned) && facts.planned > 0)
+  intervals(facts.sections, true)
+  intervals(facts.surfaces, true)
+  const sources = keys(facts.sources)
+  for (const s of facts.sources) require(validKey(s.name))
+  const observations = keys(facts.observations)
+  const buildings = keys(facts.buildings)
+  keys(facts.parts)
+  for (const o of facts.observations)
+    require(sources.has(o.source) && validKey(o.confidence) && validKey(o.method))
+  require(observations.has('grade'))
+  for (const s of facts.sections) {
+    require(s.width === null || (Number.isFinite(s.width) && s.width > 0))
+    require(observations.has(s.width === null ? 'default' : 'width'))
+    require(['unknown', 'open', 'forest'].includes(s.cover))
+  }
+  let i = 0
+  for (const s of facts.surfaces) {
+    require(observations.has(s.evidence) && spans[i]?.surface === s.surface && s.end <= spans[i].end)
+    if (s.end === spans[i].end) i++
+  }
+  require(i === spans.length)
+  for (const f of [facts.forests, facts.crossings, facts.views]) intervals(f)
+  for (const f of facts.forests) require(validKey(f.id) && observations.has(f.evidence))
+  for (const s of facts.stations)
+    require(validKey(s.building) && Number.isFinite(s.at) && s.at >= 0 && s.at <= 1)
+  for (const b of facts.buildings) {
+    require(observations.has('near') && (!placesIn(b).length || observations.has('place')))
+    require(Number.isFinite(b.height) && b.height > 0 && b.ring.length >= 3)
+    for (const [x, y] of b.ring) require(Number.isFinite(x) && Number.isFinite(y))
+    require(!b.distances || b.distances.length === b.near.length)
+    b.near.forEach((seq, j) => {
+      require(Number.isInteger(seq) && seq >= 0 && seq < facts.sections.length && (!j || seq > b.near[j - 1]))
+      if (b.distances)
+        require(Number.isFinite(b.distances[j]) && b.distances[j] >= 0 && b.distances[j] <= 100)
+    })
+  }
+  const places = facts.buildings.flatMap(placesIn)
+  keys(places)
+  for (const p of places) require(validKey(p.name) && validKey(p.category))
+  for (const p of facts.parts) require(buildings.has(p.building))
+  for (const v of facts.views) require(buildings.has(v.building) && [1, -1].includes(v.direction))
+  for (const c of facts.crossings) require(validKey(c.bridge) && validKey(c.water))
+}
+
+export function placesIn(building) {
+  return building.places ?? (building.place ? [building.place] : [])
+}
