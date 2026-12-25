@@ -33,7 +33,14 @@ import { openStage } from './graph/stage.js'
 import { mountInspector } from './inspector.js'
 import { courseGeo, Road } from './drive.js'
 import { reverseSurfaces } from './graph/course.js'
-import { listCourses, deleteCourse, saveCourse, loadCourse, preloadGraph } from './graph/index.js'
+import {
+  listCourses,
+  deleteCourse,
+  saveCourse,
+  loadCourse,
+  preloadGraph,
+  storageEstimate,
+} from './graph/index.js'
 import { distance as formatLength, esc, prefs, percentage, surfaceSummary } from './ui.js'
 import { calibrate } from './geo/references.js'
 import { approach, compilePilot, reversePilot } from './geo/m70.js'
@@ -295,7 +302,7 @@ export function mountBuilder(root, onSelect) {
           </div>
           <div class="rrb-attribution">
             <div data-network>${icon(Network)} <span></span></div>
-            <p data-source></p>
+            <p data-source></p><p data-storage></p>
           </div>
         </div>
         <div data-library hidden></div>
@@ -665,6 +672,9 @@ export function mountBuilder(root, onSelect) {
   function preview(resume = inspector?.state()) {
     inspector?.close()
     const { climb, turns } = profile
+    el('storage').textContent =
+      (storageEstimate(draft) / 1048576).toFixed(1) +
+      ' MiB of map data before compression and reuse. Saves stay on this device.'
     const height = prefs.units === 'km' ? Math.round(climb) + ' m' : Math.round(climb * 3.28084) + ' ft'
     const { network, match, preferences: wants } = draft
     const fields = [
@@ -895,11 +905,17 @@ export function mountBuilder(root, onSelect) {
     el('reverse').disabled = el('save').disabled = true
     el('save').textContent = 'Saving…'
     try {
-      await saveCourse(course)
-      if (!active.aborted && screen === 'preview' && draft.id === course.id) onSelect(course)
-    } catch {
+      const saved = await saveCourse(course)
+      if (!active.aborted && screen === 'preview' && draft.id === course.id) onSelect(saved)
+    } catch (error) {
       if (active.aborted || lifetime.signal.aborted) return
-      message('Could not save this course. Check that site storage is enabled and has free space.')
+      message(
+        error.name === 'QuotaExceededError'
+          ? 'Storage is full. Delete an unused saved course or free device storage, then retry. Previous saves are unchanged.'
+          : error.message?.startsWith('Close older')
+            ? error.message
+            : 'Could not save this course. Check that site storage is enabled and has free space.',
+      )
     } finally {
       if (!lifetime.signal.aborted) {
         el('reverse').disabled = el('save').disabled = false

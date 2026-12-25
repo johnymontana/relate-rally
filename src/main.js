@@ -115,7 +115,7 @@ async function info() {
   const stage = stages[current]
   modal(stage.name, '<p class="copy">Loading stage…</p>')
   try {
-    const [s, best] = await Promise.all([fetchStage(stage), getBest(stage.id)])
+    const [s, best] = await Promise.all([fetchStage(stage), getBest(stage.comparison ?? stage.id)])
     if (!dialog.open || !s) return
     const metric = prefs.units === 'km'
     const climb = Math.round((s.route.at(-1)[2] - s.route[0][2]) * (metric ? 1 : 3.28084))

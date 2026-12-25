@@ -12,7 +12,7 @@ Generate any custom course. Tap the route or scrub the elevation chart. The mint
 
 ## Graph contract
 
-[Proposed ADR 0022](adr/ADR/0022.md) describes the lifecycle. One private Relate store holds one stage revision. The builder saves plain arrays and identifiers in the existing IndexedDB transaction. A read-only preview closes its database after compiling the data. Reopening a course rebuilds the stage using local facts. Legacy saves without facts keep their original driving model. The inspector can derive a new draft from them, with unknown provenance where the old save did not retain it.
+[Proposed ADR 0022](adr/ADR/0022.md) describes the lifecycle. One private Relate store holds one stage revision. The builder saves plain arrays and identifiers with a [versioned offline manifest](../src/graph/README.md#offline-revisions). A read-only preview closes its database after compiling the data. Reopening a course rebuilds the stage using local facts. Legacy saves without facts keep their original driving model. The inspector can derive a new draft from them, with unknown provenance where the old save did not retain it.
 
 ```mermaid
 flowchart LR

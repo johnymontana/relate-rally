@@ -1,10 +1,11 @@
 import init from '@relate/relate-wasm'
 import wasmUrl from '@relate/relate-wasm/relate_bg.wasm?url'
 import { openStage } from './stage.js'
+import { comparisonKey } from './revision.js'
 import { record } from './storage.js'
 
 export { clearTelemetry } from './telemetry.js'
-export { saveCourse, loadCourse, listCourses, deleteCourse, getBest } from './storage.js'
+export { saveCourse, loadCourse, listCourses, deleteCourse, getBest, storageEstimate } from './storage.js'
 
 let engine
 export function preloadGraph() {
@@ -15,6 +16,6 @@ export function preloadGraph() {
 }
 
 export async function buildGraph(course) {
-  const [, previous] = await Promise.all([preloadGraph(), record(course.id)])
+  const [, previous] = await Promise.all([preloadGraph(), record(comparisonKey(course.id, course.manifest))])
   return openStage(course, previous)
 }

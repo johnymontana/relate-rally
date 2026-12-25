@@ -55,6 +55,16 @@ IndexedDB holds the custom course payload, including preferences, match statisti
 
 Run `node --test --test-isolation=none src/graph/*.test.js` to exercise the graph against the installed WebAssembly engine.
 
+## Offline revisions
+
+[Proposed ADR 0026](../../docs/adr/ADR/0026.md) adds a version 2 manifest to new saves. The preview estimates uncompressed map bytes before sharing. Open **Saved**, inspect a stage, review its direction and evidence and save a named copy to keep both versions. Independently named copies receive independent IDs. Existing saves remain playable and keep their records without migration.
+
+- [Capture](revision.js) freezes the final samples in their original order and keeps a separate fingerprint of the draped route. Reversing a draft reads those samples backwards. Rendering quality never enters the comparison key.
+- The comparison key combines the course ID with the handling revision, direction, captured line, surface intervals, changes in road dimensions, grip, collision inputs and geometry assists. Repainting the same course keeps the eligible record. A material or geometry change selects another group. Restoring its previous gameplay inputs restores access to the earlier record.
+- [Storage](storage.js) keeps WebP, elevation grids and tile lookups in a shared asset store. Assets are keyed by role, type and digest. Secure contexts use SHA-256. Plain HTTP uses a named local checksum for accidental corruption. These integrity checks do not certify authorship. The catalog stores references and record keys, avoiding terrain or artwork reads during listing.
+- The transaction commits every reference together. A quota failure leaves the draft available to retry and the previous revision unchanged. Free browser space or remove an unused saved course before retrying. A missing or unreadable optional texture removes its active image credit and leaves the road playable. A mismatched manifest or damaged required grid fails the load. Closing another tab can unblock the initial upgrade.
+- [Offline browser tests](../../scripts/offline.mjs) block network access, reuse shared assets, inject failures after payload writes and confirm recovery. [Driving tests](revision.test.js) run in both directions through the finish with cached facts. These checks cover an already loaded app or the standalone build. The hosted game still needs its application files on a fresh navigation.
+
 ## Optional stage coaching
 
 [ADR 0019](../../docs/adr/ADR/0019.md) proposes local analysis of completed runs. With **Stage coach** on, [the sampler](telemetry.js) counts collisions at 120 Hz and samples driving inputs and tyre behaviour at 10 Hz. A turn starts up to 80 metres before its pace-note apex and ends up to 30 metres after it. Adjacent turns split at the midpoint when close together. Remaining stretches count as straights. Each surface change starts a separate set of counters, even within the same turn.
@@ -69,7 +79,7 @@ After recording the time, the game opens an analysis transaction in the same sta
 
 Cypher ranks sections by impacts, resets, time off the road, wheel lock, wheelspin and steering corrections. A correction counts when the steering input crosses from over 25% in one direction to over 25% in the other. The report can suggest a braking point from a clean pass through the same turn or identify a repeated impact within 30 metres. The game rolls back the transaction after reading the results. Timing data stays in the stage graph.
 
-The separate `relate-rally-coaching` IndexedDB database stores up to eight completed runs per stage in `history`, keyed by stage ID. Each entry contains the total time, control setup and section summaries. The results panel compares the current run with the previous fastest and lists recent setups in reverse chronological order. Raw inputs and sensor readings are discarded. With storage unavailable, the current run can still produce a report. **Clear coaching history** removes all stored coaching entries for this browser and origin. It preserves saved stages and personal bests.
+The separate `relate-rally-coaching` IndexedDB database stores up to eight completed runs per stage in `history`, keyed by the active comparison key for new courses or the stage ID for legacy courses and presets. Each entry contains the total time, control setup and section summaries. The results panel compares the current run with the previous fastest and lists recent setups in reverse chronological order. Raw inputs and sensor readings are discarded. With storage unavailable, the current run can still produce a report. **Clear coaching history** removes all stored coaching entries for this browser and origin. It preserves saved stages and personal bests.
 
 ## M70 pilot
 

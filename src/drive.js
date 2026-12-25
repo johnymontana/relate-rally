@@ -40,6 +40,10 @@ export function project(route, stationing = false) {
 // Reversing a saved revision must keep the same tangent frame and samples.
 // Reprojecting from the other end changes scale and even the sample count.
 export function courseGeo(course) {
+  if (course.frozen) {
+    const { points, ...frame } = course.frozen
+    return { ...frame, points: course.facts?.reversed ? points.toReversed() : points }
+  }
   if (!course.facts?.reversed) return project(course.route, !!course.visits?.length)
   const geo = project(course.route.toReversed())
   geo.points.reverse()

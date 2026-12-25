@@ -159,6 +159,7 @@ export async function race(view, course, back, loading) {
     points: geo.points,
     pilot: course.pilot,
     facts: course.facts,
+    manifest: course.manifest,
   })
   const road = new Road(graph, course.surface)
   const car = new Drive(road, prefs.livery)

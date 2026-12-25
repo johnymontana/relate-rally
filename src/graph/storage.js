@@ -2,20 +2,41 @@ import { permitted, removeImagery } from '../geo/releases.js'
 import { validateFacts } from './facts.js'
 import { openDB } from 'idb'
 import { clearTelemetry } from './telemetry.js'
+import { captureLine, comparisonKey, digest, seal, verify } from './revision.js'
 
 let dbPromise
 function storage() {
-  return (dbPromise ??= openDB('relate-rally', 1, {
-    upgrade(db) {
-      for (const store of ['courses', 'catalog', 'records']) {
-        db.createObjectStore(store, { keyPath: 'id' })
+  if (!dbPromise) {
+    dbPromise = new Promise((resolve, reject) => {
+      let abandoned = false
+      const reset = () => {
+        dbPromise = null
       }
-    },
-  }))
+      openDB('relate-rally', 2, {
+        upgrade(db, old) {
+          if (!old)
+            for (const store of ['courses', 'catalog', 'records'])
+              db.createObjectStore(store, { keyPath: 'id' })
+          if (old < 2) db.createObjectStore('assets')
+        },
+        blocked() {
+          abandoned = true
+          reject(new Error('Close older game tabs to upgrade course storage.'))
+        },
+        blocking(_, __, event) {
+          event.target.close()
+          reset()
+        },
+        terminated: reset,
+      }).then((db) => (abandoned ? db.close() : resolve(db)), reject)
+    }).catch((error) => {
+      dbPromise = null
+      throw error
+    })
+  }
+  return dbPromise
 }
 
-// IndexedDB can't serialize a DOM canvas. Keep the georeferencing metadata
-// alongside compressed pixels and restore a canvas usable as a Three.js texture.
 async function encode(course) {
   const { imagery } = course
   if (!imagery?.canvas) return course
@@ -30,6 +51,66 @@ async function encode(course) {
   return { ...course, imagery: { ...metadata, image } }
 }
 
+export function storageEstimate(course) {
+  const { terrain, imagery } = course
+  return (
+    (terrain?.data?.byteLength ?? 0) +
+    (terrain?.tiles?.data?.byteLength ?? 0) +
+    (terrain?.tiles?.table?.byteLength ?? 0) +
+    (imagery?.canvas ? imagery.canvas.width * imagery.canvas.height * 4 : (imagery?.image?.size ?? 0))
+  )
+}
+
+// Encoding and hashing must complete before the first IDB write. Assets,
+// manifest and small catalog row then share one transaction and its rollback.
+async function prepare(input) {
+  const { manifest: old, ...course } = await encode(input)
+  course.frozen = await captureLine(course)
+  const assets = {},
+    chunks = new Map()
+  async function separate(name, row, key) {
+    const value = row?.[key]
+    if (!value) return
+    const id = name + ':' + value.constructor.name + ':' + (await digest(value))
+    assets[name] = id
+    chunks.set(id, value)
+    delete row[key]
+  }
+  if (course.terrain) course.terrain = { ...course.terrain }
+  if (course.terrain?.tiles) course.terrain.tiles = { ...course.terrain.tiles }
+  if (course.imagery) course.imagery = { ...course.imagery }
+  await Promise.all([
+    separate('grid', course.terrain, 'data'),
+    separate('tiles', course.terrain?.tiles, 'data'),
+    separate('index', course.terrain?.tiles, 'table'),
+    separate('image', course.imagery, 'image'),
+  ])
+  const manifest = await seal(course, Object.fromEntries(Object.entries(assets).sort()))
+  return { payload: { ...course, manifest }, chunks }
+}
+
+const stores = ['catalog', 'courses', 'assets']
+async function write(names, update) {
+  const tx = (await storage()).transaction(names, 'readwrite')
+  try {
+    const result = await update(tx)
+    await tx.done
+    return result
+  } catch (error) {
+    try {
+      tx.abort()
+    } catch {}
+    await tx.done.catch(() => {})
+    throw error
+  }
+}
+
+async function release(tx, prior, catalog, keep = []) {
+  if (!prior?.assets?.length) return
+  const used = new Set([...keep, ...catalog.filter((r) => r.id !== prior.id).flatMap((r) => r.assets ?? [])])
+  for (const key of prior.assets) if (!used.has(key)) await tx.objectStore('assets').delete(key)
+}
+
 export async function saveCourse(course) {
   const { id, name, surface, location, length, fictional } = course
   if (!id || !name) throw new Error('A saved course needs an ID and a name.')
@@ -37,54 +118,116 @@ export async function saveCourse(course) {
     const spans = course.surfaceSpans?.length ? course.surfaceSpans : [{ surface, end: 1 }]
     validateFacts(course.facts, id, length, spans)
   }
-  const payload = await encode(course)
-  const tx = (await storage()).transaction(['catalog', 'courses'], 'readwrite')
-  await Promise.all([
-    tx.objectStore('catalog').put({ id, name, surface, location, length, fictional, updatedAt: Date.now() }),
-    tx.objectStore('courses').put(payload),
-    tx.done,
-  ])
+  const { payload, chunks } = await prepare(course)
+  const { manifest, frozen } = payload
+  const comparison = comparisonKey(id, manifest)
+  const assets = [...chunks.keys()]
+  await write(stores, async (tx) => {
+    const catalog = tx.objectStore('catalog')
+    const rows = await catalog.getAll()
+    const prior = rows.find((r) => r.id === id)
+    const histories = [...new Set([...(prior?.histories ?? [id]), comparison])]
+    await release(tx, prior, rows, assets)
+    for (const [key, value] of chunks) await tx.objectStore('assets').put(value, key)
+    await tx.objectStore('courses').put(payload)
+    await catalog.put({
+      id,
+      name,
+      surface,
+      location,
+      length,
+      fictional,
+      assets,
+      comparison,
+      histories,
+      updatedAt: Date.now(),
+    })
+  })
+  return { ...course, manifest, frozen }
+}
+
+function withoutImage(course, source) {
+  return source ? removeImagery(course, source.id, source.release) : { ...course, imagery: null }
 }
 
 export async function loadCourse(id) {
-  const course = await (await storage()).get('courses', id)
+  const tx = (await storage()).transaction(stores)
+  const course = await tx.objectStore('courses').get(id)
   if (!course) return null
+  const row = await tx.objectStore('catalog').get(id)
+  if (row?.comparison && row.comparison !== comparisonKey(id, course.manifest))
+    throw new Error('Mismatched saved revision.')
+  const refs = Object.entries(course.manifest?.assets ?? {})
+  const values = await Promise.all(refs.map(([, key]) => tx.objectStore('assets').get(key)))
+  await tx.done
   const imageSource = course.facts?.ledger?.records.find((r) => r.asset === 'imagery')
-  if (imageSource && !permitted(imageSource.id, 'cache'))
-    return removeImagery(course, imageSource.id, imageSource.release)
+  if (course.manifest) {
+    await verify(course)
+    for (const [i, [name, key]] of refs.entries()) {
+      const value = values[i]
+      const [, type, sum] = key.split(':')
+      if (!value || value.constructor.name !== type || (await digest(value, sum.split('-')[0])) !== sum) {
+        if (name === 'image') {
+          course.imagery = null
+          continue
+        }
+        throw new Error('Missing or damaged terrain asset.')
+      }
+      if (name === 'image') course.imagery.image = value
+      else if (name === 'grid') course.terrain.data = value
+      else if (name === 'tiles') course.terrain.tiles.data = value
+      else if (name === 'index') course.terrain.tiles.table = value
+    }
+  }
+  if (imageSource && (!course.imagery || !permitted(imageSource.id, 'cache')))
+    return withoutImage(course, imageSource)
   if (course.imagery?.image) {
     const { image, ...metadata } = course.imagery
-    const bitmap = await createImageBitmap(image).catch(() => null)
-    if (!bitmap)
-      return imageSource
-        ? removeImagery(course, imageSource.id, imageSource.release)
-        : { ...course, imagery: null }
-    const canvas = document.createElement('canvas')
-    canvas.width = bitmap.width
-    canvas.height = bitmap.height
-    canvas.getContext('2d').drawImage(bitmap, 0, 0)
-    bitmap.close()
-    course.imagery = { ...metadata, canvas }
+    const bitmap = await globalThis.createImageBitmap?.(image).catch(() => null)
+    if (!bitmap) return withoutImage(course, imageSource)
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      canvas.getContext('2d').drawImage(bitmap, 0, 0)
+      course.imagery = { ...metadata, canvas }
+    } catch {
+      return withoutImage(course, imageSource)
+    } finally {
+      bitmap.close()
+    }
   }
   return course
 }
 
-// Listing a garage of courses should never deserialize the elevation grids.
 export async function listCourses() {
   const catalog = await (await storage()).getAll('catalog')
   catalog.sort((a, b) => b.updatedAt - a.updatedAt)
-  return Promise.all(catalog.map(async (row) => ({ ...row, best: await getBest(row.id) })))
+  return Promise.all(
+    catalog.map(async ({ assets, histories, ...row }) => ({
+      ...row,
+      best: await getBest(row.comparison ?? row.id),
+    })),
+  )
 }
 
 export async function deleteCourse(id) {
   if (id == null) throw new Error('A course ID is required.')
-  const stores = ['catalog', 'courses', 'records']
-  const tx = (await storage()).transaction(stores, 'readwrite')
-  await Promise.all([...stores.map((name) => tx.objectStore(name).delete(id)), tx.done])
-  volatileRecords.delete(id)
-  // The independent coaching store may be blocked even after deleting the
-  // course. Keep the explicit clear-history action available for retries.
-  await clearTelemetry(id).catch(() => {})
+  const keys = await write([...stores, 'records'], async (tx) => {
+    const catalog = tx.objectStore('catalog')
+    const rows = await catalog.getAll()
+    const prior = rows.find((r) => r.id === id)
+    const keys = prior?.histories ?? [id]
+    await release(tx, prior, rows)
+    for (const key of keys) await tx.objectStore('records').delete(key)
+    await tx.objectStore('courses').delete(id)
+    await catalog.delete(id)
+    return keys
+  })
+  for (const key of keys) {
+    volatileRecords.delete(key)
+    await clearTelemetry(key).catch(() => {})
+  }
 }
 
 // Practice still works in private or sandboxed browsers without storage.
