@@ -10,7 +10,7 @@ export default defineConfig({
       'idb',
       'lucide',
     ],
-    exclude: ['@relate/relate-wasm'],
+    exclude: ['@relate/relate-wasm', '@johnymontana/spatially-relate'],
   },
   build: { target: 'es2022' },
 })

@@ -25,9 +25,13 @@ export function stageGeography(query, pilot, length) {
   for (const b of pilot.buildings ?? []) {
     query(
       `CREATE (b:Building {key:$id, height:$height})
-      WITH b MATCH (r:RoadSection) WHERE r.seq IN $near
-      CREATE (r)-[:PASSES_NEAR]->(b)`,
-      { id: b.id, height: b.height, near: b.near },
+      WITH b UNWIND $near AS n
+      MATCH (r:RoadSection) WHERE r.seq = n.seq
+      CREATE (r)-[:PASSES_NEAR {distanceM:n.distanceM}]->(b)`,
+      {
+        id: b.id, height: b.height,
+        near: b.near.map((seq, i) => ({ seq, distanceM: b.distances?.[i] ?? null })),
+      },
     )
     if (b.place) {
       const { id, name, category } = b.place
@@ -41,8 +45,8 @@ export function stageGeography(query, pilot, length) {
   const sections = query(`MATCH (:Stage)-[:CONTAINS]->(r:RoadSection)
     RETURN r.seq AS seq, r.start AS start, r.end AS end, r.width AS width,
            r.cover AS cover, r.way AS way ORDER BY seq`)
-  const landmarks = query(`MATCH (r:RoadSection)-[:PASSES_NEAR]->(b:Building)-[:CONTAINS]->(p:Place)
+  const landmarks = query(`MATCH (r:RoadSection)-[link:PASSES_NEAR]->(b:Building)-[:CONTAINS]->(p:Place)
     RETURN b.key AS id, p.name AS name, p.category AS category,
-      min(r.start) AS start, max(r.end) AS end ORDER BY start`)
+      min(r.start) AS start, max(r.end) AS end, min(link.distanceM) AS distanceM ORDER BY start`)
   return { ...pilot, sections, landmarks }
 }

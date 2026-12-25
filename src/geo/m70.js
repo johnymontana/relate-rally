@@ -83,8 +83,8 @@ export function compilePilot(course, geo, pack) {
       sections.push({ start, end, way: id, width: pack.ways.includes(id) ? pack.width : null, cover })
     }
   }
-  // One physical feature, potentially near many sections. Use the footprint
-  // corners as a conservative candidate test for this small, reviewed extract.
+  // Retain a local fallback for browsers that cannot load the spatial worker.
+  // The full join considers the original pack, never just these candidates.
   const buildings = []
   for (const b of pack.buildings ?? []) {
     const ring = b.ring.map(([x, y]) => [(x - geo.lon) * geo.sx, (geo.lat - y) * geo.sz])
@@ -118,6 +118,7 @@ export function reversePilot(pilot) {
   const buildings = pilot.buildings.map((b) => ({
     ...b,
     near: b.near.map((i) => sections.length - 1 - i).reverse(),
+    ...(b.distances && { distances: b.distances.slice().reverse() }),
   }))
   return { ...pilot, sections, buildings }
 }
