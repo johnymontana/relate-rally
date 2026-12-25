@@ -89,7 +89,7 @@ export function compilePilot(course, geo, pack) {
     const cuts = sections
       .filter((s, i) => i > 0 && sections[i - 1].cover !== s.cover)
       .map((s) => ({ start: s.start, end: s.start }))
-    const calibrated = partition(course.linear, length, cuts)
+    const calibrated = partition(course.linear, length, [...cuts, ...(course.materialRows ?? [])])
     let k = 0
     for (const s of calibrated) {
       while (k + 1 < sections.length && s.start >= sections[k].end) k++

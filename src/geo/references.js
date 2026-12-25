@@ -1,3 +1,4 @@
+import { compileMaterials } from '../materials.js'
 import { measure } from '../graph/course.js'
 import { distance } from './presets.js'
 
@@ -8,7 +9,6 @@ export function calibrate(course, geo) {
   const samples = measure(geo.points)
   const length = samples.at(-1).meters
   const anchors = []
-  const spans = []
   const visits = course.visits.map((v, visit) => {
     let flat = 0
     for (let i = v.first; i <= v.last; i++) {
@@ -23,8 +23,6 @@ export function calibrate(course, geo) {
         i === v.last ? v.planarEnd : v.planarStart + (anchors[i][0] / flat) * (v.planarEnd - v.planarStart)
     const start = anchors[v.first][1] / length,
       end = anchors[v.last][1] / length
-    if (spans.at(-1)?.surface === v.surface) spans.at(-1).end = end
-    else spans.push({ surface: v.surface, end })
     const sourceKey = v.way == null ? 'local/link/' + v.link : 'osm/way/' + v.way
     return { ...v, visit, sourceKey, start, end }
   })
@@ -36,7 +34,35 @@ export function calibrate(course, geo) {
     anchors,
     visits,
   }
+  // Only an already matched, directed link may contribute local fractions.
+  // Apply them on the source axis before moving to race distance.
+  if (course.surfaceClaims)
+    course.surfaceClaims = course.surfaceClaims.map((c) => {
+      if (!c.local) return c
+      const v = visits[c.visit]
+      const [a, b] = c.local
+      if (!v || !Number.isFinite(a) || !Number.isFinite(b) || a < 0 || a >= b || b > 1)
+        throw new Error('Invalid local surface interval ' + c.id)
+      const at = (t) =>
+        t === 0
+          ? v.start
+          : t === 1
+            ? v.end
+            : drivenAt(course.linear, v, v.from + t * (v.to - v.from)) / length
+      return { ...c, start: at(a), end: at(b) }
+    })
+  const { rows, spans } = compileMaterials(course.linear, course.surfaceClaims, course.fictional)
   course.surfaceSpans = spans
+  course.materialRows = rows
+  if (course.match) {
+    const surfaces = { asphalt: 0, gravel: 0, dirt: 0 }
+    let inferred = 0
+    for (const row of rows) {
+      surfaces[row.surface] += row.end - row.start
+      if (['inferred', 'unsupported', 'conflict'].includes(row.evidence)) inferred += row.end - row.start
+    }
+    course.match = { ...course.match, surfaces, inferred }
+  }
 }
 
 // Both directions interpolate the same piecewise map within a specific visit.
@@ -159,7 +185,7 @@ export function validateLinear({ linear, length, planned, sections, reversed, su
         Math.max(a, b) <= v.end + 1e-12 &&
         surfaces[j].way === v.way &&
         surfaces[j].end >= s.end &&
-        surfaces[j].surface === v.surface &&
+        (surfaces[j].surface === v.surface || surfaces[j].evidence.startsWith('material/')) &&
         close(sourceAt(linear, v, a * length), s.sourceStart) &&
         close(sourceAt(linear, v, b * length), s.sourceEnd),
       'sections[' + i + ']',

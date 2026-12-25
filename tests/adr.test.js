@@ -87,7 +87,14 @@ test('each numbered decision is indexed once with matching metadata, evidence an
 })
 
 test('Relate reads back the numbered notes, bodies, governed paths and typed relationships', (t) => {
-  const options = { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }
+  // Read all local fixture rows. The CLI's default display budget truncates
+  // the vault at ADR 0027. Keep the subprocess memory bound independent.
+  const options = {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env, RELATE_MAX_OUTPUT_BYTES: '0' },
+  }
   const cli = spawnSync('relate', ['--version'], options)
   if (cli.error?.code === 'ENOENT') return t.skip('Install the Relate CLI to check graph retrieval')
   assert.ifError(cli.error)

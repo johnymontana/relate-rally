@@ -1,3 +1,4 @@
+import { materials } from './materials.js'
 import { CatmullRomCurve3, Vector3 } from 'three'
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
 export const blend = (a, b, f) => a + (b - a) * f
@@ -136,11 +137,6 @@ export class Road {
 }
 
 const ratios = [3.4, 2.26, 1.71, 1.35, 1.1, 0.91]
-const gripBySetup = {
-  asphalt: [1.15, 1.07, 1.23],
-  gravel: [0.78, 0.88, 0.71],
-  dirt: [0.68, 0.79, 0.61],
-}
 const wheelbase = 2.55
 const frontArm = 1.22
 const rearArm = wheelbase - frontArm
@@ -303,7 +299,7 @@ export class Drive {
 
     // Braking loads the front axle. Lagged contact acceleration models
     // pitch, and the extra load on the outside tyres reduces total grip.
-    const mu = gripBySetup[p.surface][this.model] * (this.off ? 0.72 : 1)
+    const mu = materials[p.surface].grip[this.model] * (this.off ? 0.72 : 1)
     const capacity = mu * gravity * Math.cos(p.slope) * (1 - 0.06 * unit((this.ay / gravity) ** 2))
     this.frontLoad = rearArm / wheelbase - clamp(this.ax * 0.017, -0.17, 0.17)
     const rolling = Math.max(4, speed)

@@ -140,16 +140,37 @@ export function inventory(course, pilot, pack) {
     terrain?.fictional ? 'fictional' : 'estimated',
     { pitch: terrain?.resolution ?? null },
   )
-  for (const inferred of new Set((course.ways ?? []).map((w) => w.inferred))) {
+  const evidence =
+    course.linear?.visits.map((v) => v.surfaceEvidence ?? (v.inferred ? 'inferred' : 'mapped')) ??
+    (course.ways ?? []).map((w) => (w.inferred ? 'inferred' : 'mapped'))
+  for (const kind of new Set(evidence)) {
+    const method =
+      kind === 'unsupported'
+        ? 'Unsupported tag, road class fallback'
+        : kind === 'inferred'
+          ? 'Road class and track grade'
+          : local
+            ? 'Normalized pack surface'
+            : 'Road surface tag'
     link(
       'Surface',
       'surfaceSpans',
       course.fictional ? 'game' : local ? 'roads' : 'overpass',
-      course.fictional ? 'Practice generator' : inferred ? 'Road class and track grade' : 'Road surface tag',
-      course.fictional ? 'fictional' : inferred ? 'estimated' : 'mapped',
+      course.fictional ? 'Practice generator' : method,
+      course.fictional
+        ? 'fictional'
+        : kind === 'unsupported'
+          ? 'unknown'
+          : kind === 'mapped'
+            ? 'mapped'
+            : 'estimated',
       { release: course.roadDate ?? null },
     )
   }
+  for (const c of course.surfaceClaims ?? [])
+    link('Surface', 'surfaceSpans', c.provider, c.method ?? 'Matched surface interval', c.quality, {
+      release: c.release,
+    })
   if (course.imagery) {
     const { source, bounds, canvas } = course.imagery
     const pitch =

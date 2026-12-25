@@ -179,6 +179,8 @@ try {
   const inspected = await driverInspector(page)
   assert.match(await page.innerText('[data-credits]'), /turini-[a-f0-9]{16}/)
   assert.match(await page.innerText('[data-credits]'), /BD ORTHO/)
+  assert.match(await page.innerText('[data-share]'), /Surface evidence mapped .*estimated/)
+  assert.match(await page.innerText('[data-quality]'), /estimated surface/)
   assert.match(await page.innerText('[data-height-source]'), /13.6 m/)
   assert.notEqual(await page.innerText('[data-landmark]'), range)
   assert.match(await page.innerText('[data-provenance]'), /12 m from centreline/)

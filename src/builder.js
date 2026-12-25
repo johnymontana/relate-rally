@@ -697,6 +697,14 @@ export function mountBuilder(root, onSelect) {
     const notice = []
     if (missed.length) notice.push('Closest match for ' + new Intl.ListFormat('en').format(missed) + '.')
     if (specificSurface && !share) notice.push('No ' + wants.surface + ' on this route.')
+    const coverage = profile.geography.coverage
+    if (specificSurface && share && (coverage.unknown > 0 || coverage.estimated > 0)) {
+      notice.push(
+        'Surface estimates or unknown tags cover ' +
+          formatLength(coverage.estimated + coverage.unknown) +
+          '.',
+      )
+    }
     if (draft.surfaceSpans.length > 1 || (specificSurface && share))
       notice.push(surfaceSummary(match.surfaces))
     el('match').hidden = !notice.length
@@ -855,6 +863,8 @@ export function mountBuilder(root, onSelect) {
       if (pilot) delete pilot.spatial
       delete data.ways
       delete data.visits
+      delete data.materialRows
+      delete data.surfaceClaims
       delete data.linear
       const candidate = {
         ...data,

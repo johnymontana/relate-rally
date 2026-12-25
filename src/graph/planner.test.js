@@ -224,3 +224,34 @@ test('the selected directed links retain the original way fractions after polygo
   assert.equal(final.last, route.length - 1)
   assert.ok(final.planarEnd - final.planarStart < network.edges[final.link].meters)
 })
+
+test('equivalent routes prefer supported surface metres and retain raw tags on the winner', () => {
+  const unknown = {
+    ...way([
+      [0, 0],
+      [1000, 0],
+    ]),
+    wayId: 1,
+    inferredSurface: true,
+    surfaceEvidence: 'unsupported',
+    rawSurface: 'strange',
+  }
+  const known = {
+    ...way([
+      [0, 100],
+      [1000, 100],
+    ]),
+    wayId: 2,
+    surfaceEvidence: 'mapped',
+    rawSurface: 'concrete',
+    surfaceClass: 'paved',
+  }
+  for (const roads of [
+    [unknown, known],
+    [known, unknown],
+  ]) {
+    const winner = plan(roads, { surface: 'asphalt', distance: 800 })
+    assert.ok(winner.visits.every((v) => v.way === 2 && v.rawSurface === 'concrete'))
+  }
+  assert.equal(plan([unknown], { surface: 'asphalt' }).visits[0].surfaceEvidence, 'unsupported')
+})

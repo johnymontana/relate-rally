@@ -1,3 +1,4 @@
+import { materials as roadMaterials } from './materials.js'
 import * as T from 'three'
 import { icon, button, prefs, clock, esc, save, notify, distance } from './ui.js'
 import { Drive, courseGeo, Road, blend, wrap, clamp } from './drive.js'
@@ -89,7 +90,7 @@ function effects(scene) {
   })
   let i = 0
   return (car, p, braking, dt) => {
-    const loose = p.surface !== 'asphalt'
+    const loose = roadMaterials[p.surface].loose
     const active = (car.off || braking || loose || Math.abs(car.v) > 2.65) && Math.abs(car.u) > 5
     if (active)
       for (let side of [-1, 1]) {
@@ -129,7 +130,7 @@ function createCamera(camera, road) {
     }
     orbit += wrap(heading - orbit) * (1 - Math.exp(-dt * (hood ? 38 : 6 + 6 * prefs.motion)))
     grade = blend(grade, p.slope, 1 - Math.exp(-dt * 9))
-    const shake = car.impact * 0.068 + ((p.surface === 'asphalt' ? 0.005 : 0.013) * Math.abs(car.u)) / 20
+    const shake = car.impact * 0.068 + (roadMaterials[p.surface].shake * Math.abs(car.u)) / 20
     const y = p.y + height - back * Math.sin(grade) + (Math.random() - 0.5) * shake * prefs.motion
     camera.position.set(p.x - Math.sin(orbit) * back, y, p.z + Math.cos(orbit) * back)
     const ahead = road.at(car.s + 13)
