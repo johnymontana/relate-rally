@@ -14,6 +14,7 @@
   "dependencies": {
     "@fontsource/barlow": "^5.2.5",
     "@fontsource/barlow-condensed": "^5.2.5",
+    "@johnymontana/spatially-relate": "0.4.0",
     "@relate/relate-wasm": "1.7.0",
     "idb": "^8.0.4",
     "leaflet": "^1.9.4",

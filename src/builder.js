@@ -32,6 +32,7 @@ import { reverseSurfaces } from './graph/course.js'
 import { listCourses, deleteCourse, saveCourse, loadCourse, buildGraph } from './graph/index.js'
 import { distance as formatLength, esc, prefs, percentage, surfaceSummary } from './ui.js'
 import { approach, compilePilot, reversePilot } from './geo/m70.js'
+import { refineBuildings } from './geo/proximity.js'
 import summit from './geo/m70.json' with { type: 'json' }
 import './builder.css'
 
@@ -287,6 +288,7 @@ export function mountBuilder(root, onSelect) {
             <h3>Turini · Local evidence</h3>
             <p data-width></p>
             <p data-cover></p>
+            <p data-proximity></p>
             <button data-landmark hidden></button>
             <small data-provenance></small>
           </div>
@@ -694,7 +696,7 @@ export function mountBuilder(root, onSelect) {
     el('evidence').hidden = !profile.requested
     if (!profile.requested) return
     el('landmark').hidden = true
-    el('cover').textContent = el('provenance').textContent = ''
+    el('cover').textContent = el('proximity').textContent = el('provenance').textContent = ''
     if (!geography) {
       el('width').textContent = 'This route misses the mapped M70 approach. Using standard detail.'
       return
@@ -712,6 +714,18 @@ export function mountBuilder(root, onSelect) {
     el('cover').textContent = opening
       ? 'LiDAR · estimated forest opening at ' + formatLength(opening.start)
       : 'No confirmed forest opening in this direction.'
+    if (geography.proximity === 'footprint') {
+      el('proximity').textContent =
+        buildings.length + ' mapped building' + (buildings.length === 1 ? '' : 's') + ' within 100 m'
+      for (const b of buildings) {
+        if (b.place) continue
+        L.polygon(b.ring.map(latLng), { color: '#fff', weight: 1, fillOpacity: 0.35 })
+          .bindTooltip('IGN building · ' + Math.round(Math.min(...b.distances)) + ' m from centreline')
+          .addTo(overlay)
+      }
+    } else {
+      el('proximity').textContent = 'Building distances unavailable. Using footprint corners.'
+    }
     const place = landmarks[0]
     if (!place) return
     const feature = buildings.find((b) => b.id === place.id)
@@ -720,6 +734,9 @@ export function mountBuilder(root, onSelect) {
       weight: 3,
       fillOpacity: 0.65,
     }).addTo(overlay)
+    const closest = Number.isFinite(place.distanceM)
+      ? ' · ' + Math.round(place.distanceM) + ' m from centreline at closest'
+      : ''
     marker.bindTooltip(esc(place.name))
     el('landmark').hidden = false
     el('landmark').textContent =
@@ -729,8 +746,8 @@ export function mountBuilder(root, onSelect) {
       marker.openTooltip()
     }
     el('provenance').textContent =
-      place.name +
-      ' · nearby sections · IGN footprint ' +
+      place.name + closest +
+      ' · IGN footprint ' +
       place.id +
       ' · Overture Places / Meta · ' +
       geography.sourceDate
@@ -781,7 +798,13 @@ export function mountBuilder(root, onSelect) {
       if (signal.aborted) return
       const geo = project(data.route)
       const requested = el('pilot').getAttribute('aria-pressed') === 'true'
-      const pilot = requested ? compilePilot(data, geo, summit) : null
+      let pilot = requested ? compilePilot(data, geo, summit) : null
+      if (pilot && summit.buildings?.length) {
+        onProgress('Measuring nearby buildings…')
+        pilot = await refineBuildings(pilot, geo, summit.buildings, signal)
+        if (signal.aborted) return
+        onProgress('Building the stage in Relate…')
+      }
       // Horizontal source spans belong to planning only.
       delete data.ways
       const graph = await buildGraph({

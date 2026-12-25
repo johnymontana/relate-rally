@@ -42,7 +42,9 @@ In the Vercel project, track `vercel-production` under **Settings → Environmen
 
 Relate loads all eligible mapped roads in the selected area. Cypher searches for connected routes, compares both directions and ranks candidates by how closely they meet your preferences. The preview shows the result, highlights partial matches and reports how many road links and candidate routes Relate considered. A course may cross several surfaces. The race changes tyre grip, road texture and dust as you cross each boundary.
 
-**Try M70 ascent** selects an editable area near Col de Turini and switches **Summit detail** on. Select **Generate course** to plan a new climb. In the preview, locate Les Chamois on the map and check the mapped road width and estimated forest opening. Use **Reverse** to approach from the other side. To compare the same selection, choose **Edit course** and switch **Summit detail** off. Saving keeps the chosen version playable offline. See [pilot coverage and limitations](docs/m70.md).
+**Try M70 ascent** selects an editable area near Col de Turini and switches **Summit detail** on. Select **Generate course** to plan a new climb. The preview outlines nearby buildings, highlights Les Chamois in gold and shows the closest distance from its footprint to the centreline. Check the mapped road width and estimated forest opening. Use **Reverse** to approach from the other side. To compare the same selection, choose **Edit course** and switch **Summit detail** off. Saving keeps the chosen version playable offline. See [pilot coverage and limitations](docs/m70.md).
+
+The [Course Builder roadmap](docs/course-builder.md) tracks the next steps. [Proposed ADR 0021](docs/adr/ADR/0021.md) describes how the builder runs the [spatially-relate npm package](https://www.npmjs.com/package/@johnymontana/spatially-relate) in an optional worker after route selection.
 
 Check the elevation profile and data sources, reverse the direction if desired, then name the course and select **Save & select**. Custom courses and best times are local to the current browser and origin. Clearing site storage removes them. Courses can be removed under Saved.
 

@@ -98,6 +98,18 @@ function courseSummary({ match, network }) {
     <br>${esc(surfaceSummary(match.surfaces) + inferred)}
     <br>Relate · ${esc(network.edges.toLocaleString())} road link${network.edges === 1 ? '' : 's'} · ${esc(network.candidates.toLocaleString())} route${network.candidates === 1 ? '' : 's'} scored</p>`
 }
+function summitSummary(pilot) {
+  if (!pilot) return ''
+  const hotel = pilot.buildings?.find((b) => b.place)
+  const details = ['Turini pilot', 'M70 width from IGN BD TOPO']
+  if (hotel) {
+    details.push('Les Chamois', 'Overture Places / Meta')
+    if (hotel.distances?.length)
+      details.push(Math.round(Math.min(...hotel.distances)) + ' m from centreline at closest')
+  }
+  return '<p class="copy" data-summit>' + details.join(' · ') + '</p>'
+}
+
 async function info() {
   const stage = stages[current]
   modal(stage.name, '<p class="copy">Loading stage…</p>')
@@ -111,8 +123,7 @@ async function info() {
       `<div class="topo">${trackSVG(s)}</div>
       <div class="stage-details"><span>${icon('Route')}${distance(stage.length)}</span><span>${icon('Mountain')}${climb > 0 ? '+' : ''}${climb} ${metric ? 'm' : 'ft'}</span><span>${icon('Road')}${esc(s.surface)}</span></div>
       ${courseSummary(s)}
-      ${s.pilot ? '<p class="copy" data-summit>Turini pilot · M70 width from IGN BD TOPO' +
-        (s.pilot.buildings?.some(b => b.place) ? ' · Les Chamois · Overture Places / Meta' : '') + '</p>' : ''}
+      ${summitSummary(s.pilot)}
       <div class="rowopt"><span>Personal best</span><b>${best ? clock(best) : 'No time yet'}</b></div>
       <p class="copy">${s.fictional ? 'Generated road · ' : ''}${esc(s.roadSource)} · ${esc(s.terrain.source)}${s.terrain.resolution ? ' (' + s.terrain.resolution + ' m grid)' : ''}${s.imagery ? ' · ' + esc(s.imagery.source) : ''} · <a href="/geo/credits.html" target="_blank" rel="noopener">Map credits</a></p>
       <button class="primary" id="infoRace">Start race ${icon('ChevronsRight')}</button>`,

@@ -18,6 +18,10 @@ try {
   })
   page.setDefaultTimeout(60000)
   const url = server.resolvedUrls.local[0]
+  let spatialLoads = 0
+  page.on('request', (request) => {
+    if (/\/relate_geo_web_bg-[^/]+\.wasm$/.test(request.url())) spatialLoads++
+  })
   await page.route('**/*', (r) => {
     if (process.argv.includes('--portable')) {
       if (r.request().url() === url)
@@ -120,12 +124,17 @@ try {
   await generate()
   assert.equal(await page.isVisible('[data-evidence]'), false)
   const controlLength = await stats.first().textContent()
+  assert.equal(spatialLoads, 0)
   await page.tap('[data-back]')
   await page.tap('[data-pilot]')
   await generate()
   assert.equal(await stats.first().textContent(), controlLength)
   assert.match(await page.innerText('[data-width]'), /5.5 m mapped/)
   assert.match(await page.innerText('[data-cover]'), /forest opening/)
+  assert.match(await page.innerText('[data-proximity]'), /7 mapped buildings within 100 m/)
+  assert.match(await page.innerText('[data-provenance]'), /12 m from centreline/)
+  const joins = spatialLoads
+  if (!process.argv.includes('--portable')) assert.equal(joins, 1)
   await page.tap('[data-landmark]')
   await page
     .getByText(/Hôtel-Restaurant Les Chamois/, { exact: false })
@@ -134,6 +143,7 @@ try {
   const range = await page.innerText('[data-landmark]')
   await page.tap('[data-reverse]')
   assert.notEqual(await page.innerText('[data-landmark]'), range)
+  assert.match(await page.innerText('[data-provenance]'), /12 m from centreline/)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
   await page.fill('[aria-label="Course name"]', 'M70 pilot')
   await page.tap('[data-save]')
@@ -145,12 +155,14 @@ try {
   await page.getByRole('heading', { name: 'M70 pilot' }).waitFor()
   await page.tap('#detail')
   assert.match(await page.innerText('[data-summit]'), /Les Chamois/)
+  assert.match(await page.innerText('[data-summit]'), /12 m from centreline/)
   await page.tap('#dismiss')
   await page.tap('#start')
   await page.waitForFunction(() => document.querySelector('.signal')?.textContent === 'GO')
   await page.tap('#pause')
   await page.tap('#exit')
-  console.log('M70 baseline, summit detail, section inspector, reverse, save, reload and race passed.')
+  assert.equal(spatialLoads, joins)
+  console.log('M70 baseline, spatial footprint join, section inspector, reverse, save, reload and race passed.')
   assert.deepEqual(errors, [])
   console.log(
     'Offline menu, three garage liveries, settings, Cypher routing, preferences, reverse, save, reload, mixed surfaces, multi-touch, pressure, manual shifts, reverse gear, landscape controls and restart passed.',

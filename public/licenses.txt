@@ -325,6 +325,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 -----------------
 @relate/relate-wasm
+@johnymontana/spatially-relate 0.4.0 (https://github.com/johnymontana/spatially-relate)
 
 
                                  Apache License

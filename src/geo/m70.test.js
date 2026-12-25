@@ -193,3 +193,40 @@ test('the summit scene uses unique grounded footprints and excludes canopy from 
     assert.equal(occupied(buildings, geo.lon + x / geo.sx, geo.lat - z / geo.sz, width / 2), false)
   }
 })
+
+test('spatially-relate enriches the M70 graph without changing the road or requiring a rerun on reload', async (t) => {
+  const { joinFootprints, sectionLines } = await import('./footprints.js')
+  const { associate } = await import('./proximity.js')
+  const lines = sectionLines(course.geo, course.pilot.sections)
+  const rows = await joinFootprints(lines, pack.buildings, {
+    relateWasm: await readFile(wasm),
+    spatialWasm: await readFile(new URL(import.meta.resolve('@johnymontana/spatially-relate/spatial.wasm'))),
+  })
+  assert.equal(lines.length, 61)
+  assert.equal(rows.length, 152)
+  const buildings = associate(pack.buildings, lines.length, rows)
+  assert.equal(buildings.length, 7)
+  const pilot = { ...course.pilot, buildings, proximity: 'footprint' }
+  const original = open(t, course)
+  const graph = open(t, { ...course, pilot })
+  const [place] = graph.geography.landmarks
+  assert.equal(place.id, hotel)
+  assert.ok(Math.abs(place.distanceM - 11.97) < 0.05)
+  assert.equal(original.geography.landmarks[0].distanceM, null)
+  assert.deepEqual(graph.points, original.points)
+  assert.deepEqual(graph.splits, original.splits)
+  assert.deepEqual(graph.geography.sections, original.geography.sections)
+  const reversed = reversePilot(pilot)
+  assert.deepEqual(reversePilot(reversed).buildings, buildings)
+  const reverse = open(t, { ...course, pilot: structuredClone(reversed), points: course.points.toReversed() })
+  const [back] = reverse.geography.landmarks
+  assert.equal(back.distanceM, place.distanceM)
+  assert.ok(Math.abs(back.start - (graph.length - place.end)) < 1e-6)
+  for (const b of reversed.buildings) {
+    for (let i = 0; i < b.near.length; i++) {
+      const seq = lines.length - 1 - b.near[i]
+      const row = rows.find((r) => r.building === b.id && r.section === String(seq))
+      assert.equal(row.distanceM, b.distances[i])
+    }
+  }
+})

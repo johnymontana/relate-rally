@@ -76,9 +76,12 @@ The separate `relate-rally-coaching` IndexedDB database stores up to eight compl
 [Proposed ADR 0020](../../docs/adr/ADR/0020.md) adds an optional subgraph on stage creation. The [planner](planner.js) returns the ordered winning way IDs and their end distances. The [compiler](../geo/m70.js) converts them to local section fractions. The preview and race both run [these queries](geography.js) against saved evidence. No section edges participate in the driving point traversal.
 
 ```cypher
-MATCH (r:RoadSection)-[:PASSES_NEAR]->(b:Building)-[:CONTAINS]->(p:Place)
-RETURN b.key AS id, p.name AS name, min(r.start) AS start, max(r.end) AS end
+MATCH (r:RoadSection)-[link:PASSES_NEAR]->(b:Building)-[:CONTAINS]->(p:Place)
+RETURN b.key AS id, p.name AS name, min(r.start) AS start, max(r.end) AS end,
+       min(link.distanceM) AS distanceM
 ORDER BY start
 ```
+
+[Proposed ADR 0021](../../docs/adr/ADR/0021.md) adds a [spatial worker](../geo/footprints.js) between planning and preview. It measures horizontal distances to nearby footprints. The stage graph stores each distance on the corresponding relationship. A missing distance on an older or approximate course remains unknown.
 
 The inspector highlights the footprint and reports the first and last nearby sections. These bounds can include gaps in proximity. The renderer resolves the same key once. A section's width is the full mapped width in metres or null for the course default. The existing surface and timing relations are unchanged.
