@@ -51,8 +51,12 @@ export function courseGeo(course) {
   return geo
 }
 
-// Arc-length table from the traversed Relate path. Render and dynamics
-// access exactly the same centerline and grade.
+// Mesh vertices and tyre positions share the same banked road plane.
+export function lateralPoint(p, d) {
+  return { x: p.x + Math.cos(p.h) * d, y: p.y + p.bank * d, z: p.z + Math.sin(p.h) * d }
+}
+
+// Arc-length table from the traversed Relate path.
 export class Road {
   constructor(graph, surface) {
     this.length = graph.length
@@ -63,8 +67,40 @@ export class Road {
     this.widths = []
     for (const section of this.geography?.sections ?? []) {
       const width = section.width ? section.width / 2 : this.width
-      if (width !== this.widths.at(-1)?.width) this.widths.push({ m: section.start, width })
+      const left = section.left ?? width,
+        right = section.right ?? width
+      const shoulder = section.shoulder ?? 0.8,
+        bank = section.bank ?? 0
+      const last = this.widths.at(-1)
+      // Old saves retain their collision offset and symmetric carriageway.
+      const profiled = section.left != null || section.shoulder != null || section.bank != null
+      // The three current body shells fit a 1.08 m half envelope. Reserve
+      // another 6 cm for the near face of a guard post.
+      const rail = profiled ? shoulder + 0.25 : 0.64
+      const wall = profiled ? rail - 1.14 : -0.32
+      if (
+        !last ||
+        last.left !== left ||
+        last.right !== right ||
+        last.shoulder !== shoulder ||
+        last.bank !== bank ||
+        last.rail !== rail
+      )
+        this.widths.push({ m: section.start, width, left, right, shoulder, bank, rail, wall })
     }
+    this.widths.forEach(Object.freeze)
+    this.tapers = []
+    for (let i = 1; i < this.widths.length; i++) {
+      const next = this.widths[i]
+      const radius = Math.min(
+        6,
+        (next.m - this.widths[i - 1].m) / 2,
+        ((this.widths[i + 1]?.m ?? this.length) - next.m) / 2,
+      )
+      this.tapers.push(Object.freeze({ start: next.m - radius, end: next.m + radius }))
+    }
+    Object.freeze(this.widths)
+    Object.freeze(this.tapers)
     const pts = graph.points
     let d = 0
     this.samples = pts.map(({ x, y, z }, i) => {
@@ -76,23 +112,48 @@ export class Road {
       return { x, y, z, d, h, slope }
     })
   }
-  // Half-width in metres. A short symmetric taper prevents a step at
-  // the edge of mapped coverage and behaves identically in reverse.
-  widthAt(m) {
-    if (!this.widths.length) return this.width
-    let width = this.widths[0].width
-    for (let i = 1; i < this.widths.length; i++) {
-      const next = this.widths[i]
-      const radius = Math.min(
-        6,
-        (next.m - this.widths[i - 1].m) / 2,
-        ((this.widths[i + 1]?.m ?? this.length) - next.m) / 2,
-      )
-      if (m <= next.m - radius) break
-      if (m < next.m + radius) return blend(width, next.width, (m - next.m + radius) / (2 * radius))
-      width = next.width
+  // Lateral distance is positive right. Bank is the rise per horizontal
+  // metre to the right. Use the same interpolation for mesh and contact.
+  crossAt(m) {
+    if (!this.widths.length)
+      return {
+        width: this.width,
+        left: this.width,
+        right: this.width,
+        bank: 0,
+        shoulder: 0.8,
+        rail: 0.64,
+        wall: -0.32,
+      }
+    let lo = 0,
+      hi = this.tapers.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (m >= this.tapers[mid].end) lo = mid + 1
+      else hi = mid
     }
-    return width
+    const a = this.widths[lo],
+      taper = this.tapers[lo]
+    if (!taper || m <= taper.start) return a
+    const b = this.widths[lo + 1],
+      f = (m - taper.start) / (taper.end - taper.start)
+    return {
+      width: blend(a.width, b.width, f),
+      left: blend(a.left, b.left, f),
+      right: blend(a.right, b.right, f),
+      bank: blend(a.bank, b.bank, f),
+      shoulder: blend(a.shoulder, b.shoulder, f),
+      rail: blend(a.rail, b.rail, f),
+      wall: blend(a.wall, b.wall, f),
+    }
+  }
+  widthAt(m, side = 0) {
+    const p = this.crossAt(m)
+    return side < 0 ? p.left : side > 0 ? p.right : p.width
+  }
+  railAt(m, side) {
+    const p = this.crossAt(m)
+    return side * ((side < 0 ? p.left : p.right) + p.rail)
   }
   surfaceAt(m) {
     // Spans from Relate end at fractions of the final, smoothed race distance.
@@ -123,16 +184,14 @@ export class Road {
       z: blend(a.z, b.z, f) - ext * Math.cos(h),
       h,
       slope,
-      width: this.widthAt(m),
+      ...this.crossAt(m),
       surface: this.surfaceAt(m),
       curvature: wrap(b.h - a.h) / (b.d - a.d || 1),
     }
   }
   point(s, d) {
     const p = this.at(s)
-    p.x += Math.cos(p.h) * d
-    p.z += Math.sin(p.h) * d
-    return p
+    return Object.assign(p, lateralPoint(p, d))
   }
 }
 
@@ -300,7 +359,9 @@ export class Drive {
     // Braking loads the front axle. Lagged contact acceleration models
     // pitch, and the extra load on the outside tyres reduces total grip.
     const mu = materials[p.surface].grip[this.model] * (this.off ? 0.72 : 1)
-    const capacity = mu * gravity * Math.cos(p.slope) * (1 - 0.06 * unit((this.ay / gravity) ** 2))
+    const bankAngle = Math.atan(p.bank)
+    const capacity =
+      mu * gravity * Math.cos(p.slope) * Math.cos(bankAngle) * (1 - 0.06 * unit((this.ay / gravity) ** 2))
     this.frontLoad = rearArm / wheelbase - clamp(this.ax * 0.017, -0.17, 0.17)
     const rolling = Math.max(4, speed)
     const frontAngle = (this.u / rolling) * this.steer - Math.atan2(this.v + frontArm * this.yaw, rolling)
@@ -326,7 +387,9 @@ export class Drive {
     const lateral = front.y * cos + direction * front.x * sin
     const longitudinal = direction * (front.x * cos + rear.x)
     const resistance = this.u * (0.017 + speed * 0.00045 + (this.off ? 0.32 : 0))
-    const a = longitudinal - resistance - gravity * Math.sin(p.slope) * Math.cos(delta)
+    const across = -gravity * Math.sin(bankAngle)
+    const a =
+      longitudinal - resistance - gravity * Math.sin(p.slope) * Math.cos(delta) + across * Math.sin(delta)
     // At walking pace and in reverse, relax towards rolling geometry.
     // Blend the body-frame rotation terms with the lateral forces so an
     // imposed kinematic turn cannot feed energy into forward motion.
@@ -334,7 +397,7 @@ export class Drive {
     const dynamic = unit((this.u - 3) / 5)
     const settle = (1 - dynamic) * dt * 18
     const yawRate = (frontArm * lateral - rearArm * rear.y) / 1.52 - this.yaw * 0.38
-    const fy = lateral + rear.y
+    const fy = lateral + rear.y + across * Math.cos(delta)
     const next = this.u + (a + dynamic * (this.yaw * this.v - front.y * sin)) * dt
     const side = this.v + (fy - this.yaw * this.u) * dt * dynamic
     this.yaw = blend(clamp(this.yaw + yawRate * dt * dynamic, -1.65, 1.65), kinematic, settle)
@@ -351,9 +414,10 @@ export class Drive {
     this.s = clamp(this.s + (dt * along) / clamp(1 - this.d * p.curvature, 0.65, 1.35), 0, road.length)
     this.d += dt * (this.u * Math.sin(delta) + this.v * Math.cos(delta))
     this.impact = Math.max(0, this.impact - dt * 3)
-    const width = road.widthAt(this.s)
+    const section = road.crossAt(this.s)
+    const width = this.d < 0 ? section.left : section.right
     this.off = Math.abs(this.d) > width - 0.87
-    const wall = width - 0.32
+    const wall = width + section.wall
     if (Math.abs(this.d) > wall) {
       const side = Math.sign(this.d)
       const hit = Math.abs(this.u * Math.sin(delta) + this.v * Math.cos(delta))

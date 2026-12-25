@@ -171,6 +171,15 @@ export function inventory(course, pilot, pack) {
     link('Surface', 'surfaceSpans', c.provider, c.method ?? 'Matched surface interval', c.quality, {
       release: c.release,
     })
+  if (course.linear?.visits.some((v) => v.carriageway != null))
+    link('Width', 'sections', 'overpass', 'OSM carriageway width', 'mapped', {
+      release: course.roadDate ?? null,
+    })
+  if (course.geometryAssists?.minimumWidth)
+    link('Width', 'sections', 'game', 'Assisted minimum clearance', 'assisted')
+  for (const c of course.roadProfiles ?? [])
+    if (c.confirmed && !c.ambiguous && !c.conflict)
+      link('Cross section', 'sections', c.provider, c.method, 'confirmed', { release: c.release })
   if (course.imagery) {
     const { source, bounds, canvas } = course.imagery
     const pitch =

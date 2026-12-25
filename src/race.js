@@ -139,7 +139,7 @@ function createCamera(camera, road) {
     camera.rotation.set(
       grade - (hood ? 0.062 : near ? 0.174 : 0.215) - clearance * 0.038,
       -angle,
-      car.roll * 0.25 * prefs.motion,
+      Math.atan(p.bank) * (hood ? 1 : 0.25) + car.roll * 0.25 * prefs.motion,
       'YXZ',
     )
     const fov = (near ? 57 : 60) + Math.abs(car.u) * 0.3 * prefs.motion
@@ -501,7 +501,7 @@ export async function race(view, course, back, loading) {
     }
     const p = road.point(car.s, car.d)
     model.root.position.set(p.x, p.y + 0.018, p.z)
-    model.root.rotation.set(p.slope, -car.heading, 0, 'YXZ')
+    model.root.rotation.set(p.slope, -car.heading, Math.atan(p.bank), 'YXZ')
     model.animate(car, input.brake || input.hand)
     environment(car.s)
     smoke(car, p, input.hand || car.lock > 0.2 || car.spinSlip > 0.25, dt)

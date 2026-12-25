@@ -65,6 +65,7 @@ const GEOMETRY = `
   MATCH (a:Junction)-[r:ROAD]->(b:Junction) WHERE r.id IN $links
   RETURN r.id AS id, a.id AS a, b.id AS b, r.line AS coords,
          r.startFraction AS startFraction, r.endFraction AS endFraction, r.meters AS meters,
+         r.carriageway AS carriageway,r.widthTag AS widthTag,r.rawWidth AS rawWidth,r.shoulder AS shoulder,
          r.surfaceClass AS surfaceClass,r.rawSurface AS rawSurface,r.roadClass AS roadClass,r.tracktype AS tracktype,r.surfaceEvidence AS surfaceEvidence,
          r.wayId AS wayId, r.name AS name, r.surface AS surface, r.inferredSurface AS inferredSurface
 `
@@ -270,6 +271,12 @@ function trace(path, edges, cap, ways, visits) {
           surfaceClass:
             edge.surfaceClass ??
             (edge.inferredSurface ? 'unknown' : edge.surface === 'asphalt' ? 'paved' : 'unpaved'),
+          ...(edge.carriageway != null && {
+            carriageway: edge.carriageway,
+            widthTag: edge.widthTag,
+            rawWidth: edge.rawWidth,
+            shoulder: edge.shoulder,
+          }),
           rawSurface: edge.rawSurface,
           roadClass: edge.roadClass,
           tracktype: edge.tracktype,

@@ -28,6 +28,7 @@ export async function driverPreview(host, profile, course, signal) {
         q = road.at(m + 12)
       camera.position.set(p.x, p.y + 1.45, p.z)
       camera.lookAt(q.x, q.y + 1.18, q.z)
+      camera.rotateZ(Math.atan(p.bank))
       show(m)
       renderer.render(scene, camera)
       renderer.domElement.dataset.station = String(m)

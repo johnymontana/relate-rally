@@ -1,3 +1,4 @@
+import { checkClearance } from './widths.mjs'
 import { offlineChecks } from './offline.mjs'
 import { legacyCourse } from './legacy.mjs'
 import { basicInspector, driverInspector, inspectSaved } from './inspector.mjs'
@@ -207,6 +208,8 @@ try {
   await page.tap('#exit')
   await inspectSaved(page, inspected)
   await legacyCourse(page)
+  await checkClearance(page)
+  console.log('Narrow-road remedy, shoulder, neutral bank and reverse passed.')
   console.log('Legacy stage, personal best, reverse inspection and race passed.')
   assert.equal(spatialLoads, joins)
   console.log(
