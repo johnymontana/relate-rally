@@ -1,3 +1,4 @@
+import { reverseSide } from './cover.js'
 import { compileMaterials } from '../materials.js'
 import { measure } from '../graph/course.js'
 import { distance } from './presets.js'
@@ -128,6 +129,7 @@ export function flipSection(s) {
     start: 1 - s.end,
     end: 1 - s.start,
     ...(s.visit != null && { sourceStart: s.sourceEnd, sourceEnd: s.sourceStart }),
+    ...(s.treeSide && { treeSide: reverseSide(s.treeSide) }),
     ...(s.bank != null && { bank: -s.bank }),
     ...(s.left != null && { left: s.right, right: s.left }),
   }

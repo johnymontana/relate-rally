@@ -160,6 +160,7 @@ test('Relate joins physical entities once, orders visits and traces surface tran
     ['bar', 'hotel'],
   )
   assert.equal(q.forestMetres(), 80)
+  assert.deepEqual(g.geography.coverMetres, { forest: 80, open: 0, unknown: 40 })
   assert.equal(q.forestMetres(20, 70), 50)
   assert.deepEqual(q.provenance(25, 'width'), [
     {

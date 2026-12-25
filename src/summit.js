@@ -1,27 +1,8 @@
 import * as T from 'three'
-import { gridHeight } from './geo/m70.js'
+import { forecourt, blocked, coverSample } from './geo/cover.js'
 import { rings, occupied } from './geo/buildings.js'
 import { inside } from './geo/roads.js'
 import { canvasTexture } from './graphics.js'
-
-// Paved forecourt digitized from IGN BD ORTHO, including the parking
-// strip and northern fork. This is scenery, never a routable junction.
-const forecourt = [
-  [7.39111, 43.97798],
-  [7.39151, 43.97772],
-  [7.39144, 43.97831],
-  [7.39199, 43.97831],
-  [7.3917, 43.97776],
-  [7.39186, 43.97762],
-  [7.3918, 43.97751],
-  [7.39194, 43.97701],
-  [7.39179, 43.97686],
-  [7.39163, 43.97691],
-  [7.39153, 43.97748],
-  [7.39133, 43.97756],
-  [7.3908, 43.97763],
-  [7.39091, 43.97782],
-]
 
 function facade(landmark) {
   const map = canvasTexture(256, 256, (c) => {
@@ -152,25 +133,31 @@ function lodge(scene, b, geo, land, material, roofMaterial, pitched, signed) {
 // or direction. Crown clearance is checked against the nearest road sample.
 export function forestTrees(pack, geo, ground) {
   const trees = []
-  if (!pack.heights?.length) return trees
+  if (!pack.bounds) return trees
   const [w, s, e, n] = pack.bounds
-  let seed = pack.seed
-  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
-  pack.heights.forEach((row, j) => {
-    for (let i = 0; i < row.length; i++) {
-      const lon = w + ((i + 0.2 + random() * 0.6) * (e - w)) / row.length
-      const lat = n - ((j + 0.2 + random() * 0.6) * (n - s)) / pack.heights.length
-      const h = parseInt(row[i], 36)
-      const yaw = random() * Math.PI
-      if (h < 5 || inside([lon, lat], forecourt)) continue
+  const cols = pack.heights?.[0]?.length || Math.ceil(((e - w) * geo.sx) / 4)
+  const rows = pack.heights?.length || Math.ceil(((n - s) * geo.sz) / 4)
+  if (!Number.isSafeInteger(rows * cols) || rows * cols > 65536 || rows < 1 || cols < 1) return trees
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      // Each candidate owns a stable seed, even when a neighbour is masked.
+      let seed = (pack.seed ^ Math.imul(i + 1, 73856093) ^ Math.imul(j + 1, 19349663)) >>> 0
+      const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+      const lon = w + ((i + 0.2 + random() * 0.6) * (e - w)) / cols
+      const lat = n - ((j + 0.2 + random() * 0.6) * (n - s)) / rows
+      const sample = coverSample(pack, lon, lat)
+      if (sample.kind !== 'forest' && (pack.heights?.length || sample.kind !== 'unknown' || random() > 0.24))
+        continue
+      const h = sample.h ?? 8 + random() * 10
       const x = (lon - geo.lon) * geo.sx,
         z = (geo.lat - lat) * geo.sz
       const g = ground(x, z)
       const width = Math.min(h * 0.46, 9)
-      if (g.d < g.width + width / 2 + 1 || occupied(pack.buildings, lon, lat, width / 2 + 1)) continue
-      trees.push({ x, z, y: g.y, h, width, yaw })
+      const margin = width / 2 + 1
+      if (g.d < g.width + margin || blocked(pack, lon, lat, margin)) continue
+      trees.push({ x, z, y: g.y, h, width, yaw: random() * Math.PI, estimated: sample.h == null })
     }
-  })
+  }
   return trees
 }
 
@@ -224,7 +211,13 @@ export function summitScene(scene, road, geo, land, maps) {
   return {
     paved,
     apron: (p) => paved(p) || occupied(buildings, ...coords(p), 2),
-    covered: (p) =>
-      gridHeight(pack, ...coords(p)) !== null || paved(p) || occupied(buildings, ...coords(p), 6),
+    covered: (p, margin = 6) => {
+      const [x, y] = coords(p)
+      if (pack.bounds) {
+        const [w, s, e, n] = pack.bounds
+        if (x >= w && x <= e && y >= s && y <= n) return true
+      }
+      return blocked(pack, x, y, margin)
+    },
   }
 }

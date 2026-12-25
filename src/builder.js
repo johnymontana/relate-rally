@@ -42,6 +42,7 @@ import {
   storageEstimate,
 } from './graph/index.js'
 import { distance as formatLength, esc, prefs, percentage, surfaceSummary } from './ui.js'
+import { firstOpening } from './geo/cover.js'
 import { rings } from './geo/buildings.js'
 import { NarrowRoad } from './geo/width.js'
 import { calibrate } from './geo/references.js'
@@ -754,7 +755,7 @@ export function mountBuilder(root, onSelect) {
       ' m mapped width over ' +
       formatLength(meters) +
       (meters < draft.length - 1 ? ' · standard width elsewhere' : '')
-    const opening = sections.find((s, i) => s.cover === 'open' && sections[i - 1]?.cover === 'forest')
+    const opening = firstOpening(sections)
     el('cover').textContent = opening
       ? 'LiDAR · estimated forest opening at ' + formatLength(opening.start)
       : 'No confirmed forest opening in this direction.'

@@ -34,7 +34,8 @@ function geographicQueries(query, length) {
     return query(
       `MATCH (s:RoadSection)-[r:SURROUNDED_BY]->(f:Forest)
       WHERE r.end > $from AND r.start < $to
-      RETURN f.key AS id, s.seq AS seq, r.start AS start, r.end AS end, r.evidence AS evidence
+      RETURN f.key AS id, s.seq AS seq, r.start AS start, r.end AS end, r.evidence AS evidence,
+        r.side AS side, r.density AS density, r.valid AS valid, r.medianM AS medianM, r.p90M AS p90M
       ORDER BY start, end, id`,
       { from, to },
     )
@@ -232,13 +233,15 @@ export function stageGeography(query, facts, pilot, samples) {
   batch(
     cover,
     `MATCH (s:RoadSection {seq:r.seq}), (f:Forest {key:r.id})
-    CREATE (s)-[:SURROUNDED_BY {start:r.start,end:r.end,evidence:r.evidence}]->(f)`,
+    CREATE (s)-[:SURROUNDED_BY {start:r.start,end:r.end,evidence:r.evidence,
+      side:r.side,density:r.density,valid:r.valid,medianM:r.medianM,p90M:r.p90M}]->(f)`,
   )
   batch(
     facts.forests.filter((f) => Number.isFinite(f.minimumHeight)).map(inMetres),
     `
     MATCH (f:Forest {key:r.id}), (o:Observation {id:r.evidence})
-    CREATE (f)-[:HAS_CANOPY_HEIGHT]->(:Measurement {minimumM:r.minimumHeight,
+    CREATE (f)-[:HAS_CANOPY_HEIGHT]->(:Measurement {minimumM:r.minimumHeight,unit:'m',
+      side:r.side,medianM:r.medianM,p90M:r.p90M,
       start:r.start, end:r.end})-[:SUPPORTED_BY]->(o)`,
   )
 
@@ -296,7 +299,7 @@ export function stageGeography(query, facts, pilot, samples) {
   const sections = query(`MATCH (:Stage)-[:CONTAINS]->(r:RoadSection)
     RETURN r.seq AS seq, r.key AS key, r.start AS start, r.end AS end, r.width AS width,
            r.left AS left, r.right AS right, r.shoulder AS shoulder, r.bank AS bank,
-           r.cover AS cover, r.way AS way, r.widthEvidence AS widthEvidence, r.visit AS visit, r.sourceKey AS sourceKey,
+           r.cover AS cover, r.validCover AS validCover, r.way AS way, r.widthEvidence AS widthEvidence, r.visit AS visit, r.sourceKey AS sourceKey,
            r.sourceStart AS sourceStart, r.sourceEnd AS sourceEnd ORDER BY seq`)
   if (sections.length !== visits.length) throw new Error('Incomplete geographic section chain.')
   const places = geographic.landmarks()
@@ -315,6 +318,17 @@ export function stageGeography(query, facts, pilot, samples) {
   const objects = query('MATCH (b:Building) RETURN b.key AS id ORDER BY id')
   const keyed = new Map(buildings.map((b) => [b.id, b]))
   const meshes = objects.map((b) => keyed.get(b.id))
+  const forests = geographic.forests()
+  const forestMetres = geographic.forestMetres()
+  const known = interiorMetres(
+    [...forests, ...sections.filter((s) => s.cover !== 'unknown')].map((s) => ({
+      route: 'stage',
+      part: 0,
+      kind: 'inside',
+      startM: s.start,
+      endM: s.end,
+    })),
+  )
   const geography = {
     ...pilot,
     revision,
@@ -325,8 +339,13 @@ export function stageGeography(query, facts, pilot, samples) {
     masks: meshes.map((b) => b.ring),
     landmarks: [...named.values()],
     places,
-    forests: geographic.forests(),
-    forestMetres: geographic.forestMetres(),
+    forests,
+    forestMetres,
+    coverMetres: {
+      forest: forestMetres,
+      open: Math.max(0, known - forestMetres),
+      unknown: Math.max(0, facts.length - known),
+    },
     crossings: geographic.crossings(),
     cues: geographic.visible(),
     estimates: query(`MATCH (s:RoadSection)-[e:SUPPORTED_BY]->(:Observation)

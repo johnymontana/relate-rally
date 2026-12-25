@@ -128,7 +128,11 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       '. Surface evidence ' +
       coverage +
       '. Forest ' +
-      unit(geography.forestMetres) +
+      unit(geography.coverMetres.forest) +
+      ' · open ' +
+      unit(geography.coverMetres.open) +
+      ' · unknown cover ' +
+      unit(geography.coverMetres.unknown) +
       '.',
   )
   set(
@@ -181,6 +185,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
         ' · Bank ' +
         (s.bank == null && !p.bank ? 'neutral (unknown)' : (100 * p.bank).toFixed(1) + '%'),
     )
+    const stand = selected.stand
     set('forest', forest ? 'Forest' : s.cover)
     const quality = observations.get(material.evidence).confidence
     set(
@@ -232,7 +237,19 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     set(
       'land',
       [
-        s.cover !== 'unknown' && source('forest'),
+        stand ? source(stand.evidence) : s.cover !== 'unknown' && source('forest'),
+        stand?.side &&
+          'Trees on ' +
+            (stand.side === 'both' ? 'both sides' : 'the ' + stand.side) +
+            ' · ' +
+            unit(8) +
+            '–' +
+            unit(18) +
+            ' from centreline',
+        stand?.medianM != null &&
+          'Canopy median ' + unit(stand.medianM) + ' · 90th percentile ' + unit(stand.p90M),
+        s.validCover != null && Math.round(s.validCover * 100) + '% of cover samples classified',
+        course.pilot && !course.pilot.heights?.length && 'Seeded regional trees · height data unavailable',
         sight && source('model'),
         nearby.length && source('near'),
         nearby.length && source('place'),

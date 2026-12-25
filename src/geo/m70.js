@@ -1,6 +1,8 @@
+import { gridHeight, measureCover } from './cover.js'
+export { gridHeight } from './cover.js'
 import { reverseBuildings } from '../graph/facts.js'
 import { partition, flipSection } from './references.js'
-import { occupied, prepareBuildings } from './buildings.js'
+import { occupied, prepareBuildings, rings, validRing } from './buildings.js'
 export { occupied } from './buildings.js'
 import { distance } from './presets.js'
 import { measure } from '../graph/course.js'
@@ -8,15 +10,8 @@ import { measure } from '../graph/course.js'
 // This is an editable search window. The planner still considers every road.
 export const approach = [7.384, 43.97725, 7.392, 43.981]
 
-export function gridHeight(pack, lon, lat) {
-  if (!pack.heights?.length) return null
-  const [w, s, e, n] = pack.bounds
-  const col = Math.floor(((lon - w) / (e - w)) * pack.heights[0].length)
-  const row = Math.floor(((n - lat) / (n - s)) * pack.heights.length)
-  const digit = pack.heights[row]?.[col]
-  return digit ? parseInt(digit, 36) : null
-}
-
+// Keep the original 6-probe cuts stable for saved comparisons and GEOS
+// controls. Classify the final visits independently with the full masks.
 function coverAt(pack, samples, i, geo) {
   const p = samples[i],
     q = samples[i + 1]
@@ -50,6 +45,13 @@ function wayEnds(route, ways) {
 export function compilePilot(course, geo, pack) {
   if (course.fictional || pack?.version !== 1 || !course.ways?.some((w) => pack.ways.includes(w.id)))
     return null
+  if (pack.coverZones) {
+    const allowed = ['forest', 'open', 'water', 'parking', 'structure', 'entrance']
+    const coverZones = pack.coverZones
+      .filter((z) => z.reviewed === true && allowed.includes(z.kind) && rings(z).every(validRing))
+      .map(({ kind, ring, holes }) => ({ kind, ring, ...(holes && { holes }) }))
+    pack = { ...pack, coverZones }
+  }
   const ways = wayEnds(course.route, course.ways)
   const samples = measure(geo.points)
   const length = samples.at(-1).meters
@@ -81,6 +83,7 @@ export function compilePilot(course, geo, pack) {
     }
     sections.splice(0, sections.length, ...calibrated)
   }
+  if (pack.heights?.length || pack.coverZones?.length) measureCover(pack, geo, samples, sections)
   // Retain a local fallback for browsers that cannot load the spatial worker.
   // The full join considers the original pack, never just these candidates.
   const buildings = []
@@ -102,6 +105,7 @@ export function compilePilot(course, geo, pack) {
     sourceDate: pack.sourceDate,
     bounds: pack.bounds,
     heights: pack.heights,
+    ...(pack.coverZones && { coverZones: pack.coverZones }),
     seed: 93712,
     sections,
     buildings,
