@@ -211,7 +211,8 @@ export function stageGeography(query, facts, pilot, samples) {
   for (const r of modeled) support(r, 'sightEstimate', r.building, r.evidence)
   for (const b of buildings) {
     for (const seq of b.near) {
-      if (observed.has('height')) support(visits[seq], 'height', b.height, 'height')
+      if (observed.has('height'))
+        support(visits[seq], 'height', b.height, b.estimate ? 'height/' + b.id : 'height')
       support(visits[seq], 'near', b.id, 'near')
       for (const p of placesIn(b)) support(visits[seq], 'place', p.id, 'place')
     }

@@ -1,3 +1,4 @@
+import { rings } from './buildings.js'
 import { openRaster } from '@johnymontana/spatially-relate/raster'
 import { measure } from '../graph/course.js'
 
@@ -26,7 +27,10 @@ export async function modelViews(geo, buildings, grid, rasterWasm) {
   const obstacles = []
   for (const b of buildings) {
     if (b.id === target) continue
-    const ring = b.ring.map(([lon, lat]) => [(lon - geo.lon) * geo.sx, (lat - geo.lat) * geo.sz])
+    const polygon = rings(b).map((r) =>
+      r.map(([lon, lat]) => [(lon - geo.lon) * geo.sx, (lat - geo.lat) * geo.sz]),
+    )
+    const ring = polygon[0]
     const [i, j] = ring[0]
     const col = 64 + Math.round((i - x) / 2),
       row = 64 - Math.round((j - y) / 2)
@@ -34,9 +38,10 @@ export async function modelViews(geo, buildings, grid, rasterWasm) {
     const baseM = data[row * 129 + col]
     obstacles.push({
       id: b.id,
-      geom: 'POLYGON((' + [...ring, ring[0]].map((p) => p.join(' ')).join(',') + '))',
+      geom:
+        'POLYGON((' + polygon.map((r) => [...r, r[0]].map((p) => p.join(' ')).join(',')).join('),(') + '))',
       baseM,
-      topM: baseM + b.height,
+      topM: baseM + Math.max(b.height, ...(b.faces ?? []).map((f) => f.height ?? 0)),
       certain: false,
     })
   }

@@ -7,7 +7,7 @@ self.onmessage = async ({ data }) => {
     const result = await joinFootprints(sectionLines(geo, sections), buildings, wasm, geo, data.layers)
     if (data.grid) {
       try {
-        result.views = await modelViews(geo, buildings, data.grid, data.rasterWasm)
+        result.views = await modelViews(geo, result.prepared, data.grid, data.rasterWasm)
       } catch {
         // Missing optional raster assets leave visibility unknown.
         result.views = []

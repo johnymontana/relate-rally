@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { gridHeight, occupied } from './geo/m70.js'
+import { gridHeight } from './geo/m70.js'
+import { rings, occupied } from './geo/buildings.js'
 import { inside } from './geo/roads.js'
 import { canvasTexture } from './graphics.js'
 
@@ -44,44 +45,67 @@ function facade(landmark) {
 
 // A vertical skirt below the lowest ground control anchors sloping sites.
 // Wall UVs repeat per bay and storey, not once across the whole footprint.
-export function shell(ring, ground, height) {
-  const levels = ring.map(([x, z]) => ground(x, z).y)
-  const floor = Math.min(...levels),
+export function shell(ring, ground, height, holes = [], minHeight = 0, base) {
+  const outlines = [ring, ...holes]
+  const levels = outlines.flat().map(([x, z]) => ground(x, z).y)
+  const floor = base ?? Math.min(...levels),
     top = Math.max(floor + height, Math.max(...levels) + 1)
   const positions = [],
     uv = [],
     indices = []
-  const sill = Math.max(...levels) + 0.15
-  const floors = Math.max(1, Math.round((top - sill) / 3.25))
-  for (let i = 0; i < ring.length; i++) {
-    const [x, z] = ring[i],
-      [u, v] = ring[(i + 1) % ring.length]
-    const bays = Math.max(1, Math.round(Math.hypot(u - x, v - z) / 3.4))
-    const start = positions.length / 3
-    positions.push(x, floor - 3, z, u, floor - 3, v, x, sill, z, u, sill, v, x, top, z, u, top, v)
-    // Keep the foundation in the solid trim strip of the facade texture.
-    uv.push(0, 0.04, bays, 0.04, 0, 0.04, bays, 0.04, 0, floors, bays, floors)
-    for (const j of [start, start + 2]) indices.push(j, j + 1, j + 2, j + 1, j + 3, j + 2)
+  // A raised wing shares the parent datum. Step the trim along each
+  // grounded edge so an uphill wall does not push all windows uphill.
+  for (const outline of outlines) {
+    for (let i = 0; i < outline.length; i++) {
+      const [x, z] = outline[i],
+        [u, v] = outline[(i + 1) % outline.length]
+      const bays = Math.max(1, Math.round(Math.hypot(u - x, v - z) / 3.4))
+      const at = (j) => [x + ((u - x) * j) / bays, z + ((v - z) * j) / bays]
+      for (let j = 0; j < bays; j++) {
+        const a = at(j),
+          b = at(j + 1)
+        const y = ground(...a).y,
+          h = ground(...b).y
+        const bottom = minHeight > 0 ? floor + minHeight : Math.min(y, h) - 3
+        const sill = Math.min(top, minHeight > 0 ? bottom : Math.max(y, h) + 0.15)
+        const floors = Math.max(1, Math.round((top - sill) / 3.25))
+        const start = positions.length / 3
+        for (const level of [bottom, sill, top]) positions.push(a[0], level, a[1], b[0], level, b[1])
+        uv.push(0, 0.04, 1, 0.04, 0, 0.04, 1, 0.04, 0, floors, 1, floors)
+        for (const k of [start, start + 2]) indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2)
+      }
+    }
   }
   const walls = new T.BufferGeometry()
   walls.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   walls.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   walls.setIndex(indices)
   walls.computeVertexNormals()
-  const points = ring.map(([x, z]) => new T.Vector2(x, -z))
-  const roof = new T.ExtrudeGeometry(new T.Shape(points), { bevelEnabled: false, depth: 0.38 })
+  const points = (r) => r.map(([x, z]) => new T.Vector2(x, -z))
+  const shape = new T.Shape(points(ring))
+  shape.holes = holes.map((r) => new T.Path(points(r)))
+  const roof = new T.ExtrudeGeometry(shape, { bevelEnabled: false, depth: 0.38 })
   roof.rotateX(-Math.PI / 2)
   roof.translate(0, top - 0.06, 0)
   return { walls, roof, top }
 }
 
-function lodge(scene, b, geo, land, material, roofMaterial, landmark) {
-  const ring = b.ring.map(([lon, lat]) => [(lon - geo.lon) * geo.sx, (geo.lat - lat) * geo.sz])
-  const { walls, roof, top } = shell(ring, land.ground, b.height)
+function lodge(scene, b, geo, land, material, roofMaterial, pitched, signed) {
+  const local = (r) => r.map(([lon, lat]) => [(lon - geo.lon) * geo.sx, (geo.lat - lat) * geo.sz])
+  const ring = local(b.ring)
   const group = new T.Group()
   group.name = b.id
-  group.add(new T.Mesh(walls, material), new T.Mesh(roof, roofMaterial))
-  if (landmark) {
+  const base = Math.min(...ring.map((p) => land.ground(...p).y))
+  let top
+  for (const face of b.faces ?? [b]) {
+    const [outer, ...holes] = rings(face).map(local)
+    const volume = shell(outer, land.ground, face.height ?? b.height, holes, face.minHeight, base)
+    group.add(new T.Mesh(volume.walls, material))
+    if (pitched) volume.roof.dispose()
+    else group.add(new T.Mesh(volume.roof, roofMaterial))
+    top = volume.top
+  }
+  if (pitched) {
     const [a, b, c, d] = ring
     // The front faces the forecourt. A pitched metal roof and a sign
     // identify the mapped POI. These details are artistic approximations.
@@ -95,28 +119,30 @@ function lodge(scene, b, geo, land, material, roofMaterial, landmark) {
     const cap = new T.Mesh(new T.ExtrudeGeometry(ridge, { depth: w + 1, bevelEnabled: false }), roofMaterial)
     cap.geometry.translate(0, 0, -(w + 1) / 2)
     cap.rotation.y = yaw + Math.PI / 2
-    cap.position.set((a[0] + c[0]) / 2, top + 0.3, (a[1] + c[1]) / 2)
+    cap.position.set((a[0] + c[0]) / 2, top - 0.04, (a[1] + c[1]) / 2)
     group.add(cap)
-    const sign = new T.Mesh(
-      new T.PlaneGeometry(w * 0.84, 1.28),
-      new T.MeshLambertMaterial({
-        map: canvasTexture(768, 96, (ctx) => {
-          ctx.fillStyle = '#632e25'
-          ctx.fillRect(0, 0, 768, 96)
-          ctx.fillStyle = '#fff3d5'
-          ctx.font = 'bold 66px serif'
-          ctx.textAlign = 'center'
-          ctx.fillText('LES CHAMOIS', 384, 71)
+    if (signed) {
+      const sign = new T.Mesh(
+        new T.PlaneGeometry(w * 0.84, 1.28),
+        new T.MeshLambertMaterial({
+          map: canvasTexture(768, 96, (ctx) => {
+            ctx.fillStyle = '#632e25'
+            ctx.fillRect(0, 0, 768, 96)
+            ctx.fillStyle = '#fff3d5'
+            ctx.font = 'bold 66px serif'
+            ctx.textAlign = 'center'
+            ctx.fillText('LES CHAMOIS', 384, 71)
+          }),
         }),
-      }),
-    )
-    sign.rotation.y = yaw
-    sign.position.set(
-      (a[0] + b[0]) / 2 + Math.sin(yaw) * 0.09,
-      top - 3.4,
-      (a[1] + b[1]) / 2 + Math.cos(yaw) * 0.09,
-    )
-    group.add(sign)
+      )
+      sign.rotation.y = yaw
+      sign.position.set(
+        (a[0] + b[0]) / 2 + Math.sin(yaw) * 0.09,
+        top - 3.4,
+        (a[1] + b[1]) / 2 + Math.cos(yaw) * 0.09,
+      )
+      group.add(sign)
+    }
   }
   for (const mesh of group.children) mesh.castShadow = mesh.receiveShadow = true
   scene.add(group)
@@ -162,8 +188,12 @@ export function summitScene(scene, road, geo, land, maps) {
     const roof = new T.MeshLambertMaterial({ color: 0x584f4d, side: T.DoubleSide })
     for (const b of buildings) {
       // The pitched roof and sign were designed specifically for this footprint.
-      const landmark = b.id === 'BATIMENT0000000328055978' && pack.landmarks.some((p) => p.id === b.id)
-      lodge(scene, b, geo, land, landmark ? facade(true) : wall, roof, landmark)
+      const pitched =
+        b.id === 'BATIMENT0000000328055978' && !b.faces && !b.holes?.length && b.ring.length === 4
+      const signed =
+        pitched &&
+        pack.landmarks.some((p) => p.id === b.id && p.place === 'fd126244-8822-4d46-a871-2fe7c182c9e8')
+      lodge(scene, b, geo, land, pitched ? facade(true) : wall, roof, pitched, signed)
     }
   }
   const trees = forestTrees(pack, geo, land.ground)

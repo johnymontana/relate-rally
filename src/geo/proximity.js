@@ -1,3 +1,4 @@
+import { prepareBuildings } from './buildings.js'
 import { sightGrid } from './sight.js'
 // Keep one footprint per physical building and one distance per directed
 // section. The old near array remains readable by earlier version 1 clients.
@@ -30,7 +31,7 @@ async function runJoin(geo, sections, buildings, signal, terrain, layers) {
     import('@relate/relate-wasm/relate_bg.wasm?url'),
     import('@johnymontana/spatially-relate/spatial.wasm?url'),
   ])
-  const grid = sightGrid(geo, terrain, buildings)
+  const grid = sightGrid(geo, terrain, prepareBuildings(buildings))
   const raster = grid && (await import('@johnymontana/spatially-relate/raster.wasm?url').catch(() => null))
   const rasterWasm = raster && new URL(raster.default, document.baseURI).href
   signal.throwIfAborted()
@@ -68,13 +69,13 @@ export async function refineBuildings(pilot, geo, buildings, signal, join = runJ
   try {
     // Use the entire reviewed pack, including buildings missed by the corner test.
     const result = await join(geo, pilot.sections, buildings, signal, terrain, layers)
-    const { rows, ...spatial } = Array.isArray(result) ? { rows: result } : result
+    const { rows, prepared, ...spatial } = Array.isArray(result) ? { rows: result } : result
     signal.throwIfAborted()
     return {
       ...pilot,
       spatial,
       proximity: 'footprint',
-      buildings: associate(buildings, pilot.sections.length, rows),
+      buildings: associate(prepared ?? buildings, pilot.sections.length, rows),
     }
   } catch (error) {
     signal.throwIfAborted()

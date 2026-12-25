@@ -1,6 +1,7 @@
 import { reverseBuildings } from '../graph/facts.js'
 import { partition, flipSection } from './references.js'
-import { inside } from './roads.js'
+import { occupied, prepareBuildings } from './buildings.js'
+export { occupied } from './buildings.js'
 import { distance } from './presets.js'
 import { measure } from '../graph/course.js'
 
@@ -14,24 +15,6 @@ export function gridHeight(pack, lon, lat) {
   const row = Math.floor(((n - lat) / (n - s)) * pack.heights.length)
   const digit = pack.heights[row]?.[col]
   return digit ? parseInt(digit, 36) : null
-}
-
-// Use an expanded exclusion around each footprint. Tall pixels on a roof
-// are not canopy. Also reserve enough space for the crown of a nearby fir.
-export function occupied(buildings, lon, lat, margin = 0) {
-  return (buildings ?? []).some(({ ring }) => {
-    if (inside([lon, lat], ring)) return true
-    if (!margin) return false
-    return ring.some(([x, y], i) => {
-      const [u, v] = ring[(i + 1) % ring.length]
-      const dx = (u - x) * 80100,
-        dy = (v - y) * 111132
-      const px = (lon - x) * 80100,
-        py = (lat - y) * 111132
-      const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)))
-      return (px - t * dx) ** 2 + (py - t * dy) ** 2 < margin * margin
-    })
-  })
 }
 
 function coverAt(pack, samples, i, geo) {
@@ -101,7 +84,7 @@ export function compilePilot(course, geo, pack) {
   // Retain a local fallback for browsers that cannot load the spatial worker.
   // The full join considers the original pack, never just these candidates.
   const buildings = []
-  for (const b of pack.buildings ?? []) {
+  for (const b of prepareBuildings(pack.buildings ?? [])) {
     const ring = b.ring.map(([x, y]) => [(x - geo.lon) * geo.sx, (geo.lat - y) * geo.sz])
     const near = []
     let j = 0
