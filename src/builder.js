@@ -248,6 +248,7 @@ export function mountBuilder(root, onSelect) {
             <button title="Search" aria-label="Search">${icon(Search)}</button>
             <div class="rrb-results" hidden></div>
           </form>
+          <p class="rrb-privacy" data-privacy>Submitting a non-local name sends it to Nominatim. Street maps request visible OSM tiles. Outside Turini, road and terrain services receive the area and a margin of up to 350 m.</p>
           <div class="rrb-line"><h3>Draw area</h3><span data-size></span></div>
           <div class="rrb-pair">
             <button data-box>${icon(SquareDashed)} Box</button>
@@ -821,7 +822,8 @@ export function mountBuilder(root, onSelect) {
       if (signal.aborted) return
       const geo = courseGeo(data)
       const requested = el('pilot').getAttribute('aria-pressed') === 'true'
-      let pilot = requested ? compilePilot(data, geo, summit) : null
+      let pilot =
+        requested && data.pack?.coverage.summit !== 'unavailable' ? compilePilot(data, geo, summit) : null
       if (pilot && summit.buildings?.length) {
         onProgress('Measuring nearby buildings…')
         pilot = await refineBuildings(
@@ -858,6 +860,10 @@ export function mountBuilder(root, onSelect) {
         source,
         draft.terrain.source + (draft.terrain.resolution ? ' (' + draft.terrain.resolution + ' m grid)' : ''),
         draft.imagery?.source,
+        data.pack?.coverage.image === 'unavailable' ? 'Aerial layer unavailable · standard scenery' : '',
+        requested && data.pack?.coverage.summit === 'partial'
+          ? 'Partial summit coverage · standard scenery outside'
+          : '',
         draft.match.inferred > 0
           ? 'Surface estimated for ' + percentage(draft.match.inferred) + ' of route'
           : '',

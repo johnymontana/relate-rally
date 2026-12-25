@@ -1,0 +1,114 @@
+// Deterministic packing takes reviewed local files only. Acquisition is separate.
+import { createHash } from 'node:crypto'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+import { pathToFileURL } from 'node:url'
+import { deepStrictEqual, ok } from 'node:assert'
+import { packLayers, registry } from '../src/geo/releases.js'
+import { turiniBounds } from '../src/geo/presets.js'
+const target = 'src/geo/turini-pack.json'
+const digest = (b) => createHash('sha256').update(b).digest('hex')
+const budget = 32 * 1024 * 1024
+const read = (path) => readFileSync(path)
+
+export function compilePack() {
+  const summit = JSON.parse(read('src/geo/m70.json'))
+  const roads = JSON.parse(gunzipSync(read('public/geo/roads.json.gz')))
+  ok(roads.timestamp === registry.roads.release, 'Review new road snapshot and update the source ledger')
+  ok(summit.version === 1 && summit.sourceDate === registry.topo.accessed, 'Review changed summit sources')
+  ok(new Set(summit.buildings.map((b) => b.id)).size === summit.buildings.length, 'Duplicate building')
+  ok(
+    summit.ways.every((id) => roads.ways.some((w) => w.wayId === id)),
+    'Unknown summit road',
+  )
+  const files = [
+    ['network', 'public/geo/roads.json.gz', ['roads', 'presets']],
+    ['terrain', 'public/geo/turini.dem', ['dem']],
+    ['image', 'public/geo/turini.jpg', ['ortho']],
+    ['summit', 'src/geo/m70.json', ['topo', 'canopy', 'places']],
+    ['presets', 'src/geo/turini.json', ['presets']],
+  ]
+  const layers = files.map(([id, path, sources]) => {
+    const bytes = read(path)
+    const raw = bytes[0] === 31 && bytes[1] === 139 ? gunzipSync(bytes, { maxOutputLength: budget }) : bytes
+    const layer = {
+      id,
+      schema: 1,
+      sources,
+      bounds: id === 'summit' ? summit.bounds : turiniBounds,
+      bytes: bytes.length,
+      decoded: raw.length,
+      sha256: digest(bytes),
+    }
+    if (bytes !== raw) layer.decodedHash = digest(raw)
+    if (id === 'image') {
+      // Read the JPEG frame size before including it in the decoded budget.
+      ok(bytes.readUInt16BE(0) === 0xffd8)
+      let p = 2
+      while (p + 9 < bytes.length && ![0xc0, 0xc1, 0xc2].includes(bytes[p + 1])) {
+        const size = bytes.readUInt16BE(p + 2)
+        ok(bytes[p] === 255 && size >= 2, 'Invalid image segment')
+        p += 2 + size
+      }
+      ok(p + 9 < bytes.length, 'Missing image dimensions')
+      layer.decoded = bytes.readUInt16BE(p + 5) * bytes.readUInt16BE(p + 7) * 4
+    }
+    if (id === 'terrain') {
+      const [width, height, step] = [0, 2, 4].map((i) => raw.readUInt16LE(i))
+      ok(width === 7200 && height === 7800 && step === 40, 'Unexpected terrain dimensions')
+      const tiles = raw.subarray(6, 6 + (width * height) / (step * step))
+      ok(tiles.every((x) => x === 0 || x === 1))
+      const fineCount = tiles.reduce((a, b) => a + b, 0)
+      ok(
+        raw.length === 6 + tiles.length + 2 * ((width * height) / 100 + fineCount * step * step),
+        'Truncated terrain',
+      )
+      layer.grid = { width, height, step, fineCount }
+      layer.decoded += (width * height) / 50 + tiles.length * 3
+    }
+    ok(layer.decoded <= budget, 'Layer exceeds decoded budget')
+    return layer
+  })
+  const { excluded, notices } = packLayers(layers)
+  ok(!excluded.length, 'Unreviewed pack layer ' + excluded.join(', '))
+  const names = files.filter(([, p]) => p.startsWith('public/geo/')).map(([, p]) => p.split('/').pop())
+  deepStrictEqual(
+    readdirSync('public/geo').sort(),
+    [...names, 'credits.html'].sort(),
+    'Unexpected pack files',
+  )
+  const credits = read('public/geo/credits.html').toString()
+  for (const label of [
+    'OpenStreetMap',
+    'roads.json.gz',
+    'Licence Ouverte 2.0',
+    'Overture',
+    'Community Data License Agreement',
+  ])
+    ok(credits.includes(label), 'Missing notice ' + label)
+  const body = {
+    schema: 1,
+    region: 'Turini',
+    bounds: turiniBounds,
+    crs: 'OGC:CRS84',
+    heightUnit: 'm',
+    verticalDatum: null,
+    layers,
+    notices,
+    creditsHash: digest(credits),
+  }
+  return { ...body, version: 'turini-' + digest(JSON.stringify(body)).slice(0, 16) }
+}
+
+export function verifyPack() {
+  deepStrictEqual(
+    compilePack(),
+    JSON.parse(read(target)),
+    'Unreviewed Turini pack change. Check inputs and regenerate the manifest.',
+  )
+}
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  if (process.argv.includes('--write')) writeFileSync(target, JSON.stringify(compilePack(), null, 2) + '\n')
+  else verifyPack()
+  console.log(JSON.parse(read(target)).version)
+}

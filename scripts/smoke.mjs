@@ -52,6 +52,26 @@ try {
   await page.click('#dismiss')
   await page.setViewportSize({ width: 820, height: 1180 })
   await page.tap('.new')
+  // Intercept the fixture before it can reach any external map provider.
+  const submitted = []
+  await page.route('https://nominatim.openstreetmap.org/search?*', async (route) => {
+    const request = route.request()
+    submitted.push([
+      request.method(),
+      Object.fromEntries(new URL(request.url()).searchParams),
+      request.postData(),
+    ])
+    await route.fulfill({ json: [], headers: { 'access-control-allow-origin': '*' } })
+  })
+  const search = page.getByRole('search').locator('input')
+  await search.fill('Synthetic location')
+  await search.blur()
+  assert.deepEqual(submitted, [])
+  await search.press('Enter')
+  await page.getByText(/No places found/).waitFor()
+  assert.deepEqual(submitted, [['GET', { q: 'Synthetic location', format: 'jsonv2', limit: '5' }, null]])
+  await search.fill('')
+  await search.blur()
   async function generate() {
     await page.tap('[data-build]')
     await page.waitForSelector('[data-preview]:visible, .rrb-error:visible')
@@ -120,6 +140,7 @@ try {
   // local evidence in the same IndexedDB record as the course.
   await page.setViewportSize({ width: 390, height: 844 })
   await page.tap('.new')
+  assert.match(await page.innerText('[data-privacy]'), /Nominatim/)
   await page.tap('[data-approach]')
   assert.equal(await page.getAttribute('[data-pilot]', 'aria-pressed'), 'true')
   await page.tap('[data-pilot]')
@@ -153,6 +174,9 @@ try {
     await page.tap('[data-landmark]')
   }
   const inspected = await driverInspector(page)
+  assert.match(await page.innerText('[data-credits]'), /turini-[a-f0-9]{16}/)
+  assert.match(await page.innerText('[data-credits]'), /BD ORTHO/)
+  assert.match(await page.innerText('[data-height-source]'), /13.6 m/)
   assert.notEqual(await page.innerText('[data-landmark]'), range)
   assert.match(await page.innerText('[data-provenance]'), /12 m from centreline/)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
@@ -167,6 +191,9 @@ try {
   await page.tap('#detail')
   assert.match(await page.innerText('[data-summit]'), /Les Chamois/)
   assert.match(await page.innerText('[data-summit]'), /12 m from centreline/)
+  await page.tap('[data-ledger] summary')
+  assert.match(await page.innerText('[data-ledger]'), /CDLA Permissive 2.0/)
+  assert.match(await page.innerText('[data-ledger]'), /2026-12-16.0/)
   await page.tap('#dismiss')
   await page.tap('#start')
   await page.waitForFunction(() => document.querySelector('.signal')?.textContent === 'GO')
@@ -176,7 +203,9 @@ try {
   await legacyCourse(page)
   console.log('Legacy stage, personal best, reverse inspection and race passed.')
   assert.equal(spatialLoads, joins)
-  console.log('M70 baseline, spatial footprint join, section inspector, reverse, save, reload and race passed.')
+  console.log(
+    'M70 baseline, spatial footprint join, section inspector, reverse, save, reload and race passed.',
+  )
   assert.deepEqual(errors, [])
   console.log(
     'Offline menu, three garage liveries, settings, Cypher routing, preferences, reverse, save, reload, mixed surfaces, multi-touch, pressure, manual shifts, reverse gear, landscape controls and restart passed.',

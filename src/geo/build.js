@@ -1,3 +1,4 @@
+import { selectPack } from './region.js'
 import { localTerrain } from './index.js'
 import { distance, turiniBounds } from './presets.js'
 import { asWays, overpassQuery, practiceRoad } from './roads.js'
@@ -77,6 +78,8 @@ export async function build(ring, { onProgress = () => {}, signal, preferences }
   const [w, s, e, n] = bounds
   const [west, south, east, north] = turiniBounds
   const local = w >= west && e <= east && s >= south && n <= north
+  const pack = local ? selectPack(bounds) : null
+  if (local && !pack) throw new Error('Unsupported Turini pack. Reload the game to restore the bundled map.')
   const missing = 'No connected road of at least 300 m here. Try a wider selection.'
   let ways,
     data,
@@ -84,6 +87,7 @@ export async function build(ring, { onProgress = () => {}, signal, preferences }
   if (local) {
     onProgress('Loading the Turini road network and lidar')
     ;[ways, data] = await Promise.all([localNetwork(), localTerrain()])
+    if (pack.coverage.image === 'unavailable') data = { terrain: data.terrain }
   } else {
     // Request slightly beyond the ring to catch roads with nodes outside it.
     // Always clip back to the exact polygon before importing into Relate.
@@ -113,5 +117,17 @@ export async function build(ring, { onProgress = () => {}, signal, preferences }
   const result = await routeArea({ ways, ring, terrain: data.terrain, preferences }, onProgress, signal)
   signal?.throwIfAborted()
   if (!result) throw new Error(missing)
-  return { ...result, ...data, fictional, roadDate: ways[0]?.timestamp, roadSource: fictional ? 'Simulated' : 'OpenStreetMap' }
+  return {
+    ...result,
+    ...data,
+    fictional,
+    roadDate: ways[0]?.timestamp,
+    roadSource: fictional ? 'Simulated' : 'OpenStreetMap',
+    ...(pack && {
+      pack: {
+        version: pack.version,
+        coverage: { ...pack.coverage, ...(!data.imagery && { image: 'unavailable' }) },
+      },
+    }),
+  }
 }

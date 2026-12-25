@@ -1,3 +1,4 @@
+import { checkedBlob } from './region.js'
 import { drape } from './index.js'
 import { distance } from './presets.js'
 import { clip } from './roads.js'
@@ -21,6 +22,7 @@ export function localNetwork() {
       if (!response.ok) throw new Error('The Turini road network could not be loaded')
       return response.blob()
     })
+    .then(blob => checkedBlob('network',blob))
     .then(decodeNetwork)
     .catch((error) => {
       local = null

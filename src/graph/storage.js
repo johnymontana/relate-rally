@@ -1,16 +1,17 @@
+import { permitted, removeImagery } from '../geo/releases.js'
 import { validateFacts } from './facts.js'
 import { openDB } from 'idb'
 import { clearTelemetry } from './telemetry.js'
 
 let dbPromise
 function storage() {
-  return dbPromise ??= openDB('relate-rally', 1, {
+  return (dbPromise ??= openDB('relate-rally', 1, {
     upgrade(db) {
       for (const store of ['courses', 'catalog', 'records']) {
         db.createObjectStore(store, { keyPath: 'id' })
       }
     },
-  })
+  }))
 }
 
 // IndexedDB can't serialize a DOM canvas. Keep the georeferencing metadata
@@ -20,7 +21,11 @@ async function encode(course) {
   if (!imagery?.canvas) return course
   const { canvas, ...metadata } = imagery
   const image = await new Promise((resolve, reject) =>
-    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not save course imagery')), 'image/webp', 0.9)
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('Could not save course imagery'))),
+      'image/webp',
+      0.9,
+    ),
   )
   return { ...course, imagery: { ...metadata, image } }
 }
@@ -44,9 +49,16 @@ export async function saveCourse(course) {
 export async function loadCourse(id) {
   const course = await (await storage()).get('courses', id)
   if (!course) return null
+  const imageSource = course.facts?.ledger?.records.find((r) => r.asset === 'imagery')
+  if (imageSource && !permitted(imageSource.id, 'cache'))
+    return removeImagery(course, imageSource.id, imageSource.release)
   if (course.imagery?.image) {
     const { image, ...metadata } = course.imagery
-    const bitmap = await createImageBitmap(image)
+    const bitmap = await createImageBitmap(image).catch(() => null)
+    if (!bitmap)
+      return imageSource
+        ? removeImagery(course, imageSource.id, imageSource.release)
+        : { ...course, imagery: null }
     const canvas = document.createElement('canvas')
     canvas.width = bitmap.width
     canvas.height = bitmap.height
@@ -61,14 +73,14 @@ export async function loadCourse(id) {
 export async function listCourses() {
   const catalog = await (await storage()).getAll('catalog')
   catalog.sort((a, b) => b.updatedAt - a.updatedAt)
-  return Promise.all(catalog.map(async row => ({ ...row, best: await getBest(row.id) })))
+  return Promise.all(catalog.map(async (row) => ({ ...row, best: await getBest(row.id) })))
 }
 
 export async function deleteCourse(id) {
   if (id == null) throw new Error('A course ID is required.')
   const stores = ['catalog', 'courses', 'records']
   const tx = (await storage()).transaction(stores, 'readwrite')
-  await Promise.all([...stores.map(name => tx.objectStore(name).delete(id)), tx.done])
+  await Promise.all([...stores.map((name) => tx.objectStore(name).delete(id)), tx.done])
   volatileRecords.delete(id)
   // The independent coaching store may be blocked even after deleting the
   // course. Keep the explicit clear-history action available for retries.

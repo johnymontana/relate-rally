@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "region": "Turini",
+  "bounds": [
+    7.35,
+    43.944,
+    7.44,
+    44.014
+  ],
+  "crs": "OGC:CRS84",
+  "heightUnit": "m",
+  "verticalDatum": null,
+  "layers": [
+    {
+      "id": "network",
+      "schema": 1,
+      "sources": [
+        "roads",
+        "presets"
+      ],
+      "bounds": [
+        7.35,
+        43.944,
+        7.44,
+        44.014
+      ],
+      "bytes": 68891,
+      "decoded": 240886,
+      "sha256": "74daf9bf9539240e397a50d5edd0f122b88c25126dbd66e64a6720dd389ddd66",
+      "decodedHash": "1e7333c9de7badcd8ae06def07af720c895cb441bc56db7d77f87652fa0dc08a"
+    },
+    {
+      "id": "terrain",
+      "schema": 1,
+      "sources": [
+        "dem"
+      ],
+      "bounds": [
+        7.35,
+        43.944,
+        7.44,
+        44.014
+      ],
+      "bytes": 6013249,
+      "decoded": 20540406,
+      "sha256": "e57bc561e0f37c5fd7c711040b54142b3638fe267d758d73ba191d3a0b73d7b2",
+      "decodedHash": "e5ccec122d7b449f9f7d1c0b4fd49960c72e916e5ce8c9b98ecb52efeae53a17",
+      "grid": {
+        "width": 7200,
+        "height": 7800,
+        "step": 40,
+        "fineCount": 5673
+      }
+    },
+    {
+      "id": "image",
+      "schema": 1,
+      "sources": [
+        "ortho"
+      ],
+      "bounds": [
+        7.35,
+        43.944,
+        7.44,
+        44.014
+      ],
+      "bytes": 1001774,
+      "decoded": 24960000,
+      "sha256": "f9254388be1bacb15e4e2bc6f4d99625d26ce435981d7b510fef040a9b6d64a9"
+    },
+    {
+      "id": "summit",
+      "schema": 1,
+      "sources": [
+        "topo",
+        "canopy",
+        "places"
+      ],
+      "bounds": [
+        7.3888,
+        43.9761,
+        7.3944,
+        43.9783
+      ],
+      "bytes": 12986,
+      "decoded": 12986,
+      "sha256": "4c23d57da57583632fd80e4dba0c7d2dccd808ae9b5110b7a0683ae5b88f8b85"
+    },
+    {
+      "id": "presets",
+      "schema": 1,
+      "sources": [
+        "presets"
+      ],
+      "bounds": [
+        7.35,
+        43.944,
+        7.44,
+        44.014
+      ],
+      "bytes": 31700,
+      "decoded": 31700,
+      "sha256": "0e031b4be78d79e7425a555759e6e6264610caf8dab471e3209f211e1add1150"
+    }
+  ],
+  "notices": [
+    "Overture Maps / Meta · CDLA Permissive 2.0 · retain agreement",
+    "© IGN · Licence Ouverte 2.0",
+    "© OpenStreetMap contributors · ODbL 1.0 · provide the source database"
+  ],
+  "creditsHash": "a04167ecf8ade0095448f0d422cb0f30dd280b63a818fefd05547e212864d24f",
+  "version": "turini-cae1b2ac6d6bc757"
+}

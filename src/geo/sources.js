@@ -1,3 +1,4 @@
+import { permitted } from './releases.js'
 import { raster } from './index.js'
 import { distance } from './presets.js'
 
@@ -89,7 +90,8 @@ export async function highResolution(bounds, signal) {
 }
 
 export async function imagery(bounds, signal) {
-  if (inRegion(bounds, france)) {
+  const allowed = (id) => ['lookup', 'cache', 'derive'].every((op) => permitted(id, op))
+  if (inRegion(bounds, france) && allowed('IGN BD ORTHO')) {
     const url = ign(bounds, dimensions(bounds, 1, 2048), 'ORTHOIMAGERY.ORTHOPHOTOS', 'image/jpeg')
     const image = await raster(url, bounds, 'IGN BD ORTHO', signal).catch(() => null)
     if (image) {
@@ -100,6 +102,7 @@ export async function imagery(bounds, signal) {
       if (pixel[0] !== pixel[1] || pixel[1] !== pixel[2]) return image
     }
   }
+  if (!allowed('EOxCloudless · Sentinel-2 (2017)')) return null
   const size = dimensions(bounds, 10, 1536)
   const url = 'https://tiles.maps.eox.at/wms?' + new URLSearchParams({
     SERVICE: 'WMS', VERSION: '1.1.1', REQUEST: 'GetMap', LAYERS: 's2cloudless-2017',

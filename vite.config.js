@@ -1,5 +1,7 @@
 import { defineConfig } from 'vite'
+import { verifyPack } from './scripts/region.mjs'
 export default defineConfig({
+  plugins: [{ name: 'verify-regional-pack', apply: 'build', buildStart: verifyPack }],
   optimizeDeps: {
     include: [
       'three',
