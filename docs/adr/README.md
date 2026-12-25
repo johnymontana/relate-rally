@@ -34,6 +34,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0026](ADR/0026.md) | Storage | Freeze offline driving samples and scope comparisons to compatible revisions |
 | [0027](ADR/0027.md) | Simulation | Separate observed surface evidence from the playable material |
 | [0028](ADR/0028.md) | Simulation | Use a common road cross section for pavement, contact and recovery |
+| [0029](ADR/0029.md) | Rendering | Keep one physical footprint for places, wings and courtyards |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 

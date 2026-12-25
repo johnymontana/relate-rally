@@ -1,10 +1,11 @@
+import { placesIn } from './buildings.js'
 import { sampleHeight } from './terrain.js'
 
 // Send only a small local elevation window, never the whole DEM or save.
 export function sightGrid(geo, terrain, buildings) {
-  const target = buildings.find((b) => b.place?.point)
+  const target = buildings.find((b) => placesIn(b).some((p) => p.point))
   if (!target || !terrain?.tiles || terrain.fictional) return
-  const [lon, lat] = target.place.point
+  const [lon, lat] = placesIn(target).find((p) => p.point).point
   const x = (lon - geo.lon) * geo.sx,
     y = (lat - geo.lat) * geo.sz
   const data = new Float32Array(129 * 129)

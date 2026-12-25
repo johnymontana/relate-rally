@@ -247,18 +247,21 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
         .filter(Boolean)
         .join('. '),
     )
-    const building = nearby[0]?.building
+    const building = nearby[0]?.building ?? facts.buildings.find((b) => b.near.includes(s.seq))?.id
     const heightRecord =
       building && facts.ledger?.records.find((r) => r.asset === building && r.field === 'Building height')
     set(
       'height-source',
       heightRecord
         ? 'Building height · ' +
+            (heightRecord.confidence === 'estimated' ? 'estimated ' : '') +
             unit(heightRecord.valueM, 1) +
             ' · ' +
             heightRecord.dataset +
             ' · ' +
-            heightRecord.method
+            heightRecord.method +
+            ' · ' +
+            building
         : '',
     )
     get('previous').disabled = m <= 0

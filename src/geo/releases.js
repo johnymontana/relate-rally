@@ -194,10 +194,19 @@ export function inventory(course, pilot, pack) {
     link('Width', 'sections', 'topo', 'Reviewed M70 carriageway match', 'mapped')
     if (pilot.heights?.length) link('Cover', 'heights', 'canopy', 'Upper median of 8 × 8 cells', 'estimated')
     for (const b of pilot.buildings ?? []) {
-      link('Building height', b.id, 'topo', 'Reviewed IGN footprint height', 'mapped', {
-        valueM: b.height,
-        selection: 'Use the height paired with the selected footprint',
-      })
+      link(
+        'Building height',
+        b.id,
+        b.heightSource ?? 'topo',
+        b.estimate ?? 'Reviewed IGN footprint height',
+        b.estimate ? 'estimated' : 'mapped',
+        {
+          valueM: b.height,
+          selection: b.estimate ?? 'Use the height paired with the selected footprint',
+        },
+      )
+      for (const id of new Set(b.faces?.map((f) => f.part).filter(Boolean)))
+        link('Building part', id, 'topo', 'Reviewed part of ' + b.id, 'confirmed')
       for (const p of b.places ?? (b.place ? [b.place] : []))
         link('Place', p.id, 'places', 'Reviewed containment', 'mapped')
     }

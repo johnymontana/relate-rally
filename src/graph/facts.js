@@ -1,5 +1,7 @@
 // Only compact facts go into IndexedDB. Fractions refer to one directed
 // traversal of the smoothed line, including repeated visits to a coordinate.
+import { placesIn, rings, validRing } from '../geo/buildings.js'
+export { placesIn } from '../geo/buildings.js'
 import { applyProfiles, validateProfile } from '../geo/width.js'
 import { inventory } from '../geo/releases.js'
 import { pinned } from '../geo/region.js'
@@ -135,6 +137,31 @@ export function courseFacts(course, geo, pilot) {
       { id: 'place', source: 'places', method: 'Reviewed footprint containment', confidence: 'mapped' },
     )
   }
+  const parts = []
+  for (const b of pilot?.buildings ?? []) {
+    if (b.estimate)
+      observations.push({
+        id: 'height/' + b.id,
+        source: b.heightSource,
+        method: b.estimate,
+        confidence: 'estimated',
+        field: 'height',
+        subject: b.id,
+        value: b.height,
+        unit: 'm',
+      })
+    for (const id of new Set(b.faces?.map((f) => f.part).filter(Boolean))) {
+      const evidence = 'part/' + id
+      parts.push({ id, building: b.id, evidence })
+      observations.push({
+        id: evidence,
+        source: 'topo',
+        method: 'Reviewed building part',
+        confidence: 'confirmed',
+        subject: id,
+      })
+    }
+  }
   applyProfiles(course, sections, sources, observations)
   const ledger = inventory(course, pilot, course.pack?.version === pinned.version ? pinned : null)
   for (const [source, field] of [
@@ -194,7 +221,7 @@ export function courseFacts(course, geo, pilot) {
     buildings: pilot?.buildings ?? [],
     crossings: pilot?.spatial?.crossings ?? [],
     views: pilot?.spatial?.views ?? [],
-    parts: [],
+    parts,
     stations:
       pilot?.spatial?.stations?.filter((s) => pilot.buildings?.some((b) => b.id === s.building)) ?? [],
   }
@@ -348,7 +375,25 @@ export function validateFacts(facts, id, length, spans) {
   for (const b of facts.buildings) {
     require(observations.has('near') && (!placesIn(b).length || observations.has('place')))
     require(Number.isFinite(b.height) && b.height > 0 && b.ring.length >= 3)
-    for (const [x, y] of b.ring) require(Number.isFinite(x) && Number.isFinite(y))
+    require(rings(b).every(validRing))
+    if (b.estimate) require(observations.has('height/' + b.id))
+    for (const face of b.faces ?? []) {
+      require(rings(face).every(validRing))
+      if (!face.part) continue
+      require(
+        facts.parts.some(
+          (p) =>
+            p.id === face.part && p.building === b.id && byId.get(p.evidence)?.confidence === 'confirmed',
+        ),
+      )
+      require(
+        Number.isFinite(face.height) &&
+          Number.isFinite(face.minHeight) &&
+          face.minHeight >= 0 &&
+          face.height > face.minHeight &&
+          face.height <= 60,
+      )
+    }
     require(!b.distances || b.distances.length === b.near.length)
     b.near.forEach((seq, j) => {
       require(Number.isInteger(seq) && seq >= 0 && seq < facts.sections.length && (!j || seq > b.near[j - 1]))
@@ -362,8 +407,4 @@ export function validateFacts(facts, id, length, spans) {
   for (const p of facts.parts) require(buildings.has(p.building))
   for (const v of facts.views) require(buildings.has(v.building) && [1, -1].includes(v.direction))
   for (const c of facts.crossings) require(validKey(c.bridge) && validKey(c.water))
-}
-
-export function placesIn(building) {
-  return building.places ?? (building.place ? [building.place] : [])
 }

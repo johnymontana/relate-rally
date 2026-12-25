@@ -42,6 +42,7 @@ import {
   storageEstimate,
 } from './graph/index.js'
 import { distance as formatLength, esc, prefs, percentage, surfaceSummary } from './ui.js'
+import { rings } from './geo/buildings.js'
 import { NarrowRoad } from './geo/width.js'
 import { calibrate } from './geo/references.js'
 import { approach, compilePilot, reversePilot } from './geo/m70.js'
@@ -761,8 +762,11 @@ export function mountBuilder(root, onSelect) {
       el('proximity').textContent =
         buildings.length + ' mapped building' + (buildings.length === 1 ? '' : 's') + ' within 100 m'
       for (const b of buildings) {
-        if (b.place) continue
-        L.polygon(b.ring.map(latLng), { color: '#fff', weight: 1, fillOpacity: 0.35 })
+        if (b.id === landmarks[0]?.id) continue
+        L.polygon(
+          rings(b).map((r) => r.map(latLng)),
+          { color: '#fff', weight: 1, fillOpacity: 0.35 },
+        )
           .bindTooltip('IGN building · ' + Math.round(Math.min(...b.distances)) + ' m from centreline')
           .addTo(overlay)
       }
@@ -772,18 +776,31 @@ export function mountBuilder(root, onSelect) {
     const place = landmarks[0]
     if (!place) return
     const feature = buildings.find((b) => b.id === place.id)
-    const marker = L.polygon(feature.ring.map(latLng), {
-      color: '#ffd466',
-      weight: 3,
-      fillOpacity: 0.65,
-    }).addTo(overlay)
+    const marker = L.polygon(
+      rings(feature).map((r) => r.map(latLng)),
+      {
+        color: '#ffd466',
+        weight: 3,
+        fillOpacity: 0.65,
+      },
+    ).addTo(overlay)
     const closest = Number.isFinite(place.distanceM)
       ? ' · ' + Math.round(place.distanceM) + ' m from centreline at closest'
       : ''
-    marker.bindTooltip(esc(place.name))
+    marker.bindTooltip(
+      landmarks
+        .filter((p) => p.id === feature.id)
+        .map((p) => esc(p.name))
+        .join(' · '),
+    )
     el('landmark').hidden = false
     el('landmark').textContent =
-      'Locate Les Chamois · ' + formatLength(place.start) + '–' + formatLength(place.end)
+      'Locate ' +
+      (place.id === 'BATIMENT0000000328055978' ? 'Les Chamois' : place.name) +
+      ' · ' +
+      formatLength(place.start) +
+      '–' +
+      formatLength(place.end)
     el('landmark').onclick = () => {
       const station = draft.facts.stations.find((s) => s.building === feature.id && s.place === place.place)
       inspector.seek(station ? station.at * draft.length : (place.start + place.end) / 2)
