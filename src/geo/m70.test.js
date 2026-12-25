@@ -1,0 +1,195 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import init from '@relate/relate-wasm'
+import { decodeNetwork, prepareNetwork } from './network.js'
+import { decodeTurini, sampleHeight } from './terrain.js'
+import { planCourse } from '../graph/planner.js'
+import { reverseSurfaces } from '../graph/course.js'
+import { openStage } from '../graph/stage.js'
+import { record } from '../graph/storage.js'
+import { Drive, project, Road } from '../drive.js'
+import { distance } from './presets.js'
+import { approach, compilePilot, occupied, reversePilot } from './m70.js'
+import { forestTrees, shell } from '../summit.js'
+import pack from './m70.json' with { type: 'json' }
+
+const wasm = new URL(import.meta.resolve('@relate/relate-wasm/relate_bg.wasm'))
+await init({ module_or_path: await readFile(wasm) })
+const file = async (name) => new Blob([await readFile(new URL('../../public/geo/' + name, import.meta.url))])
+const terrain = await decodeTurini(await file('turini.dem'))
+const ways = await decodeNetwork(await file('roads.json.gz'))
+function selection([w, s, e, n]) {
+  const ring = [
+    [w, s],
+    [w, n],
+    [e, n],
+    [e, s],
+  ]
+  const course = planCourse(prepareNetwork(ways, ring, terrain), terrain, {
+    surface: 'asphalt',
+    elevation: 'uphill',
+  })
+  const geo = project(course.route)
+  return { ...course, geo, points: geo.points, id: 'pilot-' + w, pilot: compilePilot(course, geo, pack) }
+}
+const course = selection(approach)
+const hotel = 'BATIMENT0000000328055978'
+function open(t, course, previous) {
+  const g = openStage(course, previous)
+  t.after(g.close)
+  return g
+}
+
+test('two real planner selections have different lines and one summit landmark each', (t) => {
+  const shorter = selection([7.386, ...approach.slice(1)])
+  assert.ok(course.length - shorter.length > 150)
+  assert.notDeepEqual(course.route[0], shorter.route[0])
+  for (const c of [course, shorter]) {
+    const graph = open(t, c)
+    const baseline = open(t, { ...c, pilot: null })
+    assert.equal(baseline.geography, null)
+    assert.deepEqual(graph.points, baseline.points)
+    assert.deepEqual(graph.profile(), baseline.profile())
+    assert.deepEqual(graph.splits, baseline.splits)
+    const { sections, landmarks, buildings } = graph.geography
+    assert.equal(landmarks.length, 1)
+    assert.equal(landmarks[0].id, hotel)
+    assert.match(landmarks[0].name, /Les Chamois/)
+    assert.equal(buildings.filter((b) => b.id === hotel).length, 1)
+    const b = buildings.find((b) => b.id === hotel)
+    assert.ok(occupied([b], ...b.place.point))
+    assert.equal(sections[0].start, 0)
+    assert.equal(sections.at(-1).end, graph.length)
+    sections.forEach((s, i) => {
+      assert.equal(s.seq, i)
+      if (i) assert.equal(s.start, sections[i - 1].end)
+      assert.ok(s.end > s.start && s.end - s.start <= 40.01)
+    })
+    assert.ok(sections.some((s) => s.cover === 'forest'))
+    assert.ok(sections.some((s) => s.cover === 'open'))
+  }
+})
+
+test('M70 mapped width at 20 stations, independent IGN road position controls and summit opening', (t) => {
+  const graph = open(t, course)
+  const road = new Road(graph, course.surface)
+  const normal = new Road(open(t, { ...course, pilot: null }), course.surface)
+  // These are checks of the field transfer, not independent width surveys.
+  for (let s = 25; s < 1000; s += 50) {
+    assert.equal(road.at(s).width * 2, 5.5)
+    assert.equal(normal.at(s).width * 2, 7.2)
+  }
+  const { lon, lat, sx, sz } = course.geo
+  // Independent BD TOPO nearest centreline points, never used to fit the OSM line.
+  const controls = [
+    [25, 7.3842016, 43.98013],
+    [75, 7.3847255, 43.980044],
+    [175, 7.3857774, 43.9796579],
+    [325, 7.3872367, 43.9803738],
+    [425, 7.3876662, 43.9796759],
+    [575, 7.3874848, 43.9784784],
+    [625, 7.3881091, 43.9784796],
+    [725, 7.3890447, 43.9789728],
+    [875, 7.3904347, 43.9784325],
+    [975, 7.3911792, 43.9777636],
+  ]
+  for (const [s, x, y] of controls) {
+    const p = road.at(s)
+    assert.ok(distance([lon + p.x / sx, lat - p.z / sz], [x, y]) < 2.5, 'control ' + s)
+  }
+  assert.ok(graph.geography.sections.some((s) => s.cover === 'open' && Math.abs(s.start - 928) < 3))
+  assert.ok(Math.abs(road.widths[1].m - 1006) < 3)
+  assert.equal(road.at(1020).width, 3.6)
+  for (const [model, off] of [
+    [road, true],
+    [normal, false],
+  ]) {
+    const car = new Drive(model)
+    car.reset(75)
+    car.d = 2.6
+    car.step({ gas: 0, brake: 0, side: 0 }, 1 / 120)
+    assert.equal(car.off, off)
+    assert.ok(Math.abs(car.d) <= model.widthAt(car.s) - 0.32)
+  }
+})
+
+test('both orientations rebuild the same physical features and preserve their own records', async (t) => {
+  const graph = open(t, course)
+  const a = new Road(graph, course.surface)
+  const reversed = {
+    ...course,
+    id: course.id + '-reverse',
+    pilot: reversePilot(course.pilot),
+    points: project(course.route.slice().reverse()).points,
+    surfaceSpans: reverseSurfaces(course.surfaceSpans),
+  }
+  const reverse = open(t, reversed)
+  const b = new Road(reverse, course.surface)
+  assert.equal(reverse.geography.landmarks[0].id, hotel)
+  for (let f = 0; f <= 1; f += 0.001)
+    assert.ok(Math.abs(a.widthAt(f * a.length) - b.widthAt((1 - f) * b.length)) < 0.002)
+  assert.deepEqual(reversePilot(reversed.pilot).buildings, course.pilot.buildings)
+  for (const [c, g, time] of [
+    [course, graph, 81],
+    [reversed, reverse, 85],
+  ]) {
+    assert.equal(await g.finish(time, [30, 55]), true)
+    const reopened = open(t, structuredClone(c), await record(c.id))
+    assert.equal(reopened.best, time)
+    assert.deepEqual(reopened.bestSplits, [30, 55])
+    assert.deepEqual(reopened.geography, g.geography)
+  }
+})
+
+test('optional layers fail independently and unrelated or simulated roads stay on the base path', (t) => {
+  assert.equal(compilePilot({ ...course, fictional: true }, course.geo, pack), null)
+  assert.equal(compilePilot({ ...course, ways: [{ id: 123 }] }, course.geo, pack), null)
+  assert.equal(compilePilot(course, course.geo, null), null)
+  for (const missing of ['buildings', 'heights']) {
+    const pilot = compilePilot(course, course.geo, { ...pack, [missing]: undefined })
+    const g = open(t, { ...course, pilot })
+    assert.equal(new Road(g, course.surface).widthAt(30), 2.75)
+    if (missing === 'buildings') assert.deepEqual(g.geography.landmarks, [])
+    else assert.ok(g.geography.sections.every((s) => s.cover === 'unknown'))
+  }
+})
+
+test('the summit scene uses unique grounded footprints and excludes canopy from the pavement', (t) => {
+  const g = open(t, course)
+  const { geo } = course
+  const road = new Road(g, course.surface)
+  const { buildings } = g.geography
+  assert.equal(buildings.length, new Set(buildings.map((b) => b.id)).size)
+  function ground(x, z) {
+    const y = sampleHeight(terrain, geo.lon + x / geo.sx, geo.lat - z / geo.sz) - geo.alt
+    let d = Infinity,
+      width = 0
+    for (const p of road.samples) {
+      const gap = (x - p.x) ** 2 + (z - p.z) ** 2
+      if (gap < d) {
+        d = gap
+        width = road.widthAt(p.d)
+      }
+    }
+    return { y, d: Math.sqrt(d), width }
+  }
+  for (const b of buildings) {
+    const ring = b.ring.map(([x, y]) => [(x - geo.lon) * geo.sx, (geo.lat - y) * geo.sz])
+    const { walls, roof, top } = shell(ring, ground, b.height)
+    walls.computeBoundingBox()
+    for (const [x, z] of ring) {
+      const { y } = ground(x, z)
+      assert.ok(walls.boundingBox.min.y < y && top > y)
+    }
+    walls.dispose()
+    roof.dispose()
+  }
+  const trees = forestTrees(g.geography, geo, ground)
+  assert.ok(trees.length > 0)
+  for (const { x, z, width } of trees) {
+    const p = ground(x, z)
+    assert.ok(p.d >= p.width + width / 2 + 1)
+    assert.equal(occupied(buildings, geo.lon + x / geo.sx, geo.lat - z / geo.sz, width / 2), false)
+  }
+})

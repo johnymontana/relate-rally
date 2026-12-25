@@ -42,6 +42,8 @@ In the Vercel project, track `vercel-production` under **Settings → Environmen
 
 Relate loads all eligible mapped roads in the selected area. Cypher searches for connected routes, compares both directions and ranks candidates by how closely they meet your preferences. The preview shows the result, highlights partial matches and reports how many road links and candidate routes Relate considered. A course may cross several surfaces. The race changes tyre grip, road texture and dust as you cross each boundary.
 
+**Try M70 ascent** selects an editable area near Col de Turini and switches **Summit detail** on. Select **Generate course** to plan a new climb. In the preview, locate Les Chamois on the map and check the mapped road width and estimated forest opening. Use **Reverse** to approach from the other side. To compare the same selection, choose **Edit course** and switch **Summit detail** off. Saving keeps the chosen version playable offline. See [pilot coverage and limitations](docs/m70.md).
+
 Check the elevation profile and data sources, reverse the direction if desired, then name the course and select **Save & select**. Custom courses and best times are local to the current browser and origin. Clearing site storage removes them. Courses can be removed under Saved.
 
 **Garage** lets you rotate the car and zoom with a pinch or scroll. Choose Works **Shortest Path**, Alpine **Spanning Tree** or Tarmac **Euler Circuit**. The fictional Relate and Neo4j liveries highlight each graph on the hood. The choice carries into the next race. The three variants share one chassis with different suspension heights, tires, bodywork, mass and surface grip. The fixed main-menu illustration is separate from the rendered race.

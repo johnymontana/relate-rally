@@ -33,6 +33,12 @@ export class Road {
     this.surfaceSpans = graph.surfaceSpans?.length ? graph.surfaceSpans : [{ surface, end: 1 }]
     // Keep the shoulder and barrier geometry continuous across material changes.
     this.width = surface === 'asphalt' ? 3.6 : 3.25
+    this.geography = graph.geography
+    this.widths = []
+    for (const section of this.geography?.sections ?? []) {
+      const width = section.width ? section.width / 2 : this.width
+      if (width !== this.widths.at(-1)?.width) this.widths.push({ m: section.start, width })
+    }
     const pts = graph.points
     let d = 0
     this.samples = pts.map(({ x, y, z }, i) => {
@@ -43,6 +49,24 @@ export class Road {
         slope = Math.atan2(b.y - a.y, Math.hypot(b.x - a.x, b.z - a.z))
       return { x, y, z, d, h, slope }
     })
+  }
+  // Half-width in metres. A short symmetric taper prevents a step at
+  // the edge of mapped coverage and behaves identically in reverse.
+  widthAt(m) {
+    if (!this.widths.length) return this.width
+    let width = this.widths[0].width
+    for (let i = 1; i < this.widths.length; i++) {
+      const next = this.widths[i]
+      const radius = Math.min(
+        6,
+        (next.m - this.widths[i - 1].m) / 2,
+        ((this.widths[i + 1]?.m ?? this.length) - next.m) / 2,
+      )
+      if (m <= next.m - radius) break
+      if (m < next.m + radius) return blend(width, next.width, (m - next.m + radius) / (2 * radius))
+      width = next.width
+    }
+    return width
   }
   surfaceAt(m) {
     // Spans from Relate end at fractions of the final, smoothed race distance.
@@ -73,6 +97,7 @@ export class Road {
       z: blend(a.z, b.z, f) - ext * Math.cos(h),
       h,
       slope,
+      width: this.widthAt(m),
       surface: this.surfaceAt(m),
       curvature: wrap(b.h - a.h) / (b.d - a.d || 1),
     }
@@ -305,8 +330,9 @@ export class Drive {
     this.s = clamp(this.s + (dt * along) / clamp(1 - this.d * p.curvature, 0.65, 1.35), 0, road.length)
     this.d += dt * (this.u * Math.sin(delta) + this.v * Math.cos(delta))
     this.impact = Math.max(0, this.impact - dt * 3)
-    this.off = Math.abs(this.d) > road.width - 0.87
-    const wall = road.width - 0.32
+    const width = road.widthAt(this.s)
+    this.off = Math.abs(this.d) > width - 0.87
+    const wall = width - 0.32
     if (Math.abs(this.d) > wall) {
       const side = Math.sign(this.d)
       const hit = Math.abs(this.u * Math.sin(delta) + this.v * Math.cos(delta))

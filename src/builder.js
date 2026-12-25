@@ -31,6 +31,8 @@ import { turiniRoads } from './geo/presets.js'
 import { reverseSurfaces } from './graph/course.js'
 import { listCourses, deleteCourse, saveCourse, loadCourse, buildGraph } from './graph/index.js'
 import { distance as formatLength, esc, prefs, percentage, surfaceSummary } from './ui.js'
+import { approach, compilePilot, reversePilot } from './geo/m70.js'
+import summit from './geo/m70.json' with { type: 'json' }
 import './builder.css'
 
 const icon = (shape) => createElement(shape, { 'aria-hidden': true, width: 18, height: 18 }).outerHTML
@@ -253,6 +255,10 @@ export function mountBuilder(root, onSelect) {
             <button data-done>${icon(Check)} Finish</button>
           </div>
           <div data-options role="group" aria-label="Course preferences">
+            <div class="rrb-pilot">
+              <button data-approach title="Choose the M70 approach area and climb preferences">Try M70 ascent ${icon(ChevronRight)}</button>
+              <button data-pilot aria-pressed="false">Summit detail · Off</button>
+            </div>
             <div class="rrb-preferences">${preferenceMarkup()}</div>
             <div class="rrb-fit"><p>Find the closest match in this area.</p>
               <button data-reset aria-label="Reset preferences">${icon(RotateCcw)} Reset</button>
@@ -277,6 +283,13 @@ export function mountBuilder(root, onSelect) {
             </linearGradient></defs>
             <polygon fill="url(#rrb-height)"/><polyline stroke-width="2" stroke="#ff474c" fill="none"/>
           </svg>
+          <div class="rrb-evidence" data-evidence hidden>
+            <h3>Turini · Local evidence</h3>
+            <p data-width></p>
+            <p data-cover></p>
+            <button data-landmark hidden></button>
+            <small data-provenance></small>
+          </div>
           <div class="rrb-attribution">
             <div data-network>${icon(Network)} <span></span></div>
             <p data-source></p>
@@ -332,6 +345,24 @@ export function mountBuilder(root, onSelect) {
       surface: el('surface').value,
       difficulty: el('difficulty').value,
     }
+  }
+  function togglePilot(enabled) {
+    el('pilot').setAttribute('aria-pressed', String(enabled))
+    el('pilot').textContent = 'Summit detail · ' + (enabled ? 'On' : 'Off')
+  }
+  el('pilot').onclick = () => togglePilot(el('pilot').getAttribute('aria-pressed') !== 'true')
+  el('approach').onclick = () => {
+    const [w, s, e, n] = approach
+    select({
+      name: 'M70 · Col de Turini',
+      location: localPlaces[0].location,
+      bounds: L.latLngBounds([s, w], [n, e]),
+    })
+    el('reset').click()
+    el('surface').value = 'asphalt'
+    el('elevation').value = 'uphill'
+    refreshChoices()
+    togglePilot(true)
   }
   el('options').onchange = refreshChoices
   el('reset').onclick = () => {
@@ -659,9 +690,59 @@ export function mountBuilder(root, onSelect) {
     $('.rrb-profile polyline').setAttribute('points', line)
     $('.rrb-profile polygon').setAttribute('points', '0,54 ' + line + ' 300,54')
     fit(drawRoute(overlay, draft.route))
+    const geography = profile.geography
+    el('evidence').hidden = !profile.requested
+    if (!profile.requested) return
+    el('landmark').hidden = true
+    el('cover').textContent = el('provenance').textContent = ''
+    if (!geography) {
+      el('width').textContent = 'This route misses the mapped M70 approach. Using standard detail.'
+      return
+    }
+    const { sections, landmarks, buildings } = geography
+    const mapped = sections.filter((s) => s.width)
+    const meters = mapped.reduce((total, s) => total + s.end - s.start, 0)
+    el('width').textContent =
+      'IGN BD TOPO · ' +
+      summit.width +
+      ' m mapped width over ' +
+      formatLength(meters) +
+      (meters < draft.length - 1 ? ' · standard width elsewhere' : '')
+    const opening = sections.find((s, i) => s.cover === 'open' && sections[i - 1]?.cover === 'forest')
+    el('cover').textContent = opening
+      ? 'LiDAR · estimated forest opening at ' + formatLength(opening.start)
+      : 'No confirmed forest opening in this direction.'
+    const place = landmarks[0]
+    if (!place) return
+    const feature = buildings.find((b) => b.id === place.id)
+    const marker = L.polygon(feature.ring.map(latLng), {
+      color: '#ffd466',
+      weight: 3,
+      fillOpacity: 0.65,
+    }).addTo(overlay)
+    marker.bindTooltip(esc(place.name))
+    el('landmark').hidden = false
+    el('landmark').textContent =
+      'Locate Les Chamois · ' + formatLength(place.start) + '–' + formatLength(place.end)
+    el('landmark').onclick = () => {
+      fit(marker.getBounds())
+      marker.openTooltip()
+    }
+    el('provenance').textContent =
+      place.name +
+      ' · nearby sections · IGN footprint ' +
+      place.id +
+      ' · Overture Places / Meta · ' +
+      geography.sourceDate
   }
   el('reverse').onclick = () => {
     draft.route.reverse()
+    if (draft.pilot) {
+      draft.pilot = reversePilot(draft.pilot)
+      const reverse = (s) => ({ ...s, start: draft.length - s.end, end: draft.length - s.start })
+      for (const field of ['sections', 'landmarks'])
+        profile.geography[field] = profile.geography[field].map(reverse).reverse()
+    }
     draft.surfaceSpans = reverseSurfaces(draft.surfaceSpans)
     const { match } = draft
     match.elevation = { uphill: 'downhill', downhill: 'uphill' }[match.elevation] || match.elevation
@@ -698,17 +779,28 @@ export function mountBuilder(root, onSelect) {
       onProgress('Building the stage in Relate…')
       const { project } = await import('./drive.js')
       if (signal.aborted) return
+      const geo = project(data.route)
+      const requested = el('pilot').getAttribute('aria-pressed') === 'true'
+      const pilot = requested ? compilePilot(data, geo, summit) : null
+      // Horizontal source spans belong to planning only.
+      delete data.ways
       const graph = await buildGraph({
         id,
         name,
         surface: data.surface,
         surfaceSpans: data.surfaceSpans,
-        points: project(data.route).points,
+        points: geo.points,
+        pilot,
       })
       try {
         if (signal.aborted) return
-        profile = { ...graph.profile(), heights: graph.points.map((p) => p.y) }
-        draft = { ...data, name, location, id, polygon, length: graph.length }
+        profile = {
+          ...graph.profile(),
+          geography: graph.geography,
+          requested,
+          heights: graph.points.map((p) => p.y),
+        }
+        draft = { ...data, name, location, id, polygon, length: graph.length, ...(pilot && { pilot }) }
       } finally {
         graph.close()
       }

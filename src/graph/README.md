@@ -70,3 +70,15 @@ After recording the time, the game opens an analysis transaction in the same sta
 Cypher ranks sections by impacts, resets, time off the road, wheel lock, wheelspin and steering corrections. A correction counts when the steering input crosses from over 25% in one direction to over 25% in the other. The report can suggest a braking point from a clean pass through the same turn or identify a repeated impact within 30 metres. The game rolls back the transaction after reading the results. Timing data stays in the stage graph.
 
 The separate `relate-rally-coaching` IndexedDB database stores up to eight completed runs per stage in `history`, keyed by stage ID. Each entry contains the total time, control setup and section summaries. The results panel compares the current run with the previous fastest and lists recent setups in reverse chronological order. Raw inputs and sensor readings are discarded. With storage unavailable, the current run can still produce a report. **Clear coaching history** removes all stored coaching entries for this browser and origin. It preserves saved stages and personal bests.
+
+## M70 pilot
+
+[Proposed ADR 0020](../../docs/adr/ADR/0020.md) adds an optional subgraph on stage creation. The [planner](planner.js) returns the ordered winning way IDs and their end distances. The [compiler](../geo/m70.js) converts them to local section fractions. The preview and race both run [these queries](geography.js) against saved evidence. No section edges participate in the driving point traversal.
+
+```cypher
+MATCH (r:RoadSection)-[:PASSES_NEAR]->(b:Building)-[:CONTAINS]->(p:Place)
+RETURN b.key AS id, p.name AS name, min(r.start) AS start, max(r.end) AS end
+ORDER BY start
+```
+
+The inspector highlights the footprint and reports the first and last nearby sections. These bounds can include gaps in proximity. The renderer resolves the same key once. A section's width is the full mapped width in metres or null for the course default. The existing surface and timing relations are unchanged.

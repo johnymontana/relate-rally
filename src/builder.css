@@ -811,3 +811,37 @@
     border-top: 1px solid var(--stroke);
   }
 }
+
+.rrb-pilot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: var(--gap);
+}
+.rrb-pilot button,
+.rrb-evidence button {
+  min-height: 40px;
+  border: 1px solid var(--stroke);
+  padding: 6px 9px;
+  font-size: 14px;
+  flex: 1 1 auto;
+}
+.rrb-pilot button[aria-pressed=true] {
+  background: #57dfaf18;
+  border-color: #57dfaf8c;
+  color: #7aedc3;
+}
+.rrb-evidence {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-left: 3px solid #ffd466;
+  background: #ffffff09;
+}
+.rrb-evidence button {
+  color: #ffd466;
+}
+.rrb-evidence small {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
