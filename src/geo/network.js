@@ -130,7 +130,7 @@ export function prepareNetwork(ways, ring, terrain) {
   function node([lon, lat], key) {
     if (key !== undefined && ids.has(key)) return ids.get(key)
     const id = nodes.length
-    nodes.push({ id, lon, lat, elevation: sampleHeight(terrain, lon, lat) })
+    nodes.push({ id, key, lon, lat, elevation: sampleHeight(terrain, lon, lat) })
     if (key !== undefined) ids.set(key, id)
     return id
   }
@@ -164,6 +164,7 @@ export function prepareNetwork(ways, ring, terrain) {
           climb,
           descent,
           wayId: way.wayId,
+          level: way.level,
           startFraction,
           endFraction,
           name: way.name || 'Rally stage',

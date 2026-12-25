@@ -1,7 +1,6 @@
 import * as T from 'three'
-import { forecourt, blocked, coverSample } from './geo/cover.js'
-import { rings, occupied } from './geo/buildings.js'
-import { inside } from './geo/roads.js'
+import { blocked, coverSample } from './geo/cover.js'
+import { rings } from './geo/buildings.js'
 import { canvasTexture } from './graphics.js'
 
 function facade(landmark) {
@@ -166,10 +165,6 @@ export function summitScene(scene, road, geo, land, maps) {
   if (!pack?.bounds && !pack?.buildings?.length) return null
   const buildings = pack.buildings ?? []
   const coords = ({ x, z }) => [geo.lon + x / geo.sx, geo.lat - z / geo.sz]
-  const paved = (p) => {
-    const [x, y] = coords(p)
-    return x >= 7.3908 && x <= 7.392 && y >= 43.97686 && y <= 43.97831 && inside([x, y], forecourt)
-  }
   if (buildings.length) {
     const wall = facade(false)
     const roof = new T.MeshLambertMaterial({ color: 0x584f4d, side: T.DoubleSide })
@@ -183,7 +178,7 @@ export function summitScene(scene, road, geo, land, maps) {
       lodge(scene, b, geo, land, pitched ? facade(true) : wall, roof, pitched, signed)
     }
   }
-  const trees = forestTrees(pack, geo, land.ground)
+  const trees = forestTrees(pack, geo, land.ground).filter((t) => !land.mask.hit(t, t.width / 2 + 1, t, null))
   if (trees.length) {
     const mesh = new T.InstancedMesh(
       new T.PlaneGeometry(1, 1),
@@ -209,8 +204,6 @@ export function summitScene(scene, road, geo, land, maps) {
     scene.add(mesh)
   }
   return {
-    paved,
-    apron: (p) => paved(p) || occupied(buildings, ...coords(p), 2),
     covered: (p, margin = 6) => {
       const [x, y] = coords(p)
       if (pack.bounds) {

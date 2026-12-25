@@ -1,53 +1,12 @@
 import { materials as roadMaterials } from './materials.js'
 import { summitScene } from './summit.js'
 import * as T from 'three'
-import { sampleHeight } from './geo/terrain.js'
+import { earth } from './geo/ground.js'
+import { trackRows } from './geo/occupancy.js'
 import { texture, canvasTexture, low } from './graphics.js'
-import { blend, clamp, wrap, lateralPoint } from './drive.js'
+import { clamp, wrap, lateralPoint } from './drive.js'
 
-// Road cuts only affect the rendered embankment. Preserve the DEM itself
-// and original geographic registration for future course edits.
-function earth(road, course, geo) {
-  const { sx, sz, lon, lat, alt } = geo
-  const cells = new Map(),
-    key = (i, j) => i * 100000 + j
-  const samples = []
-  for (let m = -25; m <= road.length + 40; m += 2.25) {
-    const p = road.at(m)
-    samples.push(p)
-    const i = Math.floor(p.x / 18),
-      j = Math.floor(p.z / 18)
-    for (let a = i - 1; a <= i + 1; a++)
-      for (let b = j - 1; b <= j + 1; b++) {
-        const k = key(a, b)
-        if (!cells.has(k)) cells.set(k, [])
-        cells.get(k).push(p)
-      }
-  }
-  function ground(x, z) {
-    const raw = sampleHeight(course.terrain, lon + x / sx, lat - z / sz) - alt
-    const bucket = cells.get(key(Math.floor(x / 18), Math.floor(z / 18)))
-    if (!bucket) return { y: raw, d: 30, width: road.width }
-    let min = Infinity,
-      p
-    for (const q of bucket) {
-      const dd = (q.x - x) ** 2 + (q.z - z) ** 2
-      if (dd < min) {
-        min = dd
-        p = q
-      }
-    }
-    const d = Math.sqrt(min)
-    const y = p.y + Math.tan(p.slope) * ((x - p.x) * Math.sin(p.h) - (z - p.z) * Math.cos(p.h))
-    const offset = (x - p.x) * Math.cos(p.h) + (z - p.z) * Math.sin(p.h)
-    const width = (offset < 0 ? p.left : p.right) + Math.max(0, p.shoulder - 0.8)
-    const t = clamp((d - width - 1.65) / 6.8, 0, 1)
-    return { d, width, y: blend(y + p.bank * offset - 0.11, raw, t * t * (3 - 2 * t)) }
-  }
-  return { ground, samples }
-}
-
-function landscape(scene, road, geo, course, land, maps, summit, reduced) {
+function landscape(scene, road, geo, course, land, maps, reduced) {
   const sat = course.imagery && new T.CanvasTexture(course.imagery.canvas)
   const material = new T.MeshLambertMaterial({ map: maps.ground, vertexColors: true })
   if (sat) {
@@ -82,22 +41,39 @@ function landscape(scene, road, geo, course, land, maps, summit, reduced) {
   }
   // Blend the parking apron into the terrain mesh without creating
   // coplanar polygons, changing the DEM or adding drivable branches.
-  if (summit && maps.asphalt) {
+  if (land.mask.painted && maps.asphalt) {
     const aerial = material.onBeforeCompile
     material.onBeforeCompile = (shader) => {
       aerial.call(material, shader)
       shader.uniforms.pavement = { value: maps.asphalt }
+      // Illustrative bays in the two open strips of the IGN summit apron.
+      // Anchor paint to the survey frame, independent of the direction of travel.
+      shader.uniforms.lotOrigin = {
+        value: new T.Vector2((7.3916 - geo.lon) * geo.sx, (geo.lat - 43.97757) * geo.sz),
+      }
       shader.vertexShader =
-        'attribute float paved; varying float apron;\n' +
-        shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\napron=paved;')
+        'attribute vec2 paved; varying vec2 apron; varying vec2 lot; uniform vec2 lotOrigin;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\napron=paved; lot=(position.xz-lotOrigin)*vec2(1.,-1.);',
+        )
       shader.fragmentShader =
-        'uniform sampler2D pavement; varying float apron;\n' +
+        'uniform sampler2D pavement; varying vec2 apron; varying vec2 lot;\n' +
         shader.fragmentShader.replace(
           '#include <color_fragment>',
           `
           #include <color_fragment>
-          if (apron > 0.) diffuseColor.rgb = mix(diffuseColor.rgb,
-            texture2D(pavement,vMapUv).rgb*.75, smoothstep(.15,.8,apron));
+          float distanceToStripe=abs(mod(lot.y+1.3,2.6)-1.3);
+          float aa=max(.02, fwidth(lot.y)*.5);
+          float paint=1.-smoothstep(.045-aa,.065+aa,distanceToStripe);
+          if (apron.x > 0.) {
+            diffuseColor.rgb = mix(diffuseColor.rgb,texture2D(pavement,vMapUv).rgb*.75,
+              smoothstep(.15,.8,apron.x));
+            bool south=lot.y < -18. && lot.y > -49. && abs(lot.x-13.+lot.y*.12)<2.35;
+            bool north=lot.y > 32. && lot.y < 60. && abs(lot.x-7.)<2.35;
+            if(south || north) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.76,.74,.64),
+              paint*smoothstep(.72,1.,apron.y)*.7*(1.-smoothstep(.4,1.3,aa)));
+          }
         `,
         )
     }
@@ -129,7 +105,7 @@ function landscape(scene, road, geo, course, land, maps, summit, reduced) {
     const pos = geom.attributes.position,
       uv = geom.attributes.uv
     const color = new Float32Array(pos.count * 3)
-    const apron = summit && new Float32Array(pos.count)
+    const apron = land.mask.painted && new Float32Array(pos.count * 2)
     for (let k = 0; k < pos.count; k++) {
       const i = (k % (res + 3)) - 1,
         j = Math.floor(k / (res + 3)) - 1
@@ -141,10 +117,15 @@ function landscape(scene, road, geo, course, land, maps, summit, reduced) {
       uv.setXY(k, px / 8, pz / 8 + y / 9)
       const a = clamp((d - width - 1) / 6, 0, 1)
       basis.setRGB(0.68 + 0.06 * a, 0.52 + 0.36 * a, 0.45 + 0.39 * a)
-      if (summit?.paved({ x: px, z: pz })) apron[k] = 1
+      if (apron) {
+        const point = { x: px, z: pz }
+        const area = land.mask.material(point)
+        if (area) apron[k * 2] = 1
+        if (area?.id === 'ign/turini/forecourt' && d > width + 1) apron[k * 2 + 1] = 1
+      }
       basis.toArray(color, 3 * k)
     }
-    if (apron) geom.setAttribute('paved', new T.BufferAttribute(apron, 1))
+    if (apron) geom.setAttribute('paved', new T.BufferAttribute(apron, 2))
     geom.setAttribute('color', new T.BufferAttribute(color, 3))
     geom.computeVertexNormals()
     geom.computeBoundingSphere()
@@ -160,19 +141,13 @@ function landscape(scene, road, geo, course, land, maps, summit, reduced) {
   }
 }
 
-function track(scene, road, maps) {
+function track(scene, road, maps, mask) {
   const surfaces = [...new Set(road.surfaceSpans.map(({ surface }) => surface))]
   const paved = surfaces.includes('asphalt')
   // Insert an exact mesh row at each change so the visible surface, lane
   // markings and tire grip agree, even for sections shorter than a mesh step.
-  const distances = new Set(road.surfaceSpans.slice(0, -1).map(({ end }) => end * road.length))
-  for (let m = -24; m < road.length + 38; m += 1.5) distances.add(m)
-  for (const { start, end } of road.tapers) {
-    distances.add(start)
-    distances.add(end)
-  }
-  const rows = [...distances].sort((a, b) => a - b).map((m) => ({ ...road.at(m), m }))
-  function strip(crossSection, material, repeat, asphaltOnly = false) {
+  const rows = trackRows(road)
+  function strip(crossSection, material, repeat, asphaltOnly = false, verge = 0) {
     const deck = Array.isArray(material)
     const xyz = [],
       uv = [],
@@ -181,6 +156,8 @@ function track(scene, road, maps) {
     for (let i = 0; i < rows.length; i++) {
       const p = rows[i]
       const section = crossSection(p)
+      const opening =
+        verge && mask.painted && mask.apron(lateralPoint(p, verge * ((verge < 0 ? p.left : p.right) + 0.75)))
       const surface = rows[i - 1]?.surface ?? p.surface
       const indices = groups[deck ? surfaces.indexOf(surface) : 0]
       for (let j = 0; j < section.length; j++) {
@@ -189,7 +166,7 @@ function track(scene, road, maps) {
         xyz.push(q.x, q.y + dy, q.z)
         uv.push(t, p.m / repeat)
         colors.push(c, c, c)
-        if (i && j && (!asphaltOnly || surface === 'asphalt')) {
+        if (i && j && !opening && (!asphaltOnly || surface === 'asphalt')) {
           const b = i * section.length + j,
             a = b - section.length
           indices.push(a - 1, a, b, b, b - 1, a - 1)
@@ -268,6 +245,8 @@ function track(scene, road, maps) {
         color: 0xb2a18e,
       }),
       4,
+      false,
+      side,
     )
     if (paved) {
       strip(
@@ -281,6 +260,7 @@ function track(scene, road, maps) {
         new T.MeshLambertMaterial({ color: 0xf4efde }),
         4,
         true,
+        side,
       )
     }
   }
@@ -399,7 +379,7 @@ function scenery(scene, road, land, maps, summit, reduced) {
         const d = road.railAt(m, side)
         const p = road.point(m, d),
           q = road.point(m + 3, road.railAt(m + 3, side))
-        if (summit?.apron(p)) continue
+        if (land.mask.hit(p, 0.14, q)) continue
         const diff = wrap(road.at(m + 11).h - road.at(m - 9).h)
         const downhill =
           land.ground(p.x + side * Math.cos(p.h) * 7, p.z + side * Math.sin(p.h) * 7).y - p.y < -0.9
@@ -429,7 +409,7 @@ function scenery(scene, road, land, maps, summit, reduced) {
           }
           if (m % 12 === 0) add(postMat, geom, p.x, p.y + 0.71, p.z, 0.18, 0.11, 0.06, p.h, 0, 0xff3010)
         }
-        if (m % 15 === 0 && Math.abs(diff) > 0.37 && side * diff < 0) {
+        if (m % 15 === 0 && !land.mask.hit(p, 0.53) && Math.abs(diff) > 0.37 && side * diff < 0) {
           add(postMat, geom, p.x, p.y + 0.8, p.z, 0.085, 2.2, 0.085, p.h, 0, 0x909090)
           add(arrows, plane, p.x, p.y + 1.56, p.z, -side * 1.05, 1.05, 1, p.h + side * 0.36)
         } else if (m % 18 === 0) {
@@ -438,13 +418,14 @@ function scenery(scene, road, land, maps, summit, reduced) {
         }
         if ((m % 180 === 0 || m === 18) && m > 0) {
           const v = road.point(m, side * (w + 1.35))
-          add(banner, plane, v.x, v.y + 1.13, v.z, 6.4, 0.8, 1, v.h + side * 1.31)
+          if (!land.mask.hit(v, 3.21))
+            add(banner, plane, v.x, v.y + 1.13, v.z, 6.4, 0.8, 1, v.h + side * 1.31)
         }
         const tufts = reduced ? 2 : 6
         for (let i = 0; i < tufts; i++) {
           const r = road.point(m + rand() * 3, side * (w + 0.62 + rand() ** 2 * 4.5))
           const g = land.ground(r.x, r.z)
-          if (g.d >= g.width + 0.57 && !summit?.apron(r))
+          if (g.d >= g.width + 0.57 && !land.mask.hit(r, 0.92))
             add(
               grassMat,
               grass,
@@ -467,7 +448,12 @@ function scenery(scene, road, land, maps, summit, reduced) {
           const height = (7 + rand() * 14) * (g.d < 10 ? 0.8 : 1)
           const width = height * (0.35 + rand() * 0.26),
             yaw = rand() * Math.PI
-          if (g.d < g.width + width / 2 + 1 || summit?.covered(t, width / 2 + 1)) continue
+          if (
+            g.d < g.width + width / 2 + 1 ||
+            land.mask.hit(t, width / 2 + 1, t, null) ||
+            summit?.covered(t, width / 2 + 1)
+          )
+            continue
           const shade = new T.Color().setScalar(0.48 + rand() * 0.65)
           shade.b *= 1.12
           for (let j = 0; j < (g.d < 22 ? 2 : 1); j++)
@@ -476,8 +462,9 @@ function scenery(scene, road, land, maps, summit, reduced) {
         for (let i = 0; i < 3; i++) {
           const t = road.point(m + rand() * 3, side * (4.8 + rand() * 7))
           const g = land.ground(t.x, t.z)
-          if (g.d < 4.8 || summit?.apron(t)) continue
+          if (g.d < 4.8) continue
           const size = clamp((g.y - p.y) * 0.64 + rand() ** 3 * 1.4, 0.14, Math.min(3.2, (g.d - 4.2) * 0.76))
+          if (land.mask.hit(t, 1.65 * size)) continue
           add(
             rockMat,
             rock,
@@ -517,11 +504,13 @@ function scenery(scene, road, land, maps, summit, reduced) {
     gate.position.set(center.x, center.y, center.z)
     gate.rotation.y = -p.h
     for (const side of [-1, 1]) {
+      const foot = road.point(s, side * (road.widthAt(s, side) + 0.47))
+      if (land.mask.hit(foot, 0.38)) continue
       const post = new T.Mesh(
         new T.BoxGeometry(0.48, 5.4, 0.55),
         new T.MeshStandardMaterial({ color: 0x12141b }),
       )
-      post.position.set(side * (p.width + 0.35), 2.5 + p.bank * side * p.width, 0)
+      post.position.set(side * (p.width + 0.47), 2.5 + p.bank * side * p.width, 0)
       post.castShadow = true
       gate.add(post)
       for (let i = 0; i < 3; i++) {
@@ -605,8 +594,8 @@ export async function world(scene, road, geo, course, previewSignal) {
   scene.add(sun, sun.target, new T.HemisphereLight(0xd8e8ff, 0x90785f, 1.48))
   const land = earth(road, course, geo)
   const summit = summitScene(scene, road, geo, land, maps)
-  const showLand = landscape(scene, road, geo, course, land, maps, summit, reduced)
-  track(scene, road, maps)
+  const showLand = landscape(scene, road, geo, course, land, maps, reduced)
+  track(scene, road, maps, land.mask)
   const show = scenery(scene, road, land, maps, summit, reduced)
   const range = reduced ? 410 : 700
   return (s) => {

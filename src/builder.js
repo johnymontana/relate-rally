@@ -42,9 +42,10 @@ import {
   storageEstimate,
 } from './graph/index.js'
 import { distance as formatLength, esc, prefs, percentage, surfaceSummary } from './ui.js'
-import { firstOpening } from './geo/cover.js'
+import { firstOpening, groundZones } from './geo/cover.js'
 import { rings } from './geo/buildings.js'
 import { NarrowRoad } from './geo/width.js'
+import { openingLayers } from './geo/encounters.js'
 import { calibrate } from './geo/references.js'
 import { approach, compilePilot, reversePilot } from './geo/m70.js'
 import { refineBuildings } from './geo/proximity.js'
@@ -870,15 +871,13 @@ export function mountBuilder(root, onSelect) {
         requested && data.pack?.coverage.summit !== 'unavailable' ? compilePilot(data, geo, summit) : null
       if (pilot && summit.buildings?.length) {
         onProgress('Measuring nearby buildings…')
-        pilot = await refineBuildings(
-          pilot,
-          geo,
-          summit.buildings,
-          signal,
-          undefined,
-          data.terrain,
-          summit.layers,
-        )
+        pilot = await refineBuildings(pilot, geo, summit.buildings, signal, undefined, data.terrain, [
+          ...(summit.layers ?? []),
+          ...openingLayers(
+            geo,
+            groundZones(pilot).filter((z) => !z.level),
+          ),
+        ])
         if (signal.aborted) return
         onProgress('Building the stage in Relate…')
       }
@@ -886,7 +885,11 @@ export function mountBuilder(root, onSelect) {
         data.geometryAssists = { minimumWidth: 2.4 }
       const facts = courseFacts({ ...data, id }, geo, pilot)
       // Only the direction-aware fact set should retain worker intervals.
-      if (pilot) delete pilot.spatial
+      if (pilot) {
+        delete pilot.spatial
+        delete pilot.branches
+      }
+      delete data.branches
       delete data.ways
       delete data.visits
       delete data.materialRows

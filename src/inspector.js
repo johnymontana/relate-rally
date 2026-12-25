@@ -1,3 +1,4 @@
+import { occupancy } from './geo/occupancy.js'
 import { sourceAt } from './geo/references.js'
 import { credits } from './geo/releases.js'
 import L from 'leaflet'
@@ -68,6 +69,8 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     <details data-detail><summary>Sources &amp; coverage</summary>
       <p data-line></p><p data-share></p><p data-origin></p><p data-elevation></p><p data-land></p><p data-height-source></p><div data-credits></div>
     </details>
+    <label class="rrb-motion"><input type="checkbox" data-occupancy> Show roadside clearances</label>
+    <p data-clearances hidden></p>
     <button data-gap>Next uncertain section ${icon(ChevronRight)}</button>
     <label class="rrb-motion"><input type="checkbox" data-reduced> Reduce motion</label>`
   if (facts.ledger) {
@@ -143,6 +146,42 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       (dem.backgroundResolution ? ' · ' + unit(dem.backgroundResolution) + ' background grid' : ''),
   )
   const name = (id) => landmarks.find((p) => p.id === id)?.name ?? id
+  const overlay = L.layerGroup().addTo(map)
+  let mask, cell
+  function clearances(m) {
+    const enabled = get('occupancy').checked
+    const bin = Math.floor(m / 3)
+    if (enabled && cell === bin) return
+    cell = enabled ? bin : null
+    overlay.clearLayers()
+    get('clearances').hidden = !enabled
+    if (!enabled) return
+    mask ??= occupancy(road, geo)
+    const { occupied, rejected } = mask.debug(bin * 3)
+    for (const { x, z, size } of occupied)
+      L.rectangle([xy({ x, z }), xy({ x: x + size, z: z + size })], {
+        color: '#61f3cc',
+        weight: 1,
+        fillOpacity: 0.12,
+        interactive: false,
+      }).addTo(overlay)
+    for (const { a, b } of rejected)
+      L.polyline([xy(a), xy(b)], { color: '#ffac42', weight: 4, interactive: false }).addTo(overlay)
+    const reasons = [...new Set(rejected.map((r) => r.kind))]
+    const mapped = [...new Set(occupied.flatMap((c) => c.kinds))]
+    set(
+      'clearances',
+      'Mint grid · ' +
+        mapped.join(', ') +
+        ' · ' +
+        rejected.length +
+        ' blocked rail spans in amber' +
+        (reasons.length ? ' · ' + reasons.join(', ') : ''),
+    )
+    marker.bringToFront()
+  }
+  get('occupancy').checked = !!resume.occupancy
+  get('occupancy').onchange = () => clearances(selected.m)
   function move(m) {
     const previous = selected?.section
     selected = inspectAt(profile, m)
@@ -283,6 +322,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     )
     get('previous').disabled = m <= 0
     get('next').disabled = m >= length
+    if (get('occupancy').checked) clearances(m)
     draw?.(m)
   }
   function pause() {
@@ -405,12 +445,14 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       camera: !!camera,
       reduced: get('reduced').checked,
       details: get('detail').open,
+      occupancy: get('occupancy').checked,
     }),
     close() {
       removed = true
       pause()
       hideCamera()
       map.off('click', pick)
+      overlay.remove()
       marker.remove()
       highlight.remove()
       root.replaceChildren()

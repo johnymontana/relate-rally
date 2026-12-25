@@ -36,6 +36,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0028](ADR/0028.md) | Simulation | Use a common road cross section for pavement, contact and recovery |
 | [0029](ADR/0029.md) | Rendering | Keep one physical footprint for places, wings and courtyards |
 | [0030](ADR/0030.md) | Graph | Measure roadside canopy by visit and preserve gaps in cover |
+| [0031](ADR/0031.md) | Graph | Reserve roadside footprints without adding race connections |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 
