@@ -94,7 +94,11 @@ export async function driverInspector(page) {
   assert.equal(parseFloat(await page.innerText('[data-grade]')), -grade)
   assert.equal(await page.textContent('[data-provenance]'), evidence)
   await page.tap('[data-detail] summary')
-  assert.match(await page.innerText('[data-origin]'), /OpenStreetMap/)
+  assert.match(
+    await page.innerText('[data-origin]'),
+    /Way \d+ · Visit \d+ · [\d.]+% along source · .*OpenStreetMap/,
+  )
+  assert.match(await page.innerText('[data-credits]'), /IGN/)
   assert.match(await page.innerText('[data-land]'), /Overture/)
   return { reversed, evidence, origin: await page.innerText('[data-origin]') }
 }

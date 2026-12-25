@@ -2,6 +2,7 @@
 // traversal of the smoothed line, including repeated visits to a coordinate.
 import { inventory } from '../geo/releases.js'
 import { pinned } from '../geo/region.js'
+import { partition, flipSection, validateLinear } from '../geo/references.js'
 import { measure } from './course.js'
 
 function splitLine(samples, length, ways) {
@@ -23,8 +24,11 @@ function splitLine(samples, length, ways) {
 export function courseFacts(course, geo, pilot) {
   const samples = measure(geo.points)
   const length = samples.at(-1).meters
-  const ways = (course.ways ?? []).map((w) => ({ ...w, end: w.end / course.length }))
-  const sections = pilot?.sections ?? splitLine(samples, length, ways)
+  const ways =
+    course.linear?.visits.map((v) => ({ id: v.way, end: v.end, inferred: v.inferred })) ??
+    (course.ways ?? []).map((w) => ({ ...w, end: w.end / course.length }))
+  const sections =
+    pilot?.sections ?? (course.linear ? partition(course.linear, length) : splitLine(samples, length, ways))
   const terrain = course.terrain ?? {}
   const fictional = !!course.fictional
   const date = pilot?.sourceDate
@@ -137,6 +141,7 @@ export function courseFacts(course, geo, pilot) {
   return {
     version: 1,
     ledger,
+    ...(course.linear && { linear: course.linear }),
     revision: course.id,
     reversed: false,
     length,
@@ -152,7 +157,8 @@ export function courseFacts(course, geo, pilot) {
     crossings: pilot?.spatial?.crossings ?? [],
     views: pilot?.spatial?.views ?? [],
     parts: [],
-    stations: pilot?.spatial?.stations ?? [],
+    stations:
+      pilot?.spatial?.stations?.filter((s) => pilot.buildings?.some((b) => b.id === s.building)) ?? [],
   }
 }
 
@@ -161,12 +167,16 @@ export function reverseFacts(facts) {
   return {
     ...facts,
     reversed: !facts.reversed,
-    sections: flip(facts.sections),
+    sections: facts.sections.map(flipSection).reverse(),
     surfaces: flip(facts.surfaces),
     forests: flip(facts.forests),
     crossings: flip(facts.crossings),
     views: flip(facts.views).map((v) => ({ ...v, direction: -v.direction })),
-    stations: facts.stations.map((s) => ({ ...s, at: 1 - s.at })),
+    stations: facts.stations.map((s) => ({
+      ...s,
+      at: 1 - s.at,
+      ...(s.offsetM != null && { offsetM: -s.offsetM }),
+    })),
     buildings: reverseBuildings(facts.buildings, facts.sections.length),
   }
 }
@@ -180,8 +190,8 @@ export function reverseBuildings(buildings, count) {
 }
 
 export function validateFacts(facts, id, length, spans) {
-  function require(condition) {
-    if (!condition) throw new Error('Invalid geographic revision.')
+  function require(condition, path) {
+    if (!condition) throw new Error('Invalid geographic revision' + (path ? ' at ' + path : '') + '.')
   }
   const validKey = (k) => typeof k === 'string' && k.trim().length > 0
   function keys(rows) {
@@ -203,17 +213,62 @@ export function validateFacts(facts, id, length, spans) {
   require(Number.isFinite(facts.altitude) && Number.isFinite(facts.planned) && facts.planned > 0)
   intervals(facts.sections, true)
   intervals(facts.surfaces, true)
+  if (facts.linear) validateLinear(facts)
   const sources = keys(facts.sources)
   for (const s of facts.sources) require(validKey(s.name))
   const observations = keys(facts.observations)
   const buildings = keys(facts.buildings)
   keys(facts.parts)
-  for (const o of facts.observations)
-    require(sources.has(o.source) && validKey(o.confidence) && validKey(o.method))
+  const byId = new Map(facts.observations.map((o) => [o.id, o]))
+  const checking = new Set(),
+    checked = new Set()
+  function checkObservation(id) {
+    if (checked.has(id)) return
+    const o = byId.get(id)
+    const path = 'observations.' + id
+    require(o && !checking.has(id), path + '.dependency')
+    require(sources.has(o.source) && validKey(o.confidence) && validKey(o.method), path + '.source')
+    if (o.unit !== undefined) require(['m', 'ratio', 'category', 'boolean'].includes(o.unit), path + '.unit')
+    if (o.start !== undefined || o.end !== undefined)
+      require(Number.isFinite(o.start) &&
+        Number.isFinite(o.end) &&
+        o.start >= 0 &&
+        o.start < o.end &&
+        o.end <= 1, path + '.interval')
+    if (o.visit !== undefined) {
+      const visit = facts.linear?.visits[o.visit]
+      require(visit && visit.sourceKey === o.subject && validKey(o.subject), path + '.subject')
+      require(o.start >= visit.start && o.end <= visit.end, path + '.interval')
+    }
+    if (o.from !== undefined || o.to !== undefined)
+      require(Number.isFinite(o.from) &&
+        Number.isFinite(o.to) &&
+        o.from >= 0 &&
+        o.to <= 1 &&
+        o.from < o.to, path + '.sourceRange')
+    checking.add(id)
+    for (const other of o.dependsOn ?? []) checkObservation(other)
+    checking.delete(id)
+    checked.add(id)
+  }
+  for (const id of observations) checkObservation(id)
   require(observations.has('grade'))
   for (const s of facts.sections) {
     require(s.width === null || (Number.isFinite(s.width) && s.width > 0))
-    require(observations.has(s.width === null ? 'default' : 'width'))
+    const width = byId.get(s.widthEvidence ?? (s.width === null ? 'default' : 'width'))
+    require(width, 'sections.widthEvidence')
+    if (s.widthEvidence) {
+      const start = facts.reversed ? 1 - s.end : s.start,
+        end = facts.reversed ? 1 - s.start : s.end
+      require(width.field === 'width' &&
+        width.unit === 'm' &&
+        !width.conflict &&
+        !width.ambiguous &&
+        width.visit === s.visit &&
+        width.value === s.width &&
+        start >= width.start - 1e-12 &&
+        end <= width.end + 1e-12, 'sections.widthEvidence')
+    }
     require(['unknown', 'open', 'forest'].includes(s.cover))
   }
   let i = 0
@@ -225,7 +280,15 @@ export function validateFacts(facts, id, length, spans) {
   for (const f of [facts.forests, facts.crossings, facts.views]) intervals(f)
   for (const f of facts.forests) require(validKey(f.id) && observations.has(f.evidence))
   for (const s of facts.stations)
-    require(validKey(s.building) && Number.isFinite(s.at) && s.at >= 0 && s.at <= 1)
+    require(validKey(s.building) &&
+      Number.isFinite(s.at) &&
+      s.at >= 0 &&
+      s.at <= 1 &&
+      (s.offsetM === undefined || Number.isFinite(s.offsetM)) &&
+      (!facts.linear ||
+        facts.buildings.some(
+          (b) => b.id === s.building && placesIn(b).some((p) => p.id === s.place),
+        )), 'stations.' + s.place)
   for (const b of facts.buildings) {
     require(observations.has('near') && (!placesIn(b).length || observations.has('place')))
     require(Number.isFinite(b.height) && b.height > 0 && b.ring.length >= 3)

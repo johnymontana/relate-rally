@@ -44,6 +44,12 @@ export function encounters(store, geo, buildings, layers = []) {
         stations.push({
           building: b.id,
           place: place.id,
+          offsetM: closest.offsetM,
+          // Adjacent edges can both report the very same projection.
+          ambiguous: projection.candidates.some(
+            (other) =>
+              Math.abs(other.distanceM - closest.distanceM) > 10 && other.residualM - closest.residualM < 1,
+          ),
           at: line.fraction(closest.edge, closest.edgeFraction),
         })
     }

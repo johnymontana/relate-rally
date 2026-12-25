@@ -30,6 +30,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0022](ADR/0022.md) | Graph | Compile geographic evidence by visit for the race and section inspector |
 | [0023](ADR/0023.md) | Graph | Pin Turini geometry and measure recognition separately from rendering |
 | [0024](ADR/0024.md) | Distribution | Pin regional inputs and retain field credits with each course |
+| [0025](ADR/0025.md) | Graph | Calibrate directed source visits against the final driving samples |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 

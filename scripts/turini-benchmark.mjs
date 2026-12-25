@@ -7,6 +7,7 @@ import init from '@relate/relate-wasm'
 import { drape, presets, turiniBounds } from '../src/geo/index.js'
 import { decodeNetwork, prepareNetwork } from '../src/geo/network.js'
 import { decodeTurini } from '../src/geo/terrain.js'
+import { calibrate } from '../src/geo/references.js'
 import { compilePilot } from '../src/geo/m70.js'
 import { sectionLines } from '../src/geo/footprints.js'
 import { courseGeo, Road } from '../src/drive.js'
@@ -40,7 +41,7 @@ function fingerprint(points) {
   return digest(JSON.stringify(points.map(({ x, y, z }) => [mm(x), mm(y), mm(z)])))
 }
 
-export async function capture({ lines } = {}) {
+export async function capture({ lines, calibratedLines } = {}) {
   const start = performance.now()
   await init({
     module_or_path: readFileSync(new URL(import.meta.resolve('@relate/relate-wasm/relate_bg.wasm'))),
@@ -85,6 +86,12 @@ export async function capture({ lines } = {}) {
       if (id === 'm70') {
         const pilot = compilePilot(course, geo, summit)
         if (lines) writeFileSync(lines, JSON.stringify(sectionLines(geo, pilot.sections)), { flag: 'wx' })
+        if (calibratedLines) {
+          const draft = { ...course }
+          calibrate(draft, geo)
+          const next = compilePilot(draft, geo, summit)
+          writeFileSync(calibratedLines, JSON.stringify(sectionLines(geo, next.sections)), { flag: 'wx' })
+        }
         const enhanced = openStage({ ...course, points: geo.points, pilot })
         try {
           assert.deepEqual(enhanced.points, graph.points)
@@ -183,7 +190,10 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     const i = process.argv.indexOf(key)
     return i === -1 ? null : process.argv[i + 1]
   }
-  const { snapshot, loadMs } = await capture({ lines: flag('--lines') })
+  const { snapshot, loadMs } = await capture({
+    lines: flag('--lines'),
+    calibratedLines: flag('--calibrated-lines'),
+  })
   if (flag('--candidate'))
     writeFileSync(flag('--candidate'), JSON.stringify(snapshot, null, 2) + '\n', { flag: 'wx' })
   else {

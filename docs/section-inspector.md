@@ -34,9 +34,24 @@ flowchart LR
   Building -->|VISIBLE_FROM| RoadSection
 ```
 
-The [fact builder](../src/graph/facts.js) keeps normalized directed intervals, physical keys and evidence records. Source way mappings are approximate after smoothing. The width and material sampled by the inspector come directly from the same Road object used by the race. Section grades in the graph describe endpoint rise over driven distance. The displayed grade is instantaneous road pitch expressed as a percentage. Surface and section starts are inclusive. The last interval includes the finish.
+The [fact builder](../src/graph/facts.js) keeps normalized directed intervals, physical keys and evidence records. Expand **Sources & coverage** to see the visit number and percentage along the original input way. Earlier saves without calibration keep their approximate mappings. The width and material sampled by the inspector come directly from the same Road object used by the race. Section grades in the graph describe endpoint rise over driven distance. The displayed grade is instantaneous road pitch expressed as a percentage. Surface and section starts are inclusive. The last interval includes the finish.
 
 The displayed source grid spacing describes the available terrain samples. Original survey resolution stays unknown unless supplied separately. For Turini, the stored elevation grid has 1 m spacing with a 10 m background outside fine tile coverage. Resampling a grid does not establish finer survey accuracy. The mean spacing along the driven line is calculated separately for each route.
+
+### Directed source references
+
+[Proposed ADR 0025](adr/ADR/0025.md) adds optional `facts.linear` version 1 to the existing geographic save. New drafts retain the original route, selected polygon, settings, terrain, imagery and [source ledger](regional-packs.md). The direction flag says whether to read route vertices backwards for the canonical [anchor table](../src/geo/references.js).
+
+| Field | Meaning |
+| --- | --- |
+| frame | CRS84 longitude, latitude, altitude in metres, east and north metres per degree. World Z is south. |
+| visits | In original traversal order. Each includes the planner link ID, source key, first and last draped route indices, directed fractions along the input polyline, horizontal start and end in metres and normalized driven range. Resolve the source release via the roads ledger. Link IDs without an OSM way are local to that network. |
+| anchors | For each route vertex, horizontal metres and final driven metres in the forward direction. Interpolate only inside the selected visit. Source fractions use the input way's horizontal length before clipping. An extracted regional line may itself cover only part of a global way. |
+| sections | The course revision, direction and sequence identify an occurrence. The visit index resolves the physical source. The graph materializes driven metres and directed source endpoints on DERIVED_FROM. Each end belongs to the next section except at the finish. |
+| observations | Reusable evidence has an ID, provider release reference, method and confidence. Per-visit records can add subject, field, raw and effective values, unit, canonical validity range, upstream fractions, conflict and dependency IDs. Absence falls back to a named default. A negative value is distinct from missing evidence. A conflicting estimate can support review but cannot supply an effective width. |
+| stations | Signed horizontal offset in metres, positive left of travel. Reverse negates the offset and bank, swaps side attributes, and mirrors the station. Two candidates over 10 m apart and within 1 m of the best residual flag an ambiguous location. Proximity alone never authorizes a visibility cue. |
+
+The [synthetic reference tests](../src/geo/references.test.js) exercise an Overture-style linear reference and a local correction. They demonstrate the schema. Live Overture routing and editing are separate features. The hairpin tolerance is 1 mm of interpolation on the fitted line. It says nothing about survey accuracy. Pending [spatially-relate #47](https://github.com/johnymontana/spatially-relate/issues/47), Rally handles source-to-driven calibration and exact interpolated section endpoints locally. The worker uses spatially-relate for distances, projections, overlays and containment.
 
 Use the [parameterized queries](../src/graph/geography.js) on an open stage. Distances are in metres. For example, the integration fixture can answer which building is just beyond its bridge.
 

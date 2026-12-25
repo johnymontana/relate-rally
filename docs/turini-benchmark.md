@@ -49,3 +49,12 @@ python3 scripts/native-reference.py lines.json > candidate-geos.json
 Randomize the order and left/right assignment of view pairs. Give only the anonymous study page to participants familiar with that road. Ask for free text identification for each side before preference, with an unsure option. Score against a fixed answer key before revealing the variant. Keep the participant key and answers outside the repository. Report each direction separately as well as the per-stage summary. Include unsure votes in the denominator. Average within each driver, then weight drivers equally. The proposed stage gate requires at least ten familiar drivers, at least 70% preference and improved landmark identification. The independent width target is a median absolute error below 0.5 m. Missing observations cannot pass either gate.
 
 Use `node scripts/turini-benchmark.mjs --responses local.json` with an array of scored rows. Fields are an anonymous `driver` code, `stage` from the manifest, Boolean `familiar`, `pilotRecognized` and `controlRecognized`, and `preference` of `pilot`, `control` or `unsure`. Report only aggregates. No driver responses or independent width surveys have been collected.
+
+### Calibrated section comparison
+
+[Proposed ADR 0025](adr/ADR/0025.md) preserves the frozen 61-section control. The current builder emits 64 sections for the pinned M70 polygon. Both have 152 footprint associations, with different section IDs and cuts. Compare every pair independently to within 2 cm. To regenerate the [current reference](../tests/fixtures/ign-calibrated.json) for review, run the following with Shapely 2 installed.
+
+```sh
+node scripts/turini-benchmark.mjs --calibrated-lines calibrated.json
+python3 scripts/native-reference.py calibrated.json > candidate-calibrated.json
+```

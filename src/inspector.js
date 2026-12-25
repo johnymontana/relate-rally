@@ -1,3 +1,4 @@
+import { sourceAt } from './geo/references.js'
 import { credits } from './geo/releases.js'
 import L from 'leaflet'
 import { createElement, Play, Pause, Video, ChevronRight, ChevronLeft } from 'lucide'
@@ -182,7 +183,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       'quality',
       facts.fictional
         ? 'Fictional practice road · no mapped road evidence'
-        : (s.width ? 'Mapped width' : 'Width unknown · standard edges') +
+        : (s.widthEvidence ? 'Edited width' : s.width ? 'Mapped width' : 'Width unknown · standard edges') +
             ' · ' +
             quality +
             ' surface' +
@@ -198,12 +199,18 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
               ? 'Nearby · ' + nearby.map((p) => p.name).join(', ')
               : 'No verified landmark ahead') + (sight || nearby.length ? ' · visibility unverified' : ''),
     )
+    const wayVisit = facts.linear?.visits[s.visit]
+    const fraction = wayVisit && sourceAt(facts.linear, wayVisit, facts.reversed ? length - m : m)
+    const station = facts.stations.find((p) => nearby.some((n) => n.place === p.place))
     set(
       'origin',
       (material.way == null ? '' : 'Way ' + material.way + ' · ') +
+        (wayVisit
+          ? 'Visit ' + (s.visit + 1) + ' · ' + (100 * fraction).toFixed(2) + '% along source · '
+          : '') +
         source(material.evidence) +
         '. ' +
-        source(s.width ? 'width' : 'default') +
+        source(s.widthEvidence ?? (s.width ? 'width' : 'default')) +
         '. Width includes any taper.',
     )
     set(
@@ -213,6 +220,13 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
         sight && source('model'),
         nearby.length && source('near'),
         nearby.length && source('place'),
+        station?.ambiguous && 'Multiple possible road positions',
+        station &&
+          !station.ambiguous &&
+          Number.isFinite(station.offsetM) &&
+          'Place offset ' +
+            unit(Math.abs(station.offsetM)) +
+            (station.offsetM > 0 ? ' left' : station.offsetM < 0 ? ' right' : ''),
       ]
         .filter(Boolean)
         .join('. '),

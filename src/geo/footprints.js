@@ -4,17 +4,23 @@ import { encounters } from './encounters.js'
 import { measure } from '../graph/course.js'
 import { placesIn } from '../graph/facts.js'
 
-// Section boundaries are fractions of 3D driving distance at sample vertices.
+// Section boundaries are fractions of 3D driving distance including cuts inside edges.
 // Keep every bend and share the boundary vertex between consecutive lines.
 export function sectionLines(geo, sections) {
   const points = measure(geo.points)
   const length = points.at(-1).meters
   const coordinates = points.map(({ x, z }) => [geo.lon + x / geo.sx, geo.lat - z / geo.sz])
-  let last = 0
+  let i = 1,
+    cut = coordinates[0]
   return sections.map(({ end }, seq) => {
-    const first = last
-    while (last < points.length - 1 && points[last].meters / length < end) last++
-    return { id: String(seq), coordinates: coordinates.slice(first, last + 1) }
+    const line = [cut]
+    while (i < points.length - 1 && points[i].meters / length < end) line.push(coordinates[i++])
+    if (points[i].meters / length === end) cut = coordinates[i++]
+    else {
+      const t = (end * length - points[i - 1].meters) / (points[i].meters - points[i - 1].meters)
+      cut = coordinates[i - 1].map((x, k) => x + t * (coordinates[i][k] - x))
+    }
+    return { id: String(seq), coordinates: [...line, cut] }
   })
 }
 

@@ -1,4 +1,5 @@
 import { reverseBuildings } from '../graph/facts.js'
+import { partition, flipSection } from './references.js'
 import { inside } from './roads.js'
 import { distance } from './presets.js'
 import { measure } from '../graph/course.js'
@@ -84,6 +85,19 @@ export function compilePilot(course, geo, pack) {
       sections.push({ start, end, way: id, width: pack.ways.includes(id) ? pack.width : null, cover })
     }
   }
+  if (course.linear) {
+    const cuts = sections
+      .filter((s, i) => i > 0 && sections[i - 1].cover !== s.cover)
+      .map((s) => ({ start: s.start, end: s.start }))
+    const calibrated = partition(course.linear, length, cuts)
+    let k = 0
+    for (const s of calibrated) {
+      while (k + 1 < sections.length && s.start >= sections[k].end) k++
+      s.cover = sections[k].cover
+      s.width = pack.ways.includes(s.way) ? pack.width : null
+    }
+    sections.splice(0, sections.length, ...calibrated)
+  }
   // Retain a local fallback for browsers that cannot load the spatial worker.
   // The full join considers the original pack, never just these candidates.
   const buildings = []
@@ -112,9 +126,6 @@ export function compilePilot(course, geo, pack) {
 }
 
 export function reversePilot(pilot) {
-  const sections = pilot.sections
-    .slice()
-    .reverse()
-    .map((s) => ({ ...s, start: 1 - s.end, end: 1 - s.start }))
+  const sections = pilot.sections.slice().reverse().map(flipSection)
   return { ...pilot, sections, buildings: reverseBuildings(pilot.buildings, sections.length) }
 }
