@@ -1,3 +1,4 @@
+import { hintAt } from './graph/context.js'
 import { occupancy } from './geo/occupancy.js'
 import { sourceAt } from './geo/references.js'
 import { credits } from './geo/releases.js'
@@ -57,6 +58,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     </div>
     <button data-other hidden></button>
     <p data-turn></p>
+    <button data-hint hidden></button>
     <dl class="rrb-measures">
       <div><dt>Elevation</dt><dd data-altitude></dd></div>
       <div><dt>Grade</dt><dd data-grade></dd></div>
@@ -206,11 +208,23 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     // of the floating editor. Leaflet leaves the map still while it fits.
     map.panInside(marker.getLatLng(), mapPadding())
     marker.getElement().dataset.station = String(m)
+    const hints = prefs.contextNotes ? profile.context : []
+    const hint = hintAt(hints, m)
+    const upcoming = hints?.find((h) => h.start > m) ?? hints?.[0]
+    get('hint').hidden = !upcoming
+    if (upcoming) {
+      set('hint', 'Pace hint · ' + upcoming.label + ' · ' + unit(upcoming.start))
+      get('hint').onclick = () => seek(upcoming.start)
+    }
     const turn =
       note.direction === 'finish' ? 'Finish' : (note.direction === 'left' ? 'Left ' : 'Right ') + note.grade
     set(
       'turn',
-      turn + ' in ' + unit(Math.max(0, note.meters - m)) + (bridge ? ' · Bridge over ' + bridge.water : ''),
+      (hint ? hint.label + ' · ' : '') +
+        turn +
+        ' in ' +
+        unit(Math.max(0, note.meters - m)) +
+        (bridge ? ' · Bridge over ' + bridge.water : ''),
     )
     set('grade', (grade > 0 ? '+' : '') + grade.toFixed(1) + '%')
     set('altitude', unit(height))

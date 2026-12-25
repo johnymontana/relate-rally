@@ -31,6 +31,7 @@ const defaults = {
   returnRate: 1,
   haptics: false,
   telemetry: false,
+  contextNotes: true,
   motion: 0.7,
   sound: true,
   units: 'km',

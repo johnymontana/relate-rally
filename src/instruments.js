@@ -1,3 +1,4 @@
+import { hintReader } from './graph/context.js'
 import { esc, icon, prefs, clock, liveries } from './ui.js'
 
 const metres = (value) =>
@@ -8,6 +9,7 @@ export function instruments(root, graph) {
   const get = (id) => root.querySelector('#' + id)
   const turn = get('turn'),
     meter = get('meters'),
+    context = get('pace-context'),
     after = get('after'),
     surface = get('surface'),
     balance = get('balance'),
@@ -19,7 +21,8 @@ export function instruments(root, graph) {
     next,
     index = 0,
     until = 0
-  return (car, input, now) => {
+  const hint = hintReader(graph.context)
+  function draw(car, input, now) {
     const note = graph.noteAt(car.s)
     const finish = note.direction === 'finish'
     const key = note.direction + Math.round((car.s + note.distance) * 100)
@@ -42,6 +45,9 @@ export function instruments(root, graph) {
     // Give tight linked turns several seconds of advance notice on fast approaches.
     after.hidden = note.distance > Math.max(next?.grade <= 2 ? 100 : 58, car.u * 4.2)
     turn.classList.toggle('tight', !finish && note.grade <= 2 && note.distance < Math.max(130, car.u * 5))
+    const hintText = hint(car.s, car.reverse)
+    context.hidden = !hintText || !prefs.contextNotes || finish
+    context.textContent = context.hidden ? '' : hintText
     meter.textContent = metres(note.distance)
     while (index > 0 && spans[index - 1].end * graph.length > car.s) index--
     while (index < spans.length - 1 && spans[index].end * graph.length <= car.s) index++
@@ -74,6 +80,8 @@ export function instruments(root, graph) {
     gas.style.transform = 'scaleX(' + input.gas + ')'
     brake.style.transform = 'scaleX(' + input.brake + ')'
   }
+  draw.reset = hint.reset
+  return draw
 }
 
 export function debrief(report) {

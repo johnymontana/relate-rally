@@ -1,3 +1,4 @@
+import { schedule } from './context.js'
 import { comparisonKey } from './revision.js'
 import { courseFacts, validateFacts } from './facts.js'
 import { stageGeography } from './geography.js'
@@ -8,7 +9,10 @@ import { telemetry, analyseRun } from './telemetry.js'
 
 // The active stage owns its database. Throwing during construction drops the
 // entire partial graph. Replaying a stage can reuse the same open handle.
-export function openStage({ id, name, surface, points, surfaceSpans, pilot, facts, manifest }, previous) {
+export function openStage(
+  { id, name, surface, points, surfaceSpans, pilot, facts, manifest, context },
+  previous,
+) {
   if (!id) throw new Error('A stage needs an ID.')
   const samples = measure(points)
   const notes = paceNotes(samples)
@@ -143,9 +147,22 @@ export function openStage({ id, name, surface, points, surfaceSpans, pilot, fact
       return { turns, climb, descent }
     }
 
+    const spatial = stageGeography(query, facts, pilot, samples)
+    const calls = notes.map((n) => ({ ...n, meters: samples[n.seq].meters }))
+    const compiled = schedule(calls, spatial.geography, facts, samples)
+    // An edit, a newly ambiguous source or a reversed copy invalidates stored hints.
+    const hints =
+      Array.isArray(context) && JSON.stringify(compiled) === JSON.stringify(context) ? context : compiled
+    if (hints.length)
+      query(
+        `UNWIND $hints AS h MATCH (n:Note)-[:AT]->(p:Point {seq:h.seq})
+      CREATE (n)-[:HAS_CONTEXT]->(:PaceContext {start:h.start,end:h.end,kind:h.kind,label:h.label,sources:h.sources})`,
+        { hints },
+      )
     return {
-      ...stageGeography(query, facts, pilot, samples),
-      calls: notes.map(n => ({ ...n, meters: samples[n.seq].meters })),
+      ...spatial,
+      calls,
+      context: hints,
       points: route,
       length,
       splits,

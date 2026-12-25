@@ -15,6 +15,11 @@ function gestures(page, cdp, root) {
 }
 
 export async function settingsChecks(page) {
+  for (const value of [false, true]) {
+    const toggle = page.locator('[data-key=contextNotes][data-val=' + value + ']')
+    await toggle.tap()
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true')
+  }
   await page.tap('[data-tab=Handling]')
   await page.tap('[data-val=simulation]')
   assert.equal(await page.getAttribute('[data-key=abs][data-val=false]', 'aria-pressed'), 'true')

@@ -469,7 +469,10 @@ export function validateFacts(facts, id, length, spans) {
   for (const p of places) require(validKey(p.name) && validKey(p.category))
   for (const p of facts.parts) require(buildings.has(p.building))
   intervals(facts.outlooks ?? [])
-  for (const v of facts.views) require(buildings.has(v.building))
+  for (const v of facts.views) {
+    if (v.bridge != null) require(v.building == null && facts.crossings.some((c) => c.bridge === v.bridge))
+    else require(buildings.has(v.building))
+  }
   for (const v of facts.outlooks ?? []) require(validKey(v.id))
   for (const v of [...facts.views, ...(facts.outlooks ?? [])]) {
     require([1, -1].includes(v.direction))

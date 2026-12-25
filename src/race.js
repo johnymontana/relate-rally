@@ -19,7 +19,7 @@ const cameras = ['Chase', 'Far chase', 'Hood']
 function hud(name, graph) {
   return `<div class="drive-hud">
     <div class="stage-time"><small>${esc(name)}</small><strong id="time">00:00.000</strong><span id="best"></span></div>
-    <div class="pace"><div id="turn"></div><small id="meters"></small><div id="after"></div></div>
+    <div class="pace"><div id="turn"></div><small id="meters"></small><small id="pace-context" hidden></small><div id="after"></div></div>
     <div class="race-tools">${button('respawn', 'Reset car (R)', 'RotateCcw')}${button('cam', 'Camera (C)', 'Camera')}${button('pause', 'Pause (Esc)', 'Pause')}</div>
     <span id="surface"></span>
     <div class="readout">
@@ -160,6 +160,7 @@ export async function race(view, course, back, loading) {
     points: geo.points,
     pilot: course.pilot,
     facts: course.facts,
+    context: course.context,
     manifest: course.manifest,
   })
   const road = new Road(graph, course.surface)
@@ -284,6 +285,7 @@ export async function race(view, course, back, loading) {
   function reset() {
     if (pause || complete || cd > 0) return
     car.reset(car.s)
+    showInstruments.reset(car.s)
     coach?.reset()
     clearInput()
     monitorTilt()
@@ -296,6 +298,7 @@ export async function race(view, course, back, loading) {
   }
   function restart() {
     car.reset()
+    showInstruments.reset()
     clearInput()
     startCoach()
     monitorTilt()
