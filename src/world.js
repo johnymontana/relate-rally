@@ -1,3 +1,4 @@
+import { materials as roadMaterials } from './materials.js'
 import { summitScene } from './summit.js'
 import * as T from 'three'
 import { sampleHeight } from './geo/terrain.js'
@@ -233,7 +234,7 @@ function track(scene, road, maps) {
         map: maps[surface],
         roughness: 0.85,
         bumpMap: maps[surface],
-        bumpScale: 0.025,
+        bumpScale: roadMaterials[surface].bump,
         color: colors[surface],
         vertexColors: true,
       }),

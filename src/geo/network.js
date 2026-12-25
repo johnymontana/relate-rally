@@ -169,6 +169,11 @@ export function prepareNetwork(ways, ring, terrain) {
           name: way.name || 'Rally stage',
           surface: way.surface || 'asphalt',
           inferredSurface: Boolean(way.inferredSurface),
+          surfaceEvidence: way.surfaceEvidence ?? (way.inferredSurface ? 'inferred' : 'mapped'),
+          surfaceClass: way.surfaceClass,
+          rawSurface: way.rawSurface,
+          roadClass: way.roadClass,
+          tracktype: way.tracktype,
         })
         startFraction = endFraction
         a = b

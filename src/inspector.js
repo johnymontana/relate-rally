@@ -102,7 +102,10 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       .filter(Boolean)
       .join(' · ')
   }
-  const mapped = surfaces.filter((s) => s.evidence === 'mapped').reduce((sum, s) => sum + s.end - s.start, 0)
+  const coverage = Object.entries(geography.coverage)
+    .filter(([, metres]) => metres > 0)
+    .map(([quality, metres]) => quality + ' ' + unit(metres, 1))
+    .join(' · ')
   const width = sections.filter((s) => s.width).reduce((sum, s) => sum + s.end - s.start, 0)
   const dem = facts.sources.find((s) => s.id === 'dem')
   const pitch = length / (samples.length - 1)
@@ -122,15 +125,8 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       unit(width) +
       ' · standard ' +
       unit(length - width) +
-      '. Surface tags ' +
-      unit(mapped) +
-      ' · ' +
-      (facts.fictional
-        ? 'fictional '
-        : surfaces.some((r) => r.evidence === 'legacy')
-          ? 'unknown source '
-          : 'estimated ') +
-      unit(length - mapped) +
+      '. Surface evidence ' +
+      coverage +
       '. Forest ' +
       unit(geography.forestMetres) +
       '.',
@@ -209,6 +205,10 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
           ? 'Visit ' + (s.visit + 1) + ' · ' + (100 * fraction).toFixed(2) + '% along source · '
           : '') +
         source(material.evidence) +
+        (wayVisit?.surfaceClass ? ' · ' + wayVisit.surfaceClass + ' class' : '') +
+        (wayVisit?.rawSurface ? ' · surface=' + wayVisit.rawSurface : '') +
+        (wayVisit?.roadClass ? ' · highway=' + wayVisit.roadClass : '') +
+        (wayVisit?.tracktype ? ' · tracktype=' + wayVisit.tracktype : '') +
         '. ' +
         source(s.widthEvidence ?? (s.width ? 'width' : 'default')) +
         '. Width includes any taper.',
@@ -298,7 +298,11 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
   }
   get('previous').onclick = () => seek(sections[Math.max(0, selected.section.seq - 1)].start)
   get('next').onclick = () => seek(selected.section.end)
-  const uncertain = surfaces.filter((r) => r.evidence !== 'mapped' || !sections[r.seq].width)
+  const uncertain = surfaces.filter(
+    (r) =>
+      !['mapped', 'reviewed', 'edited'].includes(observations.get(r.evidence).confidence) ||
+      !sections[r.seq].width,
+  )
   get('gap').hidden = !uncertain.length
   get('gap').onclick = () => seek((uncertain.find((r) => r.start > selected.m) ?? uncertain[0]).start)
   function pick({ latlng }) {

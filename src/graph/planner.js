@@ -1,5 +1,6 @@
 // These statements run in the embedded Relate WASM engine. The line property
 // is a flat lon/lat list because graph properties cannot contain nested lists.
+import { evidenceWeight } from '../materials.js'
 import { RelateDb } from '@relate/relate-wasm'
 import { distance } from '../geo/presets.js'
 import { drape } from '../geo/index.js'
@@ -64,6 +65,7 @@ const GEOMETRY = `
   MATCH (a:Junction)-[r:ROAD]->(b:Junction) WHERE r.id IN $links
   RETURN r.id AS id, a.id AS a, b.id AS b, r.line AS coords,
          r.startFraction AS startFraction, r.endFraction AS endFraction, r.meters AS meters,
+         r.surfaceClass AS surfaceClass,r.rawSurface AS rawSurface,r.roadClass AS roadClass,r.tracktype AS tracktype,r.surfaceEvidence AS surfaceEvidence,
          r.wayId AS wayId, r.name AS name, r.surface AS surface, r.inferredSurface AS inferredSurface
 `
 
@@ -102,8 +104,8 @@ const RANK = `
             WHEN $difficulty = 'hard' THEN 3.0 / (5.0 + demand)
             ELSE 0.6 * abs(demand - 5.0) / (5.0 + abs(demand - 5.0)) END) END AS cornerLoss
   RETURN c.id AS id, profile, difficulty,
-    distanceLoss + elevationLoss + surfaceLoss + cornerLoss AS loss
-  ORDER BY loss, id LIMIT 1
+    distanceLoss + elevationLoss + surfaceLoss + cornerLoss AS loss, c.confidence AS confidence
+  ORDER BY loss, confidence DESC, id LIMIT 1
 `
 
 // Sample endpoints, not paths. Union-find prevents wasting bounded query
@@ -213,7 +215,8 @@ function trace(path, edges, cap, ways, visits) {
   const line = [],
     spans = [],
     names = new Map(),
-    surfaces = { asphalt: 0, gravel: 0, dirt: 0 }
+    surfaces = { asphalt: 0, gravel: 0, dirt: 0 },
+    supported = { asphalt: 0, gravel: 0, dirt: 0 }
   let meters = 0,
     inferred = 0,
     used = 0
@@ -263,6 +266,13 @@ function trace(path, edges, cap, ways, visits) {
           planarEnd: meters,
           surface: edge.surface,
           inferred: !!edge.inferredSurface,
+          surfaceEvidence: edge.surfaceEvidence ?? (edge.inferredSurface ? 'inferred' : 'mapped'),
+          surfaceClass:
+            edge.surfaceClass ??
+            (edge.inferredSurface ? 'unknown' : edge.surface === 'asphalt' ? 'paved' : 'unpaved'),
+          rawSurface: edge.rawSurface,
+          roadClass: edge.roadClass,
+          tracktype: edge.tracktype,
         })
         if (ways.at(-1) && ways.at(-1).id === edge.wayId) ways.at(-1).end = meters
         else ways.push({ id: edge.wayId, end: meters, inferred: Boolean(edge.inferredSurface) })
@@ -271,15 +281,19 @@ function trace(path, edges, cap, ways, visits) {
       else spans.push({ surface: edge.surface, end: meters })
     }
     surfaces[edge.surface] += span
+    supported[edge.surface] += span * evidenceWeight(edge)
     if (edge.inferredSurface) inferred += span
     names.set(edge.name, (names.get(edge.name) ?? 0) + span)
   }
   const dominant = (entries) => entries.sort((a, b) => b[1] - a[1])[0][0]
   const name = dominant([...names]),
     surface = dominant(Object.entries(surfaces))
-  for (const k of Object.keys(surfaces)) surfaces[k] /= meters
+  for (const k of Object.keys(surfaces)) {
+    surfaces[k] /= meters
+    supported[k] /= meters
+  }
   const surfaceSpans = spans.map(({ surface, end }) => ({ surface, end: end / meters }))
-  return { line, meters, name, surface, surfaces, surfaceSpans, used, inferred: inferred / meters }
+  return { line, meters, name, surface, surfaces, surfaceSpans, supported, used, inferred: inferred / meters }
 }
 
 function metrics(route) {
@@ -347,7 +361,7 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
           const path = direction
             ? { links: links.slice().reverse(), vertices: vertices.slice().reverse() }
             : { links, vertices }
-          const { line, meters, surfaces, used } = trace(path, edges, cap)
+          const { line, meters, surfaces, supported, used } = trace(path, edges, cap)
           if (meters < MIN) continue
           // Different destinations can share the entire prefix up to the
           // requested finish distance. Score that exact route just once.
@@ -356,7 +370,13 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
           if (seen.has(key)) continue
           seen.add(key)
           const stats = metrics(drape(line, terrain))
-          courses.push({ id: courses.length, meters, ...surfaces, ...stats })
+          courses.push({
+            id: courses.length,
+            meters,
+            ...surfaces,
+            confidence: supported[prefs.surface] ?? 0,
+            ...stats,
+          })
           paths.push({ vertices: path.vertices.slice(0, used + 1), links: prefix })
         }
       }

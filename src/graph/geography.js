@@ -3,6 +3,20 @@
 import { interiorMetres } from '@johnymontana/spatially-relate'
 import { placesIn } from './facts.js'
 
+// Union each confidence class on the final driven axis, including fragments
+// split by section joins. Do not count edges, which vary greatly in length.
+export function materialCoverage(rows, observations) {
+  const confidence = new Map(observations.map((o) => [o.id, o.confidence]))
+  const groups = { mapped: [], estimated: [], unknown: [], edited: [], fictional: [] }
+  for (const r of rows) {
+    const level = confidence.get(r.evidence)
+    const group = level === 'reviewed' || level === 'imported' ? 'mapped' : level
+    const list = Object.hasOwn(groups, group) ? groups[group] : groups.unknown
+    list.push({ route: 'road', part: 0, kind: 'inside', startM: r.start, endM: r.end })
+  }
+  return Object.fromEntries(Object.entries(groups).map(([key, items]) => [key, interiorMetres(items)]))
+}
+
 function geographicQueries(query, length) {
   function landmarks(from = 0, to = length) {
     if (to <= from) return []
@@ -302,6 +316,7 @@ export function stageGeography(query, facts, pilot, samples) {
     revision,
     sections,
     surfaces,
+    coverage: materialCoverage(surfaces, facts.observations),
     buildings: meshes,
     masks: meshes.map((b) => b.ring),
     landmarks: [...named.values()],

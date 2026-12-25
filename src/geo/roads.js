@@ -1,3 +1,4 @@
+import { classifySurface } from '../materials.js'
 import { distance } from './presets.js'
 
 // Keep the local snapshot and live requests on the same road classes and access filters.
@@ -75,17 +76,6 @@ export function clip(a, b, ring) {
   return result
 }
 
-function estimateSurface(tags) {
-  if (/^(dirt|earth|grass|ground|mud|sand|clay)$/.test(tags.surface)) return 'dirt'
-  if (/^(gravel|pebblestone|fine_gravel|compacted|unpaved|rock)$/.test(tags.surface)) return 'gravel'
-  if (!tags.surface && tags.highway === 'track') {
-    if (tags.tracktype === 'grade1') return 'asphalt'
-    if (/^grade[45]$/.test(tags.tracktype)) return 'dirt'
-    return 'gravel'
-  }
-  return 'asphalt'
-}
-
 export function asWays({ elements }) {
   return elements
     .filter((e) => e.type === 'way' && e.geometry?.length > 1)
@@ -93,8 +83,7 @@ export function asWays({ elements }) {
       wayId: id,
       nodeIds: nodes,
       line: geometry.map((p) => [p.lon, p.lat]),
-      surface: estimateSurface(tags),
-      inferredSurface: !tags.surface,
+      ...classifySurface(tags),
       name: tags.name || tags.ref || 'Rally stage',
     }))
 }

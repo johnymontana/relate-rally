@@ -21,7 +21,7 @@ const stage = await buildStage(ring, {
 
 ### Scoring
 
-The lowest total penalty wins. Each preference accepts `any`, represented by 0 for distance. A sparse or flat area can yield a partial match. The preview identifies the actual profile and surface mix. Results describe the best sampled course, with no guarantee of finding the global optimum.
+The lowest total penalty wins. [Proposed ADR 0027](../../docs/adr/ADR/0027.md) breaks equal scores by evidence-weighted coverage of the requested surface before the stable candidate ID. Each preference accepts `any`, represented by 0 for distance. A sparse or flat area can yield a partial match. The preview identifies the actual profile and surface mix. Results describe the best sampled course, with no guarantee of finding the global optimum.
 
 | Preference | Comparison |
 | --- | --- |

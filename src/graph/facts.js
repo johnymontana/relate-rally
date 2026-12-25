@@ -24,11 +24,10 @@ function splitLine(samples, length, ways) {
 export function courseFacts(course, geo, pilot) {
   const samples = measure(geo.points)
   const length = samples.at(-1).meters
-  const ways =
-    course.linear?.visits.map((v) => ({ id: v.way, end: v.end, inferred: v.inferred })) ??
-    (course.ways ?? []).map((w) => ({ ...w, end: w.end / course.length }))
+  const ways = (course.ways ?? []).map((w) => ({ ...w, end: w.end / course.length }))
   const sections =
-    pilot?.sections ?? (course.linear ? partition(course.linear, length) : splitLine(samples, length, ways))
+    pilot?.sections ??
+    (course.linear ? partition(course.linear, length, course.materialRows) : splitLine(samples, length, ways))
   const terrain = course.terrain ?? {}
   const fictional = !!course.fictional
   const date = pilot?.sourceDate
@@ -43,7 +42,25 @@ export function courseFacts(course, geo, pilot) {
     { id: 'game', name: 'Rally road model', release: '1' },
   ]
   const observations = [
-    { id: 'mapped', source: 'roads', method: 'Road surface tag', confidence: 'mapped' },
+    {
+      id: 'unsupported',
+      source: 'roads',
+      method: 'Unsupported tag, using road class fallback',
+      confidence: 'unknown',
+    },
+    {
+      id: 'conflict',
+      source: 'game',
+      method: 'Conflicting observations, using base road preset',
+      confidence: 'unknown',
+      conflict: true,
+    },
+    {
+      id: 'mapped',
+      source: 'roads',
+      method: course.pack ? 'Pack surface classification, original tag unavailable' : 'Road surface tag',
+      confidence: 'mapped',
+    },
     { id: 'inferred', source: 'roads', method: 'Road class and track grade', confidence: 'estimated' },
     {
       id: 'legacy',
@@ -60,6 +77,24 @@ export function courseFacts(course, geo, pilot) {
       confidence: terrain.fictional || fictional ? 'fictional' : terrain.source ? 'estimated' : 'unknown',
     },
   ]
+  for (const c of course.surfaceClaims ?? []) {
+    const id = 'material/' + c.id
+    sources.push({ id, name: c.provider, release: c.release })
+    observations.push({
+      id,
+      source: id,
+      confidence: c.quality,
+      method: c.method ?? 'Matched surface interval',
+      visit: c.visit,
+      subject: course.linear.visits[c.visit].sourceKey,
+      field: 'surface',
+      unit: 'category',
+      raw: c.raw ?? c.surface,
+      value: c.surface,
+      start: c.start,
+      end: c.end,
+    })
+  }
   if (course.imagery) {
     sources.push({ id: 'image', name: course.imagery.source })
     observations.push({
@@ -115,23 +150,24 @@ export function courseFacts(course, geo, pilot) {
   }
   // Surface transitions remain exactly those used by Road.surfaceAt. Preserve
   // changes in evidence even when consecutive links use the same material.
-  const surfaces = []
+  const surfaces = course.materialRows ?? []
   let start = 0
-  for (const span of course.surfaceSpans ?? [{ surface: course.surface, end: 1 }]) {
-    const cuts = ways.filter((w) => w.end > start && w.end < span.end).map((w) => w.end)
-    for (const end of [...cuts, span.end]) {
-      const way = ways.find((w) => w.end >= end)
-      const evidence = fictional
-        ? 'practice'
-        : !way
-          ? 'legacy'
-          : way.inferred === false
-            ? 'mapped'
-            : 'inferred'
-      surfaces.push({ start, end, surface: span.surface, evidence, way: way?.id ?? null })
-      start = end
+  if (!course.materialRows)
+    for (const span of course.surfaceSpans ?? [{ surface: course.surface, end: 1 }]) {
+      const cuts = ways.filter((w) => w.end > start && w.end < span.end).map((w) => w.end)
+      for (const end of [...cuts, span.end]) {
+        const way = ways.find((w) => w.end >= end)
+        const evidence = fictional
+          ? 'practice'
+          : !way
+            ? 'legacy'
+            : way.inferred === false
+              ? 'mapped'
+              : 'inferred'
+        surfaces.push({ start, end, surface: span.surface, evidence, way: way?.id ?? null })
+        start = end
+      }
     }
-  }
   const forests = sections.flatMap((s) =>
     s.cover === 'forest'
       ? [{ id: 'summit', start: s.start, end: s.end, evidence: 'forest', minimumHeight: 5 }]
@@ -274,6 +310,15 @@ export function validateFacts(facts, id, length, spans) {
   let i = 0
   for (const s of facts.surfaces) {
     require(observations.has(s.evidence) && spans[i]?.surface === s.surface && s.end <= spans[i].end)
+    for (const id of s.claims ?? []) {
+      const o = byId.get(id)
+      const a = facts.reversed ? 1 - s.end : s.start,
+        b = facts.reversed ? 1 - s.start : s.end
+      require(o?.field === 'surface' && o.start <= a + 1e-12 && o.end >= b - 1e-12, 'surfaces.claims')
+    }
+    if (s.evidence === 'conflict') require(s.claims?.length > 1, 'surfaces.conflict')
+    if (s.evidence.startsWith('material/'))
+      require(s.claims?.includes(s.evidence) && byId.get(s.evidence).value === s.surface, 'surfaces.evidence')
     if (s.end === spans[i].end) i++
   }
   require(i === spans.length)

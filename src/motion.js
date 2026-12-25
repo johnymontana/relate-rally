@@ -1,3 +1,4 @@
+import { materials as roadMaterials } from './materials.js'
 import { steer } from './pad-model.js'
 
 // Project gravity onto the right edge of the current screen. Euler gamma
@@ -81,7 +82,7 @@ export function hapticFeedback(device = navigator) {
       if (!device.vibrate) return
       const lock = car.lock > 0.25 || car.absActive
       const shift = gear != null && gear !== car.gear
-      const rough = surface !== 'asphalt' && Math.abs(car.u) > 9 && now >= nextRough
+      const rough = roadMaterials[surface].loose && Math.abs(car.u) > 9 && now >= nextRough
       const duration = hit ? 65 : lock && !locked ? 26 : shift ? 14 : rough ? 7 : 0
       gear = car.gear
       locked = lock

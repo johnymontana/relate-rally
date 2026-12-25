@@ -1,0 +1,94 @@
+// Cosmetic response and the existing tyre coefficients use the same keys.
+// No elevation, photograph or rendering quality input changes the grip.
+export const materials = {
+  asphalt: { grip: [1.15, 1.07, 1.23], loose: false, shake: 0.005, bump: 0.025 },
+  gravel: { grip: [0.78, 0.88, 0.71], loose: true, shake: 0.013, bump: 0.04 },
+  dirt: { grip: [0.68, 0.79, 0.61], loose: true, shake: 0.013, bump: 0.035 },
+}
+
+export function classifySurface(tags) {
+  const rawSurface = typeof tags.surface === 'string' ? tags.surface.trim().slice(0, 255) : ''
+  const tag = rawSurface.toLowerCase()
+  const tracktype = String(tags.tracktype ?? '').slice(0, 32)
+  const roadClass = String(tags.highway ?? '').slice(0, 48)
+  const track = roadClass === 'track'
+  const inferred =
+    track && tracktype !== 'grade1' ? (/^grade[45]$/.test(tracktype) ? 'dirt' : 'gravel') : 'asphalt'
+  let surface
+  if (/^(dirt|earth|grass|ground|mud|sand|clay)$/.test(tag)) surface = 'dirt'
+  if (/^(gravel|pebblestone|fine_gravel|compacted|unpaved|rock)$/.test(tag)) surface = 'gravel'
+  if (/^(asphalt|paved|concrete|concrete:lanes|concrete:plates|paving_stones|sett|cobblestone)$/.test(tag))
+    surface = 'asphalt'
+  return {
+    surfaceClass: surface == null ? 'unknown' : surface === 'asphalt' ? 'paved' : 'unpaved',
+    surface: surface ?? inferred,
+    inferredSurface: !surface,
+    rawSurface,
+    roadClass,
+    tracktype,
+    surfaceEvidence: surface ? 'mapped' : tag ? 'unsupported' : 'inferred',
+  }
+}
+
+export const evidenceWeight = (e) => (e.surfaceEvidence === 'unsupported' ? 0 : e.inferredSurface ? 0.5 : 1)
+
+// Input ranges have already been matched to one directed visit and converted
+// to normalized driven distance. Policy resolves only the selected span.
+// Explicit edits outrank reviewed observations, then imported intervals.
+const rank = { edited: 3, reviewed: 2, imported: 1 }
+export function compileMaterials(linear, claims = [], fictional = false) {
+  const ids = new Set()
+  for (const c of claims) {
+    const v = linear.visits[c.visit]
+    if (
+      !v ||
+      typeof c.id !== 'string' ||
+      !c.id ||
+      ids.has(c.id) ||
+      !Object.hasOwn(rank, c.quality) ||
+      !Object.hasOwn(materials, c.surface) ||
+      !(v.start <= c.start && c.start < c.end && c.end <= v.end) ||
+      !Number.isFinite(c.start) ||
+      !Number.isFinite(c.end) ||
+      !c.provider ||
+      !c.release
+    )
+      throw new Error('Invalid surface claim ' + c.id)
+    ids.add(c.id)
+  }
+  const rows = [],
+    spans = []
+  for (const v of linear.visits) {
+    const local = claims
+      .filter((c) => c.visit === v.visit)
+      .sort((a, b) => rank[b.quality] - rank[a.quality] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    const ends = [...new Set([v.end, ...local.flatMap((c) => [c.start, c.end])])].sort((a, b) => a - b)
+    let start = v.start
+    for (const end of ends) {
+      if (end <= start) continue
+      const active = local.filter((c) => c.start < end && c.end > start)
+      const winner = active[0]
+      const conflict = active.some((c) => c.quality === winner.quality && c.surface !== winner.surface)
+      const evidence = fictional
+        ? 'practice'
+        : conflict
+          ? 'conflict'
+          : winner
+            ? 'material/' + winner.id
+            : (v.surfaceEvidence ?? (v.inferred ? 'inferred' : 'mapped'))
+      const surface = conflict || fictional || !winner ? v.surface : winner.surface
+      rows.push({
+        start,
+        end,
+        surface,
+        evidence,
+        way: v.way,
+        ...(active.length && { claims: active.map((c) => 'material/' + c.id) }),
+      })
+      if (spans.at(-1)?.surface === surface) spans.at(-1).end = end
+      else spans.push({ surface, end })
+      start = end
+    }
+  }
+  return { rows, spans }
+}
