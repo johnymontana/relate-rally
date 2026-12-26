@@ -26,6 +26,7 @@ The linked decisions below are implemented proposals. Their review status is tra
 | [Trim a GPX or GeoJSON drive](../src/geo/README.md#private-recordings) | Review uncertain matches and adjust the mapped pins. Raw recordings stay local. Outside the bundled area, confirm the displayed search rectangle before requesting roads. A saved route can identify the journey. See [0037](adr/ADR/0037.md). |
 | [Inspect the road](section-inspector.md) and [reopen it offline](../src/graph/README.md#offline-revisions) | The same directed visits link road edges, material, buildings, canopy, approaches and source evidence. Side roads reserve room for junctions without extending the racing line. See [0025](adr/ADR/0025.md) through [0031](adr/ADR/0031.md). |
 | [Correct a course](corrections.md) | Try gravel from 920 to 960 m on M70. Undo, reverse, save a copy and compare it with another draft. See [0049](adr/ADR/0049.md). |
+| [Check regional coverage](regional-comparison.md) | Open Sources & coverage to see actual layers, linked places, response sizes and failed providers. The five-region comparison keeps OSM as the routing source. See [0050](adr/ADR/0050.md). |
 | [Inspect a matched width](source-matching.md) | At 936 m, check the supporting IGN road record and sampled offset. The [Transportation comparison](transportation.md) keeps OSM as the network. See [0040](adr/ADR/0040.md) and [0041](adr/ADR/0041.md). |
 | [Add roadside imagery](regional-packs.md#roadside-imagery) | Try the M70 ascent, select 64 KiB to see the cost warning, then choose 256 KiB and add detail. The extra layer is optional and travels with the save. See [0039](adr/ADR/0039.md). |
 | [Check the summit image](terrain-color.md) | Inspect the maximum landmark offset in the source evidence. Compare the road and skyline near 1,024 m with and without detail. See [0045](adr/ADR/0045.md). |
@@ -43,7 +44,6 @@ Keep summit detail opt-in while collecting [device measurements](turini-benchmar
 | --- | --- |
 | [Performance #33](https://github.com/johnymontana/relate-rally/issues/33) and [M70 #34](https://github.com/johnymontana/relate-rally/issues/34) | Measure a 3–4 km route on a midrange phone, verify resource release across course switches and compare replay checkpoints at both qualities. Collect 20 independent width checks and blinded feedback from at least ten familiar drivers. |
 | [Landmark reconstruction #23](https://github.com/johnymontana/relate-rally/issues/23) | The [camera study](landmark-study.md) passed synthetic controls. Obtain permitted imagery, independent survey measurements and recognition evidence before replacing a model. |
-| [Regional rollout #35](https://github.com/johnymontana/relate-rally/issues/35) | Validate additional regions including a sparse area. Require local attribution, clear fallback labels, playable offline saves and acceptable device costs before broadening defaults. |
 
 ## How the graph supports gameplay
 

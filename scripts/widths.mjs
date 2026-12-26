@@ -41,6 +41,22 @@ export async function checkClearance(page) {
       },
     }),
   )
+  // The national elevation service is rate limited. Supply a flat Terrarium
+  // height tile that would be rejected as a blank aerial photograph.
+  const tile = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 256
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = 'rgb(127,250,128)'
+    ctx.fillRect(0, 0, 256, 256)
+    return canvas.toDataURL().split(',')[1]
+  })
+  await page.route('https://data.geopf.fr/wms-r/wms?*', (route) =>
+    route.fulfill({ status: 429, headers, body: '' }),
+  )
+  await page.route('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**', (route) =>
+    route.fulfill({ headers, contentType: 'image/png', body: Buffer.from(tile, 'base64') }),
+  )
   await page.setViewportSize({ width: 390, height: 844 })
   await page.tap('.new')
   const search = page.getByRole('search').locator('input')
@@ -59,6 +75,11 @@ export async function checkClearance(page) {
   assert.match(await page.innerText('[data-profile]'), /0.50 m.*neutral/)
   for (const side of ['left', 'right']) assert.equal(await page.innerText('[data-' + side + ']'), '1.20 m')
   await page.tap('[data-detail] summary')
+  assert.match(
+    await page.textContent('[data-providers]'),
+    /Mapzen Terrain Tiles.*No base image.*rate limited/,
+  )
+  assert.match(await page.innerText('[data-source]'), /Mapzen Terrain Tiles/)
   assert.match(await page.innerText('[data-origin]'), /original 1.90 m/)
   await page.tap('[data-reverse]')
   assert.equal(await page.innerText('[data-left]'), '1.20 m')

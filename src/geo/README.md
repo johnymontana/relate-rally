@@ -65,3 +65,5 @@ Under [proposed ADR 0039](../../docs/adr/ADR/0039.md), the M70 worker uses `stor
 ### Finalist elevations
 
 [Proposed ADR 0042](../../docs/adr/ADR/0042.md) optionally samples fine Turini ground in a separate worker after routing. The [measurement protocol](../../docs/terrain-fit.md) covers datum compatibility, sample limits, gaps and fitting errors.
+
+[Proposed ADR 0050](../../docs/adr/ADR/0050.md) chooses one complete ground product per live generation. The [five-region comparison](../../docs/regional-comparison.md) lists fallback order, product limits, disable switches and delivery measurements. Treat Terrarium PNGs as numeric inputs. Photo screening on a height tile can discard valid flat terrain.

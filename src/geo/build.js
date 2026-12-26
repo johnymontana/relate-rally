@@ -1,3 +1,4 @@
+import { download, resolveProviders, receipt, mapzen } from './providers.js'
 import { loadLandscape } from './landscape.js'
 import { requestedGoals } from '../graph/goals.js'
 import { summit } from './summit-data.js'
@@ -53,17 +54,19 @@ async function attempt(signal, ms, fn) {
     signal?.throwIfAborted()
     return null
   } finally {
+    controller.abort()
     clearTimeout(timer)
     signal?.removeEventListener('abort', cancel)
   }
 }
 
-async function queryRoads(bounds, signal) {
+async function queryRoads(bounds, signal, product = resolveProviders(bounds).roads[0]) {
+  if (!product) throw Error('Road lookup disabled')
   const query = overpassQuery(bounds)
   const url = 'https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(query)
-  const response = await fetch(url, { signal })
-  if (!response.ok) throw new Error('Road service unavailable')
-  const json = await response.json()
+  const response = await download(url, signal, product)
+  const json = JSON.parse(await response.text())
+  product.release = json.osm3s?.timestamp_osm_base ?? null
   if (json.remark || !Array.isArray(json.elements)) throw new Error('Incomplete road data')
   return asWays(json).map((way) => ({ ...way, timestamp: json.osm3s?.timestamp_osm_base }))
 }
@@ -77,14 +80,21 @@ export async function pinsNetwork(ring, signal) {
   return ways
 }
 
-async function liveTerrain(bounds, signal) {
-  const dem =
-    (await attempt(signal, 10000, (s) => highResolution(bounds, s))) ??
-    (await attempt(signal, 6500, (s) => terrarium(bounds, s)))
-  return dem ?? simulated(bounds)
+// Commit one complete elevation product. Never patch cells across unknown datums.
+export async function liveTerrain(bounds, signal, plan = resolveProviders(bounds)) {
+  for (const product of plan.terrain) {
+    const broad = product.id === mapzen
+    const grid = await attempt(signal, broad ? 6500 : 10000, (s) =>
+      (broad ? terrarium : highResolution)(bounds, s, product),
+    )
+    signal?.throwIfAborted()
+    if (grid) return grid
+    product.failure ??= 'incomplete grid'
+  }
+  return simulated(bounds)
 }
 
-export async function build(ring, { onProgress = () => {}, signal, preferences, pinWays } = {}) {
+export async function build(ring, { onProgress = () => {}, signal, preferences, pinWays, providers } = {}) {
   signal?.throwIfAborted()
   const bounds = validate(ring)
   const [w, s, e, n] = bounds
@@ -106,10 +116,17 @@ export async function build(ring, { onProgress = () => {}, signal, preferences, 
   } else {
     // Request slightly beyond the ring to catch roads with nodes outside it.
     // Always clip back to the exact polygon before importing into Relate.
+    const area = extent(ring, 350)
+    const plan = resolveProviders(area, providers)
     onProgress('Fetching the area’s road network')
-    ways = pinWays ?? (await attempt(signal, 16000, (s) => queryRoads(extent(ring, 180), s)))
+    ways =
+      pinWays ??
+      (plan.roads.length
+        ? await attempt(signal, 16000, (s) => queryRoads(extent(ring, 180), s, plan.roads[0]))
+        : null)
     signal?.throwIfAborted()
     if (!ways) {
+      if (plan.roads.length) plan.roads[0].failure ??= 'unusable network'
       if (preferences?.recipe) throw Error('Mapped roads unavailable. The pinned route cannot be rebuilt.')
       const practice = practiceRoad(ring, bounds)
       if (!practice) throw new Error(missing)
@@ -121,16 +138,15 @@ export async function build(ring, { onProgress = () => {}, signal, preferences, 
       fictional ? 'Roads unavailable. Creating a practice route' : 'Loading area elevation and imagery',
     )
     // All branches need elevation before we can compare them.
-    const area = extent(ring, 350)
     const [terrain, image, zones] = await Promise.all([
-      liveTerrain(area, signal),
-      attempt(signal, 8500, (s) => imagery(area, s)),
-      !fictional && (keys.includes('forest') || keys.includes('villages'))
-        ? attempt(signal, 6000, (s) => loadLandscape(area, keys, s))
+      liveTerrain(area, signal, plan),
+      attempt(signal, 8500, (s) => imagery(area, s, undefined, plan)),
+      !fictional && plan.landscape.length && (keys.includes('forest') || keys.includes('villages'))
+        ? attempt(signal, 6000, (s) => loadLandscape(area, keys, s, plan.landscape[0]))
         : null,
     ])
     if (zones?.length) landscape.zones = zones
-    data = { terrain, imagery: image }
+    data = { terrain, imagery: image, delivery: receipt(plan) }
   }
   signal?.throwIfAborted()
   onProgress('Sampling elevations along all roads')
