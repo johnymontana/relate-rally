@@ -1,3 +1,6 @@
+import { loadLandscape } from './landscape.js'
+import { requestedGoals } from '../graph/goals.js'
+import summit from './m70.json' with { type: 'json' }
 import { selectPack } from './region.js'
 import { localTerrain } from './index.js'
 import { distance, turiniBounds } from './presets.js'
@@ -80,6 +83,8 @@ export async function build(ring, { onProgress = () => {}, signal, preferences }
   const local = w >= west && e <= east && s >= south && n <= north
   const pack = local ? selectPack(bounds) : null
   if (local && !pack) throw new Error('Unsupported Turini pack. Reload the game to restore the bundled map.')
+  const keys = requestedGoals(preferences?.goals)
+  const landscape = {}
   const missing = 'No connected road of at least 300 m here. Try a wider selection.'
   let ways,
     data,
@@ -87,6 +92,7 @@ export async function build(ring, { onProgress = () => {}, signal, preferences }
   if (local) {
     onProgress('Loading the Turini road network and lidar')
     ;[ways, data] = await Promise.all([localNetwork(), localTerrain()])
+    if (keys.includes('forest') && pack.coverage.summit !== 'unavailable') landscape.pack = summit
     if (pack.coverage.image === 'unavailable') data = { terrain: data.terrain }
   } else {
     // Request slightly beyond the ring to catch roads with nodes outside it.
@@ -106,15 +112,24 @@ export async function build(ring, { onProgress = () => {}, signal, preferences }
     )
     // All branches need elevation before we can compare them.
     const area = extent(ring, 350)
-    const [terrain, image] = await Promise.all([
+    const [terrain, image, zones] = await Promise.all([
       liveTerrain(area, signal),
       attempt(signal, 8500, (s) => imagery(area, s)),
+      !fictional && (keys.includes('forest') || keys.includes('villages'))
+        ? attempt(signal, 6000, (s) => loadLandscape(area, keys, s))
+        : null,
     ])
+    if (zones?.length) landscape.zones = zones
     data = { terrain, imagery: image }
   }
   signal?.throwIfAborted()
   onProgress('Sampling elevations along all roads')
-  const result = await routeArea({ ways, ring, terrain: data.terrain, preferences }, onProgress, signal)
+  const request = keys.length ? { ...preferences, landscape } : preferences
+  const result = await routeArea(
+    { ways, ring, terrain: data.terrain, preferences: request },
+    onProgress,
+    signal,
+  )
   signal?.throwIfAborted()
   if (!result) throw new Error(missing)
   return {

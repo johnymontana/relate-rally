@@ -40,6 +40,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0032](ADR/0032.md) | Graph | Keep directional sight estimates separate from verified calls |
 | [0033](ADR/0033.md) | Graph | Attach optional geographic context to existing bend calls |
 | [0034](ADR/0034.md) | Graph | Compare a bounded shortlist by shared physical road distance |
+| [0035](ADR/0035.md) | Graph | Rank optional course goals by supported intervals in driving order |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 

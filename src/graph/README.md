@@ -36,11 +36,27 @@ The preview measures the smoothed 3D racing line, which can differ slightly in d
 
 Turn **Compare routes** on before generating. Select A, B or C to bring its line to the front and see which preferences it misses. The profile uses horizontal metres with each route scaled to its own elevation range. A lower sum of the four contributions is a closer fit. Only the confirmed choice gets a driving line and full section evidence. In **Sources & coverage** the original search cost remains available after reversing or saving.
 
-Under [proposed ADR 0034](../../docs/adr/ADR/0034.md), A preserves the normal winner. Two extra Dijkstra passes at most multiply the exploration cost of already used links by 12 between its bounding junctions. Both directions go through the same clipping, minimum distance, cap, duplicate-prefix check and scoring as the other paths. The 12× factor never enters the scores. A comparison is bounded by the same endpoint sample and can miss other routes.
+Under [proposed ADR 0034](../../docs/adr/ADR/0034.md), A preserves the normal winner when goals are off. Two extra Dijkstra passes at most multiply the exploration cost of already used links by 12 between its bounding junctions. Both directions go through the same clipping, minimum distance, cap, duplicate-prefix check and scoring as the other paths. The 12× factor never enters the scores. A comparison is bounded by the same endpoint sample and can miss other routes.
 
 On each clipped link, intersect the used metre ranges in a common orientation. A pair of 75 m prefixes from opposite ends of a 100 m link shares 50 m. The published spatially-relate `interiorMetres` unions repeated intersections. The planner handles candidate selection locally pending [upstream #163](https://github.com/johnymontana/spatially-relate/issues/163). The package's alternative router takes one set of stops, while the existing candidates use many endpoint pairs.
 
 Reject a candidate below 60% of A's length. Against every earlier choice, require at least 120 m distinct on the shorter route and at most 75% shared. A single chain offers one route. The current closed-stage road policy applies throughout. Exact pins, compulsory spans and exclusions belong to [#26](https://github.com/johnymontana/relate-rally/issues/26) and are not yet supported.
+
+### Route goals
+
+Open **Route goals** before generating. Selecting one automatically opens comparison. Choose a route and tap a goal below its score to highlight the contributing stretches in white. The lower cost wins. [Proposed ADR 0035](../../docs/adr/ADR/0035.md) keeps the original components and subtracts up to 0.8 per enabled goal. With all goals off, the ordinary planner and order are unchanged.
+
+| Goal | Bonus and evidence |
+| --- | --- |
+| Hairpins | 0.8 × min(1, count / 3). Count grade-one calls over the whole drive, with at least 105° signed turn magnitude across the roughly 24 m approach and exit. Merge consecutive same-side apexes using the pace note rules. |
+| Sustained climb | 0.8 × longest run / route length. Require 2% over a centered 30 m window, allow at most 20 m between qualifying spans and require 60 m total. Simulated elevation has no coverage. |
+| Wooded roads | 0.8 × supported wooded metres / total horizontal metres. Probe 12 m to each side in 10 m bins. Count a bin once if either side has forest. Treat an unconfirmed opposite side as unknown when no trees are supported. |
+| Village passes | 0.8 for at least one continuous 60 m traversal of a named mapped village or hamlet. Overlapping boundaries merge. A cluster of shops alone cannot qualify. |
+| Verified outlooks | Deferred to the final inspector. Only confirmed, visible, forward LOOKS_TOWARD intervals count. A missing view is unknown. No candidate gets a scenic bonus until comparable evidence exists. |
+
+Evaluate bends and climb for the eligible pool. For landscape, refine the top 16 by this cost plus the ordinary and shape-based shortlists (at most 22 total). Use spatially-relate `interiorMetres` for union lengths. Rally still computes the directed grade windows and bend grouping pending [upstream #164](https://github.com/johnymontana/spatially-relate/issues/164). Unknown coverage never adds a bonus. Greater coverage can help a candidate, so compare both the supported and total distances. Reversal recomputes the final driving metrics and visible windows while preserving the original search explanation.
+
+**Trace a suggestion.** Choose Try M70 ascent, leave distance unset and enable all five goals. The bundled planner scores 272 candidates. Route A has four hairpins and a sustained climb over its full planning profile. Its base cost is approximately 0.614. Subtract 0.8 twice, then subtract 0.8 × 60 / 1093.1 for estimated forest. The result is about −1.030. Only 220 m have canopy coverage. Village and scenic bonuses are zero. Select A and scrub to 400 m in Sources & coverage. The inspector associates the original estimated bonus with the nearest driving section by normalized distance, alongside its calibrated way visit, source fraction and elevation source. The stage's exact profile can differ after smoothing.
 
 ## Preview and race
 
