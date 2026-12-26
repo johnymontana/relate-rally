@@ -58,3 +58,47 @@ Use `node scripts/turini-benchmark.mjs --responses local.json` with an array of 
 node scripts/turini-benchmark.mjs --calibrated-lines calibrated.json
 python3 scripts/native-reference.py calibrated.json > candidate-calibrated.json
 ```
+
+## Preview cost
+
+Run the optional [preview benchmark](../scripts/preview-budget.mjs) after the geometry check and both builds. It writes one JSON report to standard output. Use the same machine without other rendering jobs. [Proposed ADR 0023](adr/ADR/0023.md) separates host-dependent measurements from CI.
+
+```sh
+node scripts/turini-benchmark.mjs
+npm run build
+npm run portable
+node scripts/preview-budget.mjs > preview-budget.json
+```
+
+The runner uses separate browser contexts for the same seeded 1.69 km M70 uphill asphalt course with summit detail off and on. It checks the route summary each time and requires seven nearby buildings on enhanced runs. The website runs on loopback with a ten-minute HTTP cache. External web services are blocked. The portable case serves only the standalone HTML. The report counts response bodies including worker transfers, excluding headers and transport overhead. The portable input is the file size. Startup bytes include opening the editor. Menu time stops earlier when settings become available.
+
+Each row has one first generation and five more in the same editor. Time runs from Generate to the first animation frame with a visible preview. With five repeats the nearest-rank p95 is the maximum. A miss is a repeat at or above 3,000 ms. Page heap and backing-store observations follow a garbage collection request outside the timing interval. They exclude other processes and workers and cannot establish peak usage or a memory plateau. The inspector sample includes a synchronous pixel readback on each of 20 scrubs after three warm-ups.
+
+### Results for the short ascent
+
+26 December 2026 · Linux x64 · Intel Xeon Platinum 8573C · Chromium 156.0.8078.79 · ANGLE Vulkan SwiftShader · touch 390 × 844 · Low graphics. The seed is 93712. See the [manifest](../tests/fixtures/turini.json) for the polygon and input hashes, and the source ledger above for releases. The original code is [5a062ec](https://github.com/johnymontana/relate-rally/commit/5a062ec5d28b5a00d4c2baa3ce376c632514cca6). The revised build uses [proposed ADR 0038](adr/ADR/0038.md). Run the same script against both builds to compare.
+
+All times in milliseconds. Each of the eight rows had zero repeat misses. The first generation excludes opening the menu and editor.
+
+| Build | Summit | Modules | Menu | First | Repeat p50 | Repeat p95 | Camera open | Scrub p95 |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Web | Off | Original | 498 | 2568 | 510 | 725 | 3836 | 143 |
+| Web | Off | Reused | 458 | 2000 | 335 | 606 | 3738 | 147 |
+| Web | On | Original | 389 | 2785 | 921 | 1247 | 3935 | 223 |
+| Web | On | Reused | 324 | 2839 | 528 | 739 | 3957 | 215 |
+| Portable | Off | Original | 2965 | 2161 | 530 | 890 | 3554 | 148 |
+| Portable | Off | Reused | 2906 | 1767 | 348 | 621 | 3806 | 149 |
+| Portable | On | Original | 3022 | 2586 | 908 | 1071 | 3964 | 240 |
+| Portable | On | Reused | 2777 | 2367 | 590 | 744 | 4037 | 199 |
+
+The page starts an asynchronous engine preload. Add startup and first generation to avoid counting that load in different phases. Observer totals below are bytes served by Vite through the first preview, then per repeat. Camera assets are separate.
+
+| Build | Original through first | Reused through first | Original per repeat | Reused per repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Web, standard | 43,317,344 | 25,989,478 | 17,328,168 | 0 |
+| Web, summit | 72,326,954 | 37,670,920 | 45,743,694 | 0 |
+| Portable, both | 39,358,541 | 39,359,068 | 0 | 0 |
+
+The measured first summit increment dropped from 27.67 MiB to 11.14 MiB, below the proposed 20 MiB allowance on this fixture. Vercel compression, caching and real network latency may differ. The first enhanced web preview took 54 ms longer in this single sample. Repeat transfers dropped to zero in all 20 revised trials. The price is retaining compiled code for the page lifetime. Rounded post-collection page heap was 7–8 MiB on web and 10–11 MiB on portable, with approximately 22 and 96 MiB of backing storage respectively. These counters omit compiled-code and GPU costs.
+
+**Hold wider defaults.** Every measured synchronized scrub p95 exceeds 33.3 ms on software WebGL. Measure actual race frame times, GPU resources, worker and WASM peaks and repeated stage changes on target hardware. A short pilot on a virtual Linux host cannot establish the phone budget. [Issue #33](https://github.com/johnymontana/relate-rally/issues/33) also needs a 3–4 km M70 drive, a town, a US forest, farmland and a sparse-data region.

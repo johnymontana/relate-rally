@@ -26,8 +26,10 @@ try {
   })
   page.setDefaultTimeout(60000)
   const url = server.resolvedUrls.local[0]
-  let spatialLoads = 0
+  let engineLoads = 0,
+    spatialLoads = 0
   page.on('request', (request) => {
+    if (/\/relate_bg-[^/]+\.wasm$/.test(request.url())) engineLoads++
     if (/\/relate_geo_web_bg-[^/]+\.wasm$/.test(request.url())) spatialLoads++
   })
   await page.route('**/*', (r) => {
@@ -142,6 +144,9 @@ try {
   assert.match(await page.locator('[data-match]').textContent(), /rolling terrain.*70% asphalt · 30% gravel/)
   await page.locator('[data-reverse]').press('Enter')
   assert.equal(await stats.nth(1).textContent(), 'uphill')
+  // Interception disables HTTP caching. Four plans and the main graph
+  // must reuse one engine even when the browser cannot cache the binary.
+  assert.equal(engineLoads, process.argv.includes('--portable') ? 0 : 1)
   await page.fill('[aria-label="Course name"]', 'Smoke run')
   await page.locator('[data-save]').press('Enter')
   await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Smoke run')
@@ -221,8 +226,15 @@ try {
   assert.match(await page.innerText('[data-cover]'), /forest opening/)
   assert.match(await page.innerText('[data-proximity]'), /7 mapped buildings within 100 m/)
   assert.match(await page.innerText('[data-provenance]'), /12 m from centreline/)
+  const perPage = process.argv.includes('--portable') ? 0 : 1
+  assert.equal(engineLoads, 2 * perPage)
+  assert.equal(spatialLoads, perPage)
+  await page.tap('[data-back]')
+  await generate()
+  assert.match(await page.innerText('[data-proximity]'), /7 mapped buildings within 100 m/)
+  assert.equal(engineLoads, 2 * perPage)
+  assert.equal(spatialLoads, perPage)
   const joins = spatialLoads
-  if (!process.argv.includes('--portable')) assert.equal(joins, 1)
   await page.tap('[data-pace-hint]')
   assert.match(await page.innerText('[data-turn]'), /Steep climb · (Left|Right)/)
   await page.locator('[data-scrub]').fill('850')

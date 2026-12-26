@@ -1,5 +1,5 @@
 import init from '@relate/relate-wasm'
-import wasmUrl from '@relate/relate-wasm/relate_bg.wasm?url'
+import { engineModule } from './modules.js'
 import { openStage } from './stage.js'
 import { comparisonKey } from './revision.js'
 import { record } from './storage.js'
@@ -9,10 +9,12 @@ export { saveCourse, loadCourse, listCourses, deleteCourse, getBest, storageEsti
 
 let engine
 export function preloadGraph() {
-  return engine ??= init({ module_or_path: wasmUrl }).catch(error => {
-    engine = null
-    throw error
-  })
+  return (engine ??= engineModule()
+    .then((module) => init({ module_or_path: module }))
+    .catch((error) => {
+      engine = null
+      throw error
+    }))
 }
 
 export async function buildGraph(course) {
