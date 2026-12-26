@@ -92,6 +92,13 @@ export async function offlineChecks(browser) {
         )
         const best = async (id) => (await listCourses()).find((row) => row.id === id).best
         check((await best('a')) === 32 && (await best('b')) === null, 'compatible record')
+        const carry = { id: 'a', copy: 'copy', physics: a.manifest.physics }
+        await saveCourse({ ...source, id: 'copy' }, carry)
+        check((await best('copy')) === 32, 'copy matching best by request')
+        await deleteCourse('copy')
+        await saveCourse({ ...source, id: 'copy', grip: 0.5 }, carry)
+        check((await best('copy')) === null && (await best('a')) === 32, 'no carry across physics')
+        await deleteCourse('copy')
         const changed = await saveCourse({ ...source, grip: 0.5 })
         check((await best('a')) === null, 'changed grip')
         const second = 'a@' + changed.manifest.physics

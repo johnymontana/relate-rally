@@ -1,3 +1,4 @@
+import { corrections } from './correction-control.js'
 import { aerialControl } from './aerial-control.js'
 import { bundled, withAerial } from './geo/aerial.js'
 import { reverseRecipe } from './geo/pins.js'
@@ -350,6 +351,7 @@ export function mountBuilder(root, onSelect) {
             <p data-aerial-status role="status"></p>
           </details>
           <section class="rrb-inspector" data-inspector aria-label="Section inspector"></section>
+          <details class="rrb-corrections" data-corrections hidden></details>
           <div class="rrb-evidence" data-evidence hidden>
             <h3>Turini · Local evidence</h3>
             <p data-width></p>
@@ -402,6 +404,8 @@ export function mountBuilder(root, onSelect) {
     vertices = [],
     drag,
     draft
+  const bindCorrections = corrections(el('corrections'))
+  let copyFrom
   let request, searchRequest, screen, profile, inspector, stopAerial
 
   const goalButtons = [...el('goals').querySelectorAll('button')]
@@ -1014,6 +1018,24 @@ export function mountBuilder(root, onSelect) {
     const line = road.samples.map((p) => [geo.lon + p.x / geo.sx, geo.lat - p.z / geo.sz])
     fit(drawRoute(overlay, line))
     inspector = mountInspector(el('inspector'), map, draft, profile, mapPadding, resume)
+    const lockEdits = busy => {
+      el('save').disabled = el('reverse').disabled = busy
+      el('aerial').inert = busy
+    }
+    lockEdits(false)
+    bindCorrections(draft, inspector, () => !locked(), lockEdits, (next, cursor, check) => {
+      const candidate = compilePreview(next, courseGeo(next), profile.requested)
+      check(candidate)
+      const at = road => {
+        const p = road.at(cursor.m)
+        return p.surface + ' · ' + (p.left + p.right).toFixed(1) + ' m'
+      }
+      const summary = at(profile.road) + ' → ' + at(candidate.road) + ' at ' + Math.round(cursor.m) + ' m.'
+      profile = candidate
+      draft = next
+      preview(cursor)
+      return summary
+    }, request.signal, copyFrom?.copy === draft.id)
     const geography = profile.geography
     el('evidence').hidden = !profile.requested
     el('landmark').onclick = null
@@ -1025,14 +1047,14 @@ export function mountBuilder(root, onSelect) {
       return
     }
     const { sections, landmarks, buildings } = geography
-    const mapped = sections.filter((s) => s.width)
+    const mapped = sections.filter((s) => s.width && !s.widthEvidence)
     const meters = mapped.reduce((total, s) => total + s.end - s.start, 0)
     el('width').textContent =
       'IGN BD TOPO · ' +
       summit.width +
       ' m mapped width over ' +
       formatLength(meters) +
-      (meters < draft.length - 1 ? ' · standard width elsewhere' : '')
+      (sections.some(s => s.widthEvidence?.startsWith('material/player/')) ? ' · local width corrections' : meters < draft.length - 1 ? ' · standard width elsewhere' : '')
     const opening = firstOpening(sections)
     el('cover').textContent = opening
       ? 'LiDAR · estimated forest opening at ' + formatLength(opening.start)
@@ -1046,7 +1068,7 @@ export function mountBuilder(root, onSelect) {
           rings(b).map((r) => r.map(latLng)),
           { color: '#fff', weight: 1, fillOpacity: 0.35 },
         )
-          .bindTooltip('IGN building · ' + Math.round(Math.min(...b.distances)) + ' m from centreline')
+          .bindTooltip((b.edited ? 'Locally moved · ' : 'IGN building · ') + Math.round(Math.min(...b.distances)) + ' m from centreline')
           .addTo(overlay)
       }
     } else {
@@ -1067,7 +1089,7 @@ export function mountBuilder(root, onSelect) {
       ? ' · ' + Math.round(place.distanceM) + ' m from centreline at closest'
       : ''
     marker.bindTooltip(
-      landmarks
+      (feature.edited ? 'Locally moved · ' : '') + landmarks
         .filter((p) => p.id === feature.id)
         .map((p) => esc(p.name))
         .join(' · '),
@@ -1269,7 +1291,8 @@ export function mountBuilder(root, onSelect) {
     el('reverse').disabled = el('save').disabled = true
     el('save').textContent = 'Saving…'
     try {
-      const saved = await saveCourse(course)
+      const carry = copyFrom?.copy === course.id && el('fix-best').checked ? copyFrom : null
+      const saved = await saveCourse(course, carry)
       if (!active.aborted && screen === 'preview' && draft.id === course.id) onSelect(saved)
     } catch (error) {
       if (active.aborted || lifetime.signal.aborted) return
@@ -1378,6 +1401,7 @@ export function mountBuilder(root, onSelect) {
             }
             profile = compilePreview(copy, geo, !!copy.pilot)
             if (copy.recipe?.recording) protectMap(true)
+            copyFrom = course.manifest && { id: course.id, copy: id, physics: course.manifest.physics }
             draft = copy
             nameInput.value = copy.name
             el('source').textContent = [copy.roadSource, copy.terrain.source, copy.imagery?.source]

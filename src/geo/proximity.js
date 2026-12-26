@@ -85,3 +85,17 @@ export async function refineBuildings(pilot, geo, buildings, signal, join = runJ
     return { ...pilot, proximity: 'corners' }
   }
 }
+
+// Editing changes the section index or the actual footprint. Keep the saved
+// height and parts, and replace all old association rows in a single pass.
+export async function refreshDistances(geo, sections, buildings, signal) {
+  const { rows, prepared } = await runJoin(geo, sections, buildings, signal)
+  const current = buildings.map((b) => {
+    const p = prepared.find((x) => x.id === b.id)
+    if (!p) throw Error('Could not verify the edited footprint.')
+    return b.edited ? { ...b, place: p.place, places: p.places } : b
+  })
+  const next = associate(current, sections.length, rows)
+  if (next.length !== buildings.length) throw Error('A building is outside the reviewed road corridor.')
+  return next
+}
