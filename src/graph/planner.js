@@ -1,3 +1,4 @@
+import { shortlist } from './alternatives.js'
 // These statements run in the embedded Relate WASM engine. The line property
 // is a flat lon/lat list because graph properties cannot contain nested lists.
 import { approaches } from '../geo/branches.js'
@@ -105,9 +106,9 @@ const RANK = `
       (CASE WHEN $difficulty = 'easy' THEN 0.6 * demand / (5.0 + demand)
             WHEN $difficulty = 'hard' THEN 3.0 / (5.0 + demand)
             ELSE 0.6 * abs(demand - 5.0) / (5.0 + abs(demand - 5.0)) END) END AS cornerLoss
-  RETURN c.id AS id, profile, difficulty,
+  RETURN c.id AS id, profile, difficulty, distanceLoss, elevationLoss, surfaceLoss, cornerLoss,
     distanceLoss + elevationLoss + surfaceLoss + cornerLoss AS loss, c.confidence AS confidence
-  ORDER BY loss, confidence DESC, id LIMIT 1
+  ORDER BY loss, confidence DESC, id
 `
 
 // Sample endpoints, not paths. Union-find prevents wasting bounded query
@@ -361,9 +362,7 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
     const courses = [],
       paths = [],
       seen = new Set()
-    for (let i = 0; i < pairs.length; i += 40) {
-      onProgress('Routing in Relate · ' + Math.round((100 * i) / pairs.length) + '%')
-      const result = query(PATHS, { pairs: pairs.slice(i, i + 40) })
+    function scorePaths(result) {
       for (const { links, vertices } of result) {
         for (let direction = 0; direction < 2; direction++) {
           const path = direction
@@ -389,47 +388,91 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
         }
       }
     }
+    for (let i = 0; i < pairs.length; i += 40) {
+      onProgress('Routing in Relate · ' + Math.round((100 * i) / pairs.length) + '%')
+      const result = query(PATHS, { pairs: pairs.slice(i, i + 40) })
+      scorePaths(result)
+    }
     if (!courses.length) return null
     onProgress('Comparing ' + courses.length + ' routes in Cypher')
-    const [winner] = query(RANK, { ...prefs, courses })
+    const [winner] = query(RANK + ' LIMIT 1', { ...prefs, courses })
     if (!winner) return null
-    const { id, profile, difficulty } = winner
-    const { climb, descent } = courses[id]
-    const path = paths[id]
-    const selected = []
-    for (const { coords, ...edge } of query(GEOMETRY, { links: path.links })) {
-      const line = []
-      for (let j = 0; j < coords.length; j += 2) line.push([coords[j], coords[j + 1]])
-      selected[edge.id] = { ...edge, line }
+    const compare = input.compare === true
+    let options
+    if (compare) {
+      // Explore the original endpoints again without changing the cost
+      // used for normal routing or the loss used to select the first choice.
+      const best = paths[winner.id]
+      const stops = [{ a: best.vertices[0], b: best.vertices.at(-1) }]
+      const penalized = new Set(best.links)
+      for (let i = 0; i < 2; i++) {
+        query(`MATCH ()-[r:ROAD]->() SET r.explore = r.cost * CASE WHEN r.id IN $used THEN 12 ELSE 1 END`, {
+          used: [...penalized],
+        })
+        const alternatives = query(PATHS.replace("'cost'", "'explore'"), { pairs: stops })
+        const before = penalized.size
+        for (const path of alternatives) for (const link of path.links) penalized.add(link)
+        if (penalized.size === before) break
+        scorePaths(alternatives)
+      }
+      const ranked = query(RANK, { ...prefs, courses })
+      options = shortlist([winner, ...ranked.filter((r) => r.id !== winner.id)], paths, courses, edges)
     }
-    const ways = [],
-      visits = [],
-      vertices = []
-    const { line, meters, name, surface, surfaces, surfaceSpans, inferred } = trace(
-      path,
-      selected,
-      cap,
-      ways,
-      visits,
-    )
-    const route = drape(line, terrain, vertices)
-    for (const v of visits) {
-      v.first = vertices[v.first]
-      v.last = vertices[v.last]
+    function finish(score, shared, index) {
+      const { id, profile, difficulty, distanceLoss, elevationLoss, surfaceLoss, cornerLoss, loss } = score
+      const { climb, descent } = courses[id]
+      const path = paths[id]
+      const selected = []
+      for (const { coords, ...edge } of query(GEOMETRY, { links: path.links })) {
+        const line = []
+        for (let j = 0; j < coords.length; j += 2) line.push([coords[j], coords[j + 1]])
+        selected[edge.id] = { ...edge, line }
+      }
+      const ways = [],
+        visits = [],
+        vertices = []
+      const { line, meters, name, surface, surfaces, surfaceSpans, inferred } = trace(
+        path,
+        selected,
+        cap,
+        ways,
+        visits,
+      )
+      const route = drape(line, terrain, vertices)
+      for (const v of visits) {
+        v.first = vertices[v.first]
+        v.last = vertices[v.last]
+      }
+      return {
+        route,
+        ...(compare && {
+          selection: {
+            index,
+            total: options.length,
+            id,
+            loss,
+            distanceLoss,
+            elevationLoss,
+            surfaceLoss,
+            cornerLoss,
+            shared,
+          },
+        }),
+        branches: approaches(network, path, visits),
+        visits,
+        ways,
+        length: meters,
+        name,
+        surface,
+        surfaceSpans,
+        preferences: prefs,
+        network: { nodes: junctions, edges: count, candidates: courses.length },
+        match: { elevation: profile, difficulty, surfaces, climb, descent, inferred },
+      }
     }
-    return {
-      route,
-      branches: approaches(network, path, visits),
-      visits,
-      ways,
-      length: meters,
-      name,
-      surface,
-      surfaceSpans,
-      preferences: prefs,
-      network: { nodes: junctions, edges: count, candidates: courses.length },
-      match: { elevation: profile, difficulty, surfaces, climb, descent, inferred },
-    }
+    if (!compare) return finish(winner)
+    const [primary, ...alternatives] = options.map(({ score, shared }, index) => finish(score, shared, index))
+    return { ...primary, alternatives }
   } finally {
     db.free()
   }

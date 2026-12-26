@@ -1,3 +1,4 @@
+import { compareRoutes } from './compare.js'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import {
@@ -278,6 +279,7 @@ export function mountBuilder(root, onSelect) {
               <button data-pilot aria-pressed="false">Summit detail · Off</button>
             </div>
             <div class="rrb-preferences">${preferenceMarkup()}</div>
+            <button data-compare aria-pressed="false">Compare routes · Off</button>
             <div class="rrb-fit"><p>Find the closest match in this area.</p>
               <button data-reset aria-label="Reset preferences">${icon(RotateCcw)} Reset</button>
             </div>
@@ -285,6 +287,12 @@ export function mountBuilder(root, onSelect) {
         </div>
         <div data-progress hidden><div>${icon(LoaderCircle)} <span role="status"></span></div>
           <button data-abort>${icon(X)} Cancel</button></div>
+        <section data-comparison hidden>
+          <div class="rrb-revise"><button data-return>${icon(ArrowLeft)} Edit course</button><h3 data-count></h3></div>
+          <p data-search-budget></p>
+          <div data-route-list role="group" aria-label="Route choices"></div>
+          <p data-summary aria-live="polite"></p>
+        </section>
         <div data-preview hidden>
           <div class="rrb-revise"><button data-back>${icon(ArrowLeft)} Edit course</button>
           <button data-reverse>${icon(ArrowLeftRight)} Reverse</button></div>
@@ -315,6 +323,7 @@ export function mountBuilder(root, onSelect) {
       </div>
       <div class="rrb-footer">
         <button class="rrb-cta" data-build>Generate course ${icon(ChevronRight)}</button>
+        <button class="rrb-cta" data-choose hidden></button>
         <button class="rrb-cta" data-save>Save &amp; select ${icon(ChevronRight)}</button>
       </div>
     </section>
@@ -348,13 +357,21 @@ export function mountBuilder(root, onSelect) {
     draft
   let request, searchRequest, screen, profile, inspector
 
+  const comparing = () => el('compare').getAttribute('aria-pressed') === 'true'
+  function compare(enabled) {
+    el('compare').setAttribute('aria-pressed', String(enabled))
+    el('compare').textContent = 'Compare routes · ' + (enabled ? 'On' : 'Off')
+    refreshChoices()
+  }
+  el('compare').onclick = () => compare(!comparing())
   const choices = [...$('.rrb-preferences').querySelectorAll('select')]
   function refreshChoices() {
     for (const field of choices) field.classList.toggle('selected', field.selectedIndex > 0)
-    el('reset').disabled = choices.every((field) => !field.selectedIndex)
+    el('reset').disabled = !comparing() && choices.every((field) => !field.selectedIndex)
   }
   function preferences() {
     return {
+      compare: comparing(),
       distance: Number(el('distance').value),
       elevation: el('elevation').value,
       surface: el('surface').value,
@@ -381,6 +398,7 @@ export function mountBuilder(root, onSelect) {
   }
   el('options').onchange = refreshChoices
   el('reset').onclick = () => {
+    compare(false)
     for (const field of choices) field.selectedIndex = 0
     refreshChoices()
   }
@@ -411,7 +429,8 @@ export function mountBuilder(root, onSelect) {
   function actions() {
     el('build').hidden = screen !== 'editor' || !!tool
     el('save').hidden = screen !== 'preview'
-    $('.rrb-footer').hidden = el('build').hidden && el('save').hidden
+    el('choose').hidden = screen !== 'comparison'
+    $('.rrb-footer').hidden = el('build').hidden && el('save').hidden && el('choose').hidden
   }
   function show(next) {
     inspector?.close()
@@ -419,7 +438,8 @@ export function mountBuilder(root, onSelect) {
     el('widen').hidden = true
     screen = next
     actions()
-    for (const key of ['editor', 'progress', 'preview', 'library']) el(key).hidden = key !== next
+    for (const key of ['editor', 'progress', 'comparison', 'preview', 'library'])
+      el(key).hidden = key !== next
     el('saved').setAttribute('aria-pressed', next === 'library')
     el('new').setAttribute('aria-pressed', next !== 'library')
     results.hidden = true
@@ -657,7 +677,7 @@ export function mountBuilder(root, onSelect) {
     drawing(null)
     refocus()
   }
-  el('abort').onclick = el('new').onclick = el('back').onclick = edit
+  el('return').onclick = el('abort').onclick = el('new').onclick = el('back').onclick = edit
   function compilePreview(course, geo, requested) {
     const graph = openStage({ ...course, points: geo.points })
     try {
@@ -702,6 +722,18 @@ export function mountBuilder(root, onSelect) {
     const share = match.surfaces[wants.surface] || 0
     const specificSurface = wants.surface !== 'any'
     const notice = []
+    if (draft.selection) {
+      const { index, total, loss } = draft.selection
+      notice.push(
+        'Route ' +
+          String.fromCharCode(65 + index) +
+          ' of ' +
+          total +
+          ' · original planning cost ' +
+          loss.toFixed(2) +
+          (draft.facts.reversed ? ' · reversed.' : '.'),
+      )
+    }
     if (draft.geometryAssists?.minimumWidth) notice.push('Assisted width · narrow sections widened to 2.4 m.')
     if (missed.length) notice.push('Closest match for ' + new Intl.ListFormat('en').format(missed) + '.')
     if (specificSurface && !share) notice.push('No ' + wants.surface + ' on this route.')
@@ -856,8 +888,20 @@ export function mountBuilder(root, onSelect) {
     onProgress('Finding roads…')
     const polygon = area.map((p) => [p.lng, p.lat])
     try {
-      const data = await buildStage(polygon, { signal, onProgress, preferences: preferences() })
+      const { alternatives, ...primary } = await buildStage(polygon, {
+        signal,
+        onProgress,
+        preferences: preferences(),
+      })
       if (signal.aborted) return
+      let data = primary
+      if (alternatives) {
+        show('comparison')
+        const options = [primary, ...alternatives.map((route) => ({ ...primary, ...route }))]
+        data = await compareRoutes($('.rrb-panel'), overlay, fit, options, signal)
+        if (!data || signal.aborted) return
+        show('progress')
+      }
       const location =
         selected?.location || (localBounds.contains(L.latLngBounds(area)) ? localPlaces[0].location : '')
       const name = (selected?.name || data.name || 'Custom course').slice(0, 48)
