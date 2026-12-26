@@ -55,6 +55,33 @@ export function compilePack() {
       ok(p + 9 < bytes.length, 'Missing image dimensions')
       layer.decoded = bytes.readUInt16BE(p + 5) * bytes.readUInt16BE(p + 7) * 4
     }
+    if (id === 'summit') {
+      const input = read('src/geo/width-support.json')
+      const support = JSON.parse(input)
+      ok(
+        support.network === digest(read('public/geo/roads.json.gz')) &&
+          support.accessed === summit.sourceDate &&
+          support.width === summit.width &&
+          /^[a-f0-9]{64}$/.test(support.survey),
+        'Stale survey support',
+      )
+      const ends = new Map()
+      for (const r of support.spans) {
+        ok(
+          summit.ways.includes(r.way) &&
+            /^TRONROUT[0-9]+$/.test(r.id) &&
+            (ends.get(r.way) ?? 0) <= r.start &&
+            r.start < r.end &&
+            r.end <= 1 &&
+            r.residual >= 0 &&
+            r.residual <= 7,
+          'Invalid or overlapping survey support',
+        )
+        ends.set(r.way, r.end)
+      }
+      layer.supportHash = digest(input)
+      layer.supportBytes = input.length
+    }
     if (id === 'aerial') {
       deepStrictEqual([aerial.cols, aerial.rows, aerial.tile], [10, 6, 256])
       deepStrictEqual(aerial.bounds, [7.38, 43.975, 7.396, 43.982])

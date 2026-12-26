@@ -1,3 +1,4 @@
+import { surveyLinks } from '../geo/support.js'
 // Each openStage owns one isolated Relate database. Only plain query results
 // leave it. The driving NEXT chain is never used to order geographic visits.
 import { interiorMetres } from '@johnymontana/spatially-relate'
@@ -162,6 +163,13 @@ export function stageGeography(query, facts, pilot, samples) {
     MATCH (a:RoadSection {seq:r.a}), (b:RoadSection {seq:r.b}) CREATE (a)-[:NEXT_SECTION]->(b)`,
   )
 
+  const surveys = surveyLinks(visits, pilot?.widthSupport)
+  batch(
+    surveys,
+    `MATCH (s:RoadSection {seq:r.seq})
+    MERGE (w:SurveyRoad {key:r.id,release:r.survey})
+    CREATE (s)-[:MATCHED_WIDTH {low:r.low,high:r.high,way:r.way,width:r.width,residual:r.residual}]->(w)`,
+  )
   const inMetres = (r) => ({ ...r, start: r.start * length, end: r.end * length })
   const overlap = (r, s) => r.start < s.end && r.end > s.start
   const clips = (rows) =>
@@ -404,6 +412,9 @@ export function stageGeography(query, facts, pilot, samples) {
     ...pilot,
     revision,
     branches: facts.branches ?? [],
+    widthMatches: surveys.length ? query(`MATCH (s:RoadSection)-[r:MATCHED_WIDTH]->(w:SurveyRoad)
+      RETURN s.seq AS seq,r.way AS way,r.low AS low,r.high AS high,r.width AS width,r.residual AS residual,
+        w.key AS id,w.release AS survey ORDER BY seq,low`) : [],
     roadside: query(`MATCH (s:RoadSection)-[r:BORDERS]->(f:RoadsideFeature)
       RETURN s.seq AS seq, f.key AS id, f.kind AS kind, f.level AS level, r.start AS start, r.end AS end ORDER BY start, id`),
     sections,

@@ -1,3 +1,4 @@
+import { supportText } from './geo/support.js'
 import { goalLabel } from './goal-labels.js'
 import { drivingGoals, goalNames, outlookGoal } from './graph/goals.js'
 import { hintAt } from './graph/context.js'
@@ -359,6 +360,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
         (wayVisit?.tracktype ? ' · tracktype=' + wayVisit.tracktype : '') +
         '. ' +
         source(s.widthEvidence ?? (s.width ? 'width' : 'default')) +
+        supportText(geography.widthMatches, s.seq, fraction) +
         (observations.get(s.widthEvidence)?.confidence === 'assisted'
           ? ' · original ' + unit(observations.get(s.widthEvidence).raw, 2)
           : '') +
