@@ -194,6 +194,10 @@ export function inventory(course, pilot, pack) {
       pitch,
     })
   }
+  for (const s of course.structures ?? [])
+    link('Structure', s.id, 'topo', 'Reviewed ' + s.kind + ' with modeled approach heights', 'confirmed', {
+      digest: null,
+    })
   if (pilot) {
     link('Width', 'sections', 'topo', 'Reviewed M70 carriageway match', 'mapped')
     if (pilot.coverZones?.length) link('Cover', 'coverZones', 'ortho', 'Reviewed cover boundaries', 'mapped')

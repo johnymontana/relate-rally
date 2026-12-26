@@ -1,3 +1,4 @@
+import { structuresScene } from './structures.js'
 import { materials as roadMaterials } from './materials.js'
 import { summitScene } from './summit.js'
 import * as T from 'three'
@@ -614,6 +615,7 @@ export async function world(scene, road, geo, course, previewSignal) {
   const summit = summitScene(scene, road, geo, land, maps)
   const showLand = landscape(scene, road, geo, course, land, maps, reduced)
   track(scene, road, maps, land.mask)
+  structuresScene(scene, road, land)
   const show = scenery(scene, road, land, maps, summit, reduced)
   const range = reduced ? 410 : 700
   return (s) => {

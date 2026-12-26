@@ -1,6 +1,6 @@
 import { blend, clamp } from '../drive.js'
 import { sampleHeight } from './terrain.js'
-import { occupancy } from './occupancy.js'
+import { occupancy, deckSpans } from './occupancy.js'
 
 // Road cuts affect only the rendered embankment. Preserve both the DEM and
 // the level below any confirmed deck, including another leg of the stage.
@@ -10,26 +10,54 @@ export function earth(road, course, geo) {
   const cells = new Map(),
     key = (i, j) => i * 100000 + j
   const samples = []
-  const decks = road.geography?.crossings ?? []
+  const decks = deckSpans(road)
+  const ceilings = new Map()
   // Use intervals symmetric about the midpoint so reversal doesn't move cuts.
   const count = Math.ceil(road.length / 2.25)
   for (let n = -18; n <= count + 18; n++) {
     const m = (n * road.length) / count
     const p = road.at(m)
     samples.push(p)
-    if (decks.some((c) => m >= c.start && m <= c.end)) continue
+    const deck = decks.some((c) => m >= c.start && m <= c.end)
+    if (deck && !road.geography.structures?.some((s) => s.kind === 'bridge' && m >= s.start && m <= s.end))
+      continue
+    // The longest diagonal on a reduced terrain cell is 3.4 m. Limit
+    // the neighbouring vertices too so steep slopes cannot cut the lining.
+    const tunnel = road.geography?.structures?.some(
+      (s) => s.kind === 'tunnel' && m >= s.start - 5 && m <= s.end + 5,
+    )
+    const target = deck || tunnel ? ceilings : cells
     const i = Math.floor(p.x / 24),
       j = Math.floor(p.z / 24)
     for (let a = i - 1; a <= i + 1; a++)
       for (let b = j - 1; b <= j + 1; b++) {
         const k = key(a, b)
-        if (!cells.has(k)) cells.set(k, [])
-        cells.get(k).push(p)
+        if (!target.has(k)) target.set(k, [])
+        target.get(k).push(p)
       }
   }
   function ground(x, z) {
     const raw = sampleHeight(course.terrain, lon + x / sx, lat - z / sz) - alt
-    const bucket = cells.get(key(Math.floor(x / 24), Math.floor(z / 24)))
+    const cell = key(Math.floor(x / 24), Math.floor(z / 24))
+    const bucket = cells.get(cell)
+    let cap = Infinity
+    for (const q of ceilings.get(cell) ?? []) {
+      const dx = x - q.x,
+        dz = z - q.z
+      const along = dx * Math.sin(q.h) - dz * Math.cos(q.h)
+      const off = dx * Math.cos(q.h) + dz * Math.sin(q.h)
+      if (Math.abs(along) <= 2.7 && Math.abs(off) < (off < 0 ? q.left : q.right) + q.shoulder + 3.5)
+        cap = Math.min(cap, q.y + Math.tan(q.slope) * along + q.bank * off - 0.26)
+    }
+    // Keep lower terrain intact and avoid stretching an approach over a stream.
+    // A lower road, if present, still needs its own grading below the deck.
+    if (
+      cap < Infinity &&
+      !bucket?.some(
+        (p) => p.y < cap - 1 && (p.x - x) ** 2 + (p.z - z) ** 2 < (Math.max(p.left, p.right) + 3) ** 2,
+      )
+    )
+      return { y: Math.min(raw, cap), d: 30, width: road.width }
     if (!bucket) return { y: raw, d: 30, width: road.width }
     let min = Infinity,
       cut = Infinity,
@@ -62,7 +90,7 @@ export function earth(road, course, geo) {
     // road plane all the way across a ravine or an unmeasured water body.
     const plane = y + p.bank * offset - 0.11
     const target = apron ? blend(plane, clamp(plane, raw - 3, raw + 3), clamp(edge / 10, 0, 1)) : plane
-    return { d, width, y: Math.min(cut, blend(target, raw, t * t * (3 - 2 * t))) }
+    return { d, width, y: Math.min(cap, cut, blend(target, raw, t * t * (3 - 2 * t))) }
   }
   return { ground, samples, mask }
 }

@@ -262,6 +262,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       set('pace-hint', 'Pace hint · ' + upcoming.label + ' · ' + unit(upcoming.start))
       get('pace-hint').onclick = () => seek(upcoming.start)
     }
+    const structure = geography.structures?.find(s => m >= s.start && m < s.end)
     const turn =
       note.direction === 'finish' ? 'Finish' : (note.direction === 'left' ? 'Left ' : 'Right ') + note.grade
     set(
@@ -270,7 +271,15 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
         turn +
         ' in ' +
         unit(Math.max(0, note.meters - m)) +
-        (bridge ? ' · Bridge over ' + bridge.water : ''),
+        (structure
+          ? ' · ' +
+            (bridge ? 'Bridge over stream' : structure.kind) +
+            ' · IGN ' +
+            structure.id +
+            ' · modeled profile · clearance unknown'
+          : bridge
+            ? ' · Bridge over ' + bridge.water
+            : ''),
     )
     set('grade', (grade > 0 ? '+' : '') + grade.toFixed(1) + '%')
     set('altitude', unit(height))

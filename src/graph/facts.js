@@ -178,6 +178,20 @@ export function courseFacts(course, geo, pilot) {
       })
     }
   }
+  if (course.structures?.length) {
+    sources.push({ id: 'crossingSurvey', name: 'IGN BD TOPO · D2566', date: '2026-12-24' })
+    for (const s of course.structures) {
+      if (!observations.some((o) => o.id === s.evidence))
+        observations.push({
+          id: s.evidence,
+          source: 'crossingSurvey',
+          method: 'Reviewed road position and OSM span',
+          confidence: 'confirmed',
+          subject: s.id,
+        })
+    }
+    observations.find((o) => o.id === 'grade').method += ' · modeled crossing grades from IGN approaches'
+  }
   applyProfiles(course, sections, sources, observations)
   const ledger = inventory(course, pilot, course.pack?.version === pinned.version ? pinned : null)
   for (const [source, field] of [
@@ -252,7 +266,13 @@ export function courseFacts(course, geo, pilot) {
     ...(branches.length && { branches }),
     ...(pilot?.spatial?.openings && { openings: pilot.spatial.openings }),
     buildings: pilot?.buildings ?? [],
-    crossings: pilot?.spatial?.crossings ?? [],
+    ...(course.structures?.length && { structures: course.structures }),
+    crossings: [
+      ...(pilot?.spatial?.crossings ?? []),
+      ...(course.structures ?? [])
+        .filter((s) => s.kind === 'bridge' && s.lower?.startsWith('TRON_EAU'))
+        .map((s) => ({ bridge: s.id, water: s.lower, start: s.start, end: s.end, evidence: s.evidence })),
+    ],
     views: pilot?.spatial?.views ?? [],
     ...(pilot?.spatial?.outlooks?.length && { outlooks: pilot.spatial.outlooks }),
     parts,
@@ -274,6 +294,7 @@ export function reverseFacts(facts) {
     }),
     ...(facts.openings && { openings: flip(facts.openings) }),
     crossings: flip(facts.crossings),
+    ...(facts.structures && { structures: flip(facts.structures) }),
     ...(facts.outlooks && { outlooks: flip(facts.outlooks).map((v) => ({ ...v, direction: -v.direction })) }),
     views: flip(facts.views).map((v) => ({ ...v, direction: -v.direction })),
     stations: facts.stations.map((s) => ({
@@ -424,7 +445,19 @@ export function validateFacts(facts, id, length, spans) {
     if (s.end === spans[i].end) i++
   }
   require(i === spans.length)
-  for (const f of [facts.forests, facts.crossings, facts.views]) intervals(f)
+  for (const f of [facts.forests, facts.crossings, facts.views, facts.structures ?? []]) intervals(f)
+  for (const [i, s] of (facts.structures ?? []).entries()) {
+    const o = byId.get(s.evidence)
+    require(validKey(s.id) &&
+      ['bridge', 'tunnel', 'culvert', 'ford'].includes(s.kind) &&
+      o?.subject === s.id &&
+      o.confidence === 'confirmed' &&
+      !o.ambiguous &&
+      !o.conflict &&
+      (s.lower === null || validKey(s.lower)) &&
+      s.clearance === null &&
+      (i === 0 || s.start >= facts.structures[i - 1].end), 'structures')
+  }
   for (const f of facts.forests) require(validKey(f.id) && observations.has(f.evidence))
   for (const s of facts.stations)
     require(validKey(s.building) &&

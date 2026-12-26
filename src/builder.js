@@ -284,6 +284,7 @@ export function mountBuilder(root, onSelect) {
           </div>
           <div data-options role="group" aria-label="Course preferences">
             <div class="rrb-pilot">
+              <button data-moulinet title="Choose a bridge and tunnel on the D2566">Try Moulinet crossings ${icon(ChevronRight)}</button>
               <button data-approach title="Choose the M70 approach area and climb preferences">Try M70 ascent ${icon(ChevronRight)}</button>
               <button data-pilot aria-pressed="false">Summit detail · Off</button>
               <button data-fit-toggle aria-pressed="false" title="Fit the driving line to fine Turini ground samples. This may change grades and times.">Fit Turini elevation · Off</button>
@@ -527,10 +528,12 @@ export function mountBuilder(root, onSelect) {
     button.textContent = 'Fit Turini elevation · ' + (active ? 'On' : 'Off')
   }
   el('pilot').onclick = () => togglePilot(el('pilot').getAttribute('aria-pressed') !== 'true')
-  el('approach').onclick = () => {
-    const [w, s, e, n] = approach
+  el('moulinet').onclick = () => example(true)
+  el('approach').onclick = () => example(false)
+  function example(moulinet) {
+    const [w, s, e, n] = moulinet ? [7.41, 43.9528, 7.416, 43.964] : approach
     select({
-      name: 'M70 · Col de Turini',
+      name: moulinet ? 'D2566 · Route de Moulinet' : 'M70 · Col de Turini',
       location: localPlaces[0].location,
       bounds: L.latLngBounds([s, w], [n, e]),
     })
@@ -538,7 +541,7 @@ export function mountBuilder(root, onSelect) {
     el('surface').value = 'asphalt'
     el('elevation').value = 'uphill'
     refreshChoices()
-    togglePilot(true)
+    togglePilot(!moulinet)
   }
   el('options').onchange = refreshChoices
   el('reset').onclick = () => {
@@ -886,9 +889,16 @@ export function mountBuilder(root, onSelect) {
     el('fit-status').hidden = !draft.fit
     if (draft.fit) {
       const { reason, ranges, metrics } = draft.fit
-      el('fit-status').textContent = reason || 'Elevation fitted · ' + metrics.turns + ' bends · ' +
-        (100 * metrics.maxGrade).toFixed(1) + '% peak grade' +
-        (ranges.some(r => r.method !== 'ground') ? ' · gaps use standard or interpolated heights' : '')
+      el('fit-status').textContent =
+        reason ||
+        'Elevation fitted · ' +
+          metrics.turns +
+          ' bends · ' +
+          (100 * metrics.maxGrade).toFixed(1) +
+          '% peak grade' +
+          (ranges.some((r) => r.method === 'standard' || r.method === 'interpolated')
+            ? ' · gaps use standard or interpolated heights'
+            : '')
     }
     el('storage').textContent =
       (storageEstimate(draft) / 1048576).toFixed(1) +
@@ -913,6 +923,13 @@ export function mountBuilder(root, onSelect) {
     const share = match.surfaces[wants.surface] || 0
     const specificSurface = wants.surface !== 'any'
     const notice = []
+    if (draft.facts.structures?.length)
+      notice.push(
+        'Reviewed crossings · ' +
+          draft.facts.structures.map((s) => s.kind).join(' and ') +
+          '. Modeled approaches and interiors. Clearance unknown.',
+      )
+    if (draft.crossingWarnings?.length) notice.push(...draft.crossingWarnings)
     if (draft.recipe?.recording) {
       const info = draft.recipe.recording
       notice.push(
@@ -1115,6 +1132,13 @@ export function mountBuilder(root, onSelect) {
           if (signal.aborted) return
         }
       }
+      if (primary.pack) {
+        const { prepareStructures } = await import('./geo/structures.js')
+        for (let i = 0; i < options.length; i++) {
+          options[i] = await prepareStructures(options[i])
+          if (signal.aborted) return
+        }
+      }
       let data = options[0]
       if (alternatives) {
         show('comparison')
@@ -1163,6 +1187,8 @@ export function mountBuilder(root, onSelect) {
       delete data.visits
       delete data.materialRows
       delete data.surfaceClaims
+      delete data.structures
+      delete data.structureMetrics
       delete data.linear
       const candidate = {
         ...data,

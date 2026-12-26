@@ -32,3 +32,5 @@ Run `node scripts/profile-benchmark.mjs /path/to/bdturini` with the [pinned IGN 
 In one Node 24 Linux run the extra work took 44 ms on first use and 17 ms warm, excluding browser startup, worker setup and network. It used 49 fine blocks and a reported raster cache peak of 1,015,808 bytes. Of 880 samples, 845 used fine ground, seven used bounded interpolation and 28 relied on the standard line. The mean discrepancy increased slightly even as peak discrepancy and grade discontinuity improved. Keep this optional pending further controls.
 
 The [automated tests](../src/geo/profile-fit.test.js) check 1 mm control tolerance on the synthetic ridge and controlled spans, no horizontal drift on a folded return, bounded gaps, failed sources, cancellation, the original M70 and exact forward/reverse sample identity. The [browser checks](../scripts/fit.mjs) cover comparison, reversal and reloading a frozen descent.
+
+[Proposed ADR 0043](adr/ADR/0043.md) adds a final [reviewed crossing pass](crossings.md) for new Moulinet selections with or without fine fitting. The controlled heights take precedence over bare ground on the deck and inside the tunnel.

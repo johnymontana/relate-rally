@@ -252,6 +252,7 @@ export function stageGeography(query, facts, pilot, samples) {
   )
   const eligible = (r) => r.evidence !== 'model' && confirmed.has(r.evidence) && !r.ambiguous && !r.conflict
   const crossings = facts.crossings.filter(eligible).map((c, visit) => ({ ...inMetres(c), visit }))
+  const structures = (facts.structures ?? []).filter(eligible).map(inMetres)
   const clear = (v) => v.state === undefined || v.state === 'visible'
   const bridgeViews = facts.views
     .filter((v) => v.bridge && v.direction === 1 && clear(v) && eligible(v))
@@ -269,6 +270,10 @@ export function stageGeography(query, facts, pilot, samples) {
       .map((v) => ({ ...inMetres(v), confirmed: eligible(v) })),
   )
   for (const r of outlooks) support(r, 'outlook', r.id, r.evidence)
+  for (const r of clips(
+    structures.filter((s) => !crossings.some((c) => c.bridge === s.id && c.start === s.start)),
+  ))
+    support(r, 'crossing', r.id, r.evidence)
   for (const r of clips(crossings)) support(r, 'crossing', r.bridge, r.evidence)
   for (const r of visible) support(r, 'visible', r.building, r.evidence)
   for (const r of modeled) support(r, 'sightEstimate', r.building, r.evidence)
@@ -337,7 +342,33 @@ export function stageGeography(query, facts, pilot, samples) {
     `MATCH (b:Building {key:r.building})
     CREATE (b)-[:HAS_PART {evidence:r.evidence}]->(:BuildingPart {key:r.id})`,
   )
-  batch(unique(crossings, 'bridge'), 'CREATE (:Bridge {key:r.key})')
+  // A structure remains one physical object when multiple sections or
+  // repeated visits touch it. Connections here never feed the route planner.
+  const decks = structures.filter((s) => s.kind === 'bridge')
+  batch(
+    unique([...crossings, ...decks.map((s) => ({ bridge: s.id }))], 'bridge'),
+    'CREATE (:Bridge {key:r.key})',
+  )
+  for (const label of ['Tunnel', 'Ford', 'Culvert', 'Bridge']) {
+    const rows = structures.filter(
+      (s) =>
+        s.kind === label.toLowerCase() && !crossings.some((c) => c.bridge === s.id && c.start === s.start),
+    )
+    if (!rows.length) continue
+    if (label !== 'Bridge') batch(unique(rows, 'id'), 'CREATE (:' + label + ' {key:r.key})')
+    batch(
+      rows.flatMap((s) => visits.filter((v) => overlap(s, v)).map((v) => ({ ...s, seq: v.seq }))),
+      'MATCH (v:RoadSection {seq:r.seq}), (b:' +
+        label +
+        ' {key:r.id}) CREATE (v)-[:CROSSES {start:r.start,end:r.end,evidence:r.evidence}]->(b)',
+    )
+  }
+  const flyovers = decks.filter((s) => s.lower && !s.lower.startsWith('TRON_EAU'))
+  batch(unique(flyovers, 'lower'), 'CREATE (:LowerRoad {key:r.key})')
+  batch(
+    flyovers,
+    'MATCH (b:Bridge {key:r.id}), (l:LowerRoad {key:r.lower}) CREATE (b)-[:CROSSES {start:r.start,end:r.end,evidence:r.evidence}]->(l)',
+  )
   batch(unique(crossings, 'water'), 'CREATE (:Water {key:r.key})')
   batch(
     crossings,
@@ -412,9 +443,11 @@ export function stageGeography(query, facts, pilot, samples) {
     ...pilot,
     revision,
     branches: facts.branches ?? [],
-    widthMatches: surveys.length ? query(`MATCH (s:RoadSection)-[r:MATCHED_WIDTH]->(w:SurveyRoad)
+    widthMatches: surveys.length
+      ? query(`MATCH (s:RoadSection)-[r:MATCHED_WIDTH]->(w:SurveyRoad)
       RETURN s.seq AS seq,r.way AS way,r.low AS low,r.high AS high,r.width AS width,r.residual AS residual,
-        w.key AS id,w.release AS survey ORDER BY seq,low`) : [],
+        w.key AS id,w.release AS survey ORDER BY seq,low`)
+      : [],
     roadside: query(`MATCH (s:RoadSection)-[r:BORDERS]->(f:RoadsideFeature)
       RETURN s.seq AS seq, f.key AS id, f.kind AS kind, f.level AS level, r.start AS start, r.end AS end ORDER BY start, id`),
     sections,
@@ -432,6 +465,7 @@ export function stageGeography(query, facts, pilot, samples) {
       unknown: Math.max(0, facts.length - known),
     },
     crossings: geographic.crossings(),
+    structures,
     cues: geographic.visible(),
     bridgeViews: query(`MATCH (b:Bridge)-[v:VISIBLE_FROM]->(:RoadSection)
       RETURN DISTINCT b.key AS bridge, v.start AS start, v.end AS end, v.evidence AS evidence ORDER BY start, bridge`),
