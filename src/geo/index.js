@@ -1,14 +1,23 @@
+import { download } from './providers.js'
 import { imageProfile, imageQuality } from './registration.js'
 import { checkedBlob } from './region.js'
 import { distance, presets, turiniBounds } from './presets.js'
 import { decodeTurini, sampleHeight } from './terrain.js'
 export { sampleHeight, presets, turiniBounds }
 
-export async function raster(url, bounds, source, signal, layer) {
+export async function raster(url, bounds, source, signal, layer, product) {
+  const blob = product ? await download(url, signal, product) : await fetchBlob(url, signal)
+  return decodeRaster(layer ? await checkedBlob(layer, blob) : blob, bounds, source)
+}
+
+async function fetchBlob(url, signal) {
   const response = await fetch(url, { signal })
   if (!response.ok) throw new Error('Image unavailable')
-  const blob = await response.blob()
-  const image = await createImageBitmap(layer ? await checkedBlob(layer,blob) : blob)
+  return response.blob()
+}
+
+async function decodeRaster(blob, bounds, source) {
+  const image = await createImageBitmap(blob)
   const canvas = document.createElement('canvas')
   canvas.width = image.width
   canvas.height = image.height

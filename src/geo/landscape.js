@@ -1,3 +1,5 @@
+import { download, resolveProviders } from './providers.js'
+
 // This optional response is never mixed with the routable way list.
 // Reject partial results and oversize layers atomically.
 export function landscapeZones({ elements, remark }) {
@@ -42,7 +44,9 @@ export function landscapeZones({ elements, remark }) {
   return zones
 }
 
-export async function loadLandscape([w, s, e, n], keys, signal) {
+export async function loadLandscape(area, keys, signal, product = resolveProviders(area).landscape[0]) {
+  const [w, s, e, n] = area
+  if (!product) return []
   const box = [s, w, n, e].map((v) => v.toFixed(7)).join(',')
   const filters = []
   if (keys.includes('forest')) filters.push('["landuse"="forest"]', '["natural"="wood"]')
@@ -51,9 +55,10 @@ export async function loadLandscape([w, s, e, n], keys, signal) {
     '[out:json][timeout:5][maxsize:4194304];(' +
     filters.map((f) => 'way' + f + '(' + box + ');').join('') +
     ');out geom 501;'
-  const response = await fetch('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(query), {
+  const response = await download(
+    'https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(query),
     signal,
-  })
-  if (!response.ok) return []
-  return landscapeZones(await response.json())
+    product,
+  )
+  return landscapeZones(JSON.parse(await response.text()))
 }

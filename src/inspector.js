@@ -1,3 +1,4 @@
+import { report } from './geo/providers.js'
 import { nearbyInfrastructure } from './geo/infrastructure.js'
 import { safetyPlan } from './geo/safety.js'
 import { earth } from './geo/ground.js'
@@ -77,7 +78,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     <p data-profile></p><p data-quality></p><p data-sight></p>
     <p data-view-model hidden></p>
     <details data-detail><summary>Sources &amp; coverage</summary>
-      <p data-line></p><p data-routing hidden></p><p data-goal-result hidden></p><p data-goal-here hidden></p><p data-share></p><p data-origin></p><p data-elevation></p><p data-land></p><p data-height-source></p><div data-credits></div>
+      <p data-line></p><p data-routing hidden></p><p data-goal-result hidden></p><p data-goal-here hidden></p><p data-share></p><p data-providers></p><p data-origin></p><p data-elevation></p><p data-land></p><p data-height-source></p><div data-credits></div>
     </details>
     <label class="rrb-motion"><input type="checkbox" data-occupancy> Show roadside clearances</label>
     <p data-clearances hidden></p>
@@ -203,6 +204,25 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       (dem.resolution ? unit(dem.resolution) + ' grid' : 'grid unknown') +
       (dem.backgroundResolution ? ' · ' + unit(dem.backgroundResolution) + ' background grid' : '') +
       (course.fit?.metrics ? ' · absolute datum and vertical error unknown' : ''),
+  )
+  const evidence = report(course)
+  const attempts = course.delivery ?? []
+  const missing = attempts.filter((p) => p.failure).map((p) => p.id + ' (' + p.failure + ')')
+  set(
+    'providers',
+    [
+      evidence.roads + ' · ' + unit(evidence.mapped) + ' mapped',
+      unit(evidence.surface) + ' with surface evidence',
+      evidence.poi ? evidence.poi + ' linked place' + (evidence.poi === 1 ? '' : 's') : 'Place coverage unknown',
+      evidence.terrain || 'Unknown ground',
+      evidence.grid ? evidence.grid.toLocaleString() + ' base grid cells' : 'Ground coverage unknown',
+      'Vertical datum unverified',
+      evidence.image || 'No base image',
+      course.pack?.coverage.image === 'partial' && 'Partial imagery',
+      attempts.length && Math.ceil(attempts.reduce((sum, p) => sum + p.bytes, 0) / 1024) +
+        ' KiB read during generation (response bodies only)',
+      ...missing,
+    ].filter(Boolean).join(' · '),
   )
   const name = (id) => landmarks.find((p) => p.id === id)?.name ?? id
   const overlay = L.layerGroup().addTo(map)

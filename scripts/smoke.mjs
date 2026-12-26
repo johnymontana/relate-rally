@@ -227,6 +227,7 @@ try {
   const started = performance.now()
   await generate()
   const loadMs = Math.round(performance.now() - started)
+  assert.match(await page.textContent('[data-providers]'), /OpenStreetMap.*1 linked place.*IGN LiDAR HD.*Vertical datum unverified.*IGN BD ORTHO/)
   assert.equal(await stats.first().textContent(), controlLength)
   assert.match(await page.innerText('[data-width]'), /5.5 m mapped/)
   assert.match(await page.innerText('[data-cover]'), /forest opening/)
