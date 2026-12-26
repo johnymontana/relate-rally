@@ -45,6 +45,7 @@ export function courseFacts(course, geo, pilot) {
       id: 'dem',
       name: terrain.source ?? 'Unknown terrain',
       resolution: terrain.resolution ?? null,
+      ...(terrain.nativeResolution > 0 && { nativeResolution: terrain.nativeResolution }),
       backgroundResolution: terrain.backgroundResolution ?? null,
     },
     { id: 'game', name: 'Rally road model', release: '1' },
@@ -81,7 +82,7 @@ export function courseFacts(course, geo, pilot) {
     {
       id: 'grade',
       source: 'dem',
-      method: 'Smoothed elevation samples',
+      method: course.fit?.metrics ? course.fit.method : 'Smoothed elevation samples',
       confidence: terrain.fictional || fictional ? 'fictional' : terrain.source ? 'estimated' : 'unknown',
     },
   ]

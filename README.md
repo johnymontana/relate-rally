@@ -50,6 +50,8 @@ Relate loads all eligible mapped roads in the selected area. Cypher searches for
 
 **Try M70 ascent** selects an editable area near Col de Turini and switches **Summit detail** on. Select **Generate course** to plan a new climb. The preview outlines nearby buildings, highlights Les Chamois in gold and shows the closest distance from its footprint to the centreline. Check the mapped road width and estimated forest opening. Use **Reverse** to approach from the other side. To compare the same selection, choose **Edit course** and switch **Summit detail** off. Saving keeps the chosen version playable offline. See [pilot coverage and limitations](docs/m70.md).
 
+Turn on **Fit Turini elevation** before generating to sample the fine bare-earth grid at bends and grade changes. Fitting may affect times. [M70 measurements](docs/terrain-fit.md) and [proposed ADR 0042](docs/adr/ADR/0042.md) explain the limits.
+
 Open **Roadside imagery** in the M70 preview to check the cost of a sharper summit view. Choose **Add aerial detail** to include it in the driver view and saved race. The web host can see which tiles you request. The portable game reads its embedded copy. [Coverage and limits](docs/regional-packs.md#roadside-imagery) follow [proposed ADR 0039](docs/adr/ADR/0039.md).
 
 The [Course Builder roadmap](docs/course-builder.md) tracks the next steps. [Proposed ADR 0021](docs/adr/ADR/0021.md) describes how the builder runs the [spatially-relate npm package](https://www.npmjs.com/package/@johnymontana/spatially-relate) in an optional worker after route selection.
