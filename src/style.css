@@ -204,6 +204,9 @@ section.home {
   bottom: 12%;
   isolation: isolate;
 }
+.art.harbour {
+  background-image: url('/art/malmo.webp');
+}
 .art:after {
   content: '';
   background:
@@ -226,6 +229,7 @@ section.home {
   font-size: clamp(12px, 1.04vw, 18px);
   line-height: 1.3;
 }
+.se,
 .fr {
   width: 1.6em;
   height: 1.04em;
@@ -233,6 +237,11 @@ section.home {
   border-radius: 1px;
   flex: none;
   background: linear-gradient(to right, #2356cd 33.333%, white 33.333% 66.666%, #f33441 66.666%);
+}
+.se {
+  background:
+    linear-gradient(transparent 40%, #fecc02 40% 60%, transparent 60%),
+    linear-gradient(to right, #006aa7 31%, #fecc02 31% 44%, #006aa7 44%);
 }
 .focus h1 {
   font-size: min(8.1vw, 13.4vh);
@@ -1114,4 +1123,9 @@ dialog::backdrop,
   .actions {
     margin-top: 2vh;
   }
+}
+
+.photo.photoHarbour:before {
+  inset: 0;
+  background: url('/art/malmo.webp') 62% 46% / cover no-repeat;
 }

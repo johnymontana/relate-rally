@@ -54,7 +54,7 @@ export async function legacyCourse(page) {
     }
   })
   await page.reload()
-  await page.waitForFunction(() => document.querySelector('.counter b')?.textContent === '07')
+  await page.waitForFunction(() => document.querySelector('.counter b')?.textContent === '08')
   await page.tap('.new')
   await page.tap('[data-saved]')
   await page.getByRole('button', { name: 'Inspect Legacy Turini' }).tap()

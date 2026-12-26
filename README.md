@@ -2,11 +2,11 @@
 
 [Play Relate Rally](https://relate-rally.vercel.app/)
 
-A single-player browser rally game. Race a time trial in the French Alps or make a stage from a map selection. Three.js renders the race, Blender supplies the cars, and Relate runs Cypher locally in WebAssembly. All course generation, simulation and storage run on the player's device.
+A single-player browser rally game. Race a time trial on Malmö’s waterfront or in the French Alps or make a stage from a map selection. Three.js renders the race, Blender supplies the cars, and Relate runs Cypher locally in WebAssembly. All course generation, simulation and storage run on the player's device.
 
 ## Run
 
-Use a current WebGL 2 browser with hardware acceleration, WebAssembly, DecompressionStream and IndexedDB. The standalone build includes four Turini stages and about 114 km of roads for custom routes. Open `Relate-Rally.html` in a browser that permits local pages to run JavaScript. If your browser restricts local files or storage, use a static server. For phones and tablets, serving the game at an HTTPS origin gives consistent access to browser storage and online maps.
+Use a current WebGL 2 browser with hardware acceleration, WebAssembly, DecompressionStream and IndexedDB. The standalone build includes Malmö Harbour, four Turini stages and about 114 km of roads for custom routes. Open `Relate-Rally.html` in a browser that permits local pages to run JavaScript. If your browser restricts local files or storage, use a static server. For phones and tablets, serving the game at an HTTPS origin gives consistent access to browser storage and online maps.
 
 For development use Node.js 22.12 or newer with npm.
 
@@ -29,7 +29,7 @@ In the Vercel project, track `vercel-production` under **Settings → Environmen
 
 ## Play
 
-**Quick Race** starts on Col de Turini. Pick another stage using the cards or arrow keys. Open the map button beside Start Race to see the route, elevation change, personal best and source credits. Green marks the start and red marks the finish.
+**Quick Race** starts on [Malmö Harbour](docs/malmo.md) in Sweden. Leave Malmö Centralstation, turn onto Neptunigatan, pass the Neo4j office in Story Hotel and cross Klaffbron on the way to Turning Torso. Pick another stage using the cards or arrow keys. Open the map button beside Start Race to see the route, elevation change, personal best and source credits. Green marks the start and red marks the finish.
 
 **Course Builder** accepts a submitted place name, a drawn box or a polygon. Drag a box or tap opposite corners. For a polygon, tap vertices and choose Finish. Set any combination of the four preferences and choose **Generate course**.
 
@@ -115,6 +115,7 @@ Coaching is off by default. [Relate analyses the run](src/graph/README.md#option
 
 ## Data and simulation limits
 
+- Malmö Harbour uses [OpenStreetMap](public/malmo/credits.html) streets and waterfront geometry. The 2.29 km route is a fictional closed event including a transit-only bridge. Race width, flat elevation, architecture and event signs are estimates. [Proposed ADR 0053](docs/adr/ADR/0053.md) describes the offline stage and Blender landmarks.
 - Four stages use OpenStreetMap centerlines near Col de Turini. The pack includes IGN BD ORTHO imagery and IGN LiDAR HD elevation sampled on an approximately 1 m grid along the roads, with a 10 m background grid. Mesh detail varies with distance. The 3D road is smoothed and graded. Its length may differ slightly from the source polyline.
 - The builder accepts areas up to 15 km per side and looks for a connected stage 300 m to 8 km long. The browser searches a bounded sample of endpoint pairs on large graphs, so an exact match is not guaranteed. Very dense selections may need a smaller box. The race renders the chosen corridor. Surface and elevation estimates depend on the available data. Where surface tags are missing, the builder estimates them from road class and track grade and reports the estimated share.
 - For live builds the browser can use IGN in France, USGS 3DEP in the contiguous United States, global Mapzen terrain and Sentinel-2 imagery from EOX. Reported grid spacing describes the sampled output. Native survey resolution varies. Network failures can produce a labeled practice route, simulated elevation or no imagery. The interface shows the sources used.
@@ -138,4 +139,4 @@ npm run smoke
 npm run smoke -- --portable
 ```
 
-The smoke checks use Playwright Chromium. Install its browser with `npx playwright install chromium` or set CHROMIUM_PATH to an installed Chromium executable. They disable external requests and exercise preference changes, partial matches, reversal, mixed surfaces, persistent selection, simultaneous touch steering and pedal pressure, finger cancellation, manual shifts, deliberate reverse and restart in portrait and landscape. The portable check delivers only the HTML bytes from a temporary local origin. The unit tests include simulated drives of all four stages on all three profiles, identical touch replays across 30–144 fps, manoeuvre tests, sensor and vibration mocks, and the real Relate engine. A physical phone is needed to assess grip position, sensor drift, vibration strength and end-to-end input latency.
+The smoke checks use Playwright Chromium. Install its browser with `npx playwright install chromium` or set CHROMIUM_PATH to an installed Chromium executable. They disable external requests and exercise preference changes, partial matches, reversal, mixed surfaces, persistent selection, simultaneous touch steering and pedal pressure, finger cancellation, manual shifts, deliberate reverse and restart in portrait and landscape. The portable check delivers only the HTML bytes from a temporary local origin. The unit tests include simulated drives of all five stages on all three profiles, identical touch replays across 30–144 fps, manoeuvre tests, sensor and vibration mocks, and the real Relate engine. A physical phone is needed to assess grip position, sensor drift, vibration strength and end-to-end input latency.

@@ -212,7 +212,7 @@ function track(scene, road, maps, mask) {
     8,
   )
   for (const side of [-1, 1]) {
-    strip(
+    if (maps.gravel) strip(
       (p) => {
         const w = side < 0 ? p.left : p.right
         return [
@@ -494,6 +494,13 @@ function scenery(scene, road, land, maps, summit, reduced) {
     sections.push({ group, base })
     scene.add(group)
   }
+  gates(scene, road, land.mask)
+  return (s) => {
+    for (const { group, base } of sections) group.visible = Math.abs(base + 60 - s) < (reduced ? 300 : 470)
+  }
+}
+
+function gates(scene, road, mask) {
   for (const [s, label] of [
     [10, 'START'],
     [road.length, 'FINISH'],
@@ -505,7 +512,7 @@ function scenery(scene, road, land, maps, summit, reduced) {
     gate.rotation.y = -p.h
     for (const side of [-1, 1]) {
       const foot = road.point(s, side * (road.widthAt(s, side) + 0.47))
-      if (land.mask.hit(foot, 0.38)) continue
+      if (mask?.hit(foot, 0.38)) continue
       const post = new T.Mesh(
         new T.BoxGeometry(0.48, 5.4, 0.55),
         new T.MeshStandardMaterial({ color: 0x12141b }),
@@ -540,9 +547,6 @@ function scenery(scene, road, land, maps, summit, reduced) {
     band.receiveShadow = true
     scene.add(band)
   }
-  return (s) => {
-    for (const { group, base } of sections) group.visible = Math.abs(base + 60 - s) < (reduced ? 300 : 470)
-  }
 }
 
 async function previewTexture(file, signal) {
@@ -564,6 +568,10 @@ async function previewTexture(file, signal) {
 
 export async function world(scene, road, geo, course, previewSignal) {
   const reduced = !!previewSignal || low()
+  if (course.id === 'malmo') {
+    const { harbour } = await import('./malmo.js')
+    return harbour(scene, road, geo, course.city, reduced, track, gates)
+  }
   const uses = (type) => road.surfaceSpans.some(({ surface }) => surface === type)
   const list = [
     'sky.jpg',

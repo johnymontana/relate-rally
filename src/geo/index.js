@@ -82,9 +82,16 @@ export function drape(line, terrain, vertices) {
   return route
 }
 
-export async function defaultStage(id = 'turini') {
+export async function defaultStage(id = presets[0].id) {
   const preset = presets.find(s => s.id === id)
   if (!preset) throw new Error('Unknown rally stage')
+  if (id === 'malmo') {
+    const terrain = {
+      bounds: [12.972, 55.601, 13.008, 55.623], width: 2, height: 2,
+      data: new Float32Array(4), source: 'Flat harbour datum (estimated)',
+    }
+    return { ...preset, terrain, route: drape(preset.route, terrain), roadSource: '© OpenStreetMap contributors' }
+  }
   const data = await localTerrain()
   return { ...preset, ...data, route: drape(preset.route, data.terrain), roadSource: 'OpenStreetMap' }
 }

@@ -78,6 +78,9 @@ export function canvasTexture(w, h, draw) {
   t.colorSpace = T.SRGBColorSpace
   return t
 }
+export async function landmark(name) {
+  return (await new GLTFLoader().loadAsync('/malmo/' + name + '.glb')).scene
+}
 export async function vehicle(index) {
   const file = ['07', 'alpine', 'tarmac'][index]
   const car = (await new GLTFLoader().loadAsync('/cars/relate-' + file + '.glb')).scene

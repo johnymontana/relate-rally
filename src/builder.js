@@ -31,9 +31,9 @@ import {
   Flag,
   LoaderCircle,
 } from 'lucide'
-import { buildStage, presets, turiniBounds } from './geo/index.js'
+import { buildStage, turiniBounds } from './geo/index.js'
 import { clipWays, localNetwork } from './geo/network.js'
-import { turiniRoads } from './geo/presets.js'
+import { turiniPresets as presets, turiniRoads } from './geo/presets.js'
 import { courseFacts, reverseFacts, validateFacts } from './graph/facts.js'
 import { openStage } from './graph/stage.js'
 import { mountInspector } from './inspector.js'

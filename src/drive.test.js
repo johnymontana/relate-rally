@@ -5,7 +5,7 @@ import { profiles } from './controls.js'
 import { Drive, project, Road } from './drive.js'
 import { driver } from '../scripts/driver.js'
 import { measure } from './graph/course.js'
-import { drape, presets } from './geo/index.js'
+import { defaultStage, drape, presets } from './geo/index.js'
 import { decodeTurini } from './geo/terrain.js'
 
 const hz = 120
@@ -368,7 +368,7 @@ test('a controller can finish every real-world stage without resets on every han
   const bytes = await readFile(new URL('../public/geo/turini.dem', import.meta.url))
   const terrain = await decodeTurini(new Blob([bytes]))
   for (const [index, preset] of presets.entries()) {
-    const { points } = project(drape(preset.route, terrain))
+    const { points } = project(preset.id === 'malmo' ? (await defaultStage()).route : drape(preset.route, terrain))
     const road = makeRoad(points, preset.surface)
     assert.ok(Math.abs(road.length - preset.length) / preset.length < 0.03)
     const setups = { legacy: index % 2 === 1, ...profiles }
