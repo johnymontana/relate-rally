@@ -53,3 +53,7 @@ Use synthetic recordings in tests. The browser check previews a remote section a
 ### Roadside imagery
 
 Under [proposed ADR 0039](../../docs/adr/ADR/0039.md), the M70 worker uses `store.corridor` to plan detail for the chosen road. Rally currently [enumerates raster cells](https://github.com/johnymontana/spatially-relate/issues/196) and [owns the short-lived cache](https://github.com/johnymontana/spatially-relate/issues/171). See [pack preparation, budgets and fallback](../../docs/regional-packs.md#roadside-imagery).
+
+### Road providers
+
+[Proposed ADR 0040](../../docs/adr/ADR/0040.md) keeps each road network separate. The [paired Transportation study](../../docs/transportation.md) checks directed Overture intervals and connector identity with spatially-relate before clipping and routing. Production continues to use OpenStreetMap.
