@@ -30,6 +30,10 @@ export const registry = {
     backgroundPitch: 10,
   }),
   ortho: source('IGN', 'BD ORTHO', null, ign, published, { accessed: '2026-12', pitch: 3 }),
+  summitOrtho: source('IGN', 'BD ORTHO · M70', null, ign, published, {
+    accessed: '2026-12-26',
+    pitch: 0.5,
+  }),
   topo: source('IGN', 'BD TOPO', null, ign, published, { accessed: '2026-12-24' }),
   canopy: source('IGN', 'LiDAR HD MNH', null, ign, published, {
     accessed: '2026-12-24',

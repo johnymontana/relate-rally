@@ -49,3 +49,7 @@ The recording preview suspends remote street tiles. An outside-pack request uses
 Build a disposable directed graph with two arcs per eligible closed-stage link and at most 15,000 links. Run `router.matchTrack` with six candidates, 40 m search radius, 5 m ambiguity tolerance and 800 m maximum jump. Retain both endpoints and thin dense samples to about 10 m spacing. Flag ambiguity and residuals over 15 m, reject gaps and preserve directed intermediate spans. The saved recipe holds up to 128 mapped choices and aggregate uncertainty from the initial match. The counts do not certify subsequent manual edits. Elevation and gameplay come from the ordinary stage builder.
 
 Use synthetic recordings in tests. The browser check previews a remote section and cancels before any lookup. It then trims an 880 m local drive, checks network requests and console output, edits a projected pin, reverses, inspects the IndexedDB save and races after reload.
+
+### Roadside imagery
+
+Under [proposed ADR 0039](../../docs/adr/ADR/0039.md), the M70 worker uses `store.corridor` to plan detail for the chosen road. Rally currently [enumerates raster cells](https://github.com/johnymontana/spatially-relate/issues/196) and [owns the short-lived cache](https://github.com/johnymontana/spatially-relate/issues/171). See [pack preparation, budgets and fallback](../../docs/regional-packs.md#roadside-imagery).

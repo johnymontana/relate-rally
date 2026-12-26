@@ -5,6 +5,7 @@ import { gunzipSync } from 'node:zlib'
 import { pathToFileURL } from 'node:url'
 import { deepStrictEqual, ok } from 'node:assert'
 import { packLayers, registry } from '../src/geo/releases.js'
+import aerial from '../src/geo/aerial-index.json' with { type: 'json' }
 import { turiniBounds } from '../src/geo/presets.js'
 const target = 'src/geo/turini-pack.json'
 const digest = (b) => createHash('sha256').update(b).digest('hex')
@@ -25,6 +26,7 @@ export function compilePack() {
     ['network', 'public/geo/roads.json.gz', ['roads', 'presets']],
     ['terrain', 'public/geo/turini.dem', ['dem']],
     ['image', 'public/geo/turini.jpg', ['ortho']],
+    ['aerial', 'public/geo/m70-ortho.bin', ['summitOrtho']],
     ['summit', 'src/geo/m70.json', ['topo', 'canopy', 'places']],
     ['presets', 'src/geo/turini.json', ['presets']],
   ]
@@ -52,6 +54,22 @@ export function compilePack() {
       }
       ok(p + 9 < bytes.length, 'Missing image dimensions')
       layer.decoded = bytes.readUInt16BE(p + 5) * bytes.readUInt16BE(p + 7) * 4
+    }
+    if (id === 'aerial') {
+      deepStrictEqual([aerial.cols, aerial.rows, aerial.tile], [10, 6, 256])
+      deepStrictEqual(aerial.bounds, [7.38, 43.975, 7.396, 43.982])
+      layer.bounds = aerial.bounds
+      layer.indexHash = digest(JSON.stringify(aerial))
+      layer.decoded = aerial.cols * aerial.rows * aerial.tile ** 2 * 4
+      ok(aerial.bytes === bytes.length && aerial.sha256 === layer.sha256, 'Changed aerial pack')
+      ok(aerial.tiles.length === aerial.cols * aerial.rows, 'Missing tiles')
+      let end = 0
+      for (const tile of aerial.tiles) {
+        ok(tile.offset === end && tile.size > 0, 'Invalid tile span')
+        end += tile.size
+        ok(digest(bytes.subarray(tile.offset, end)) === tile.digest, 'Damaged aerial tile')
+      }
+      ok(end === bytes.length)
     }
     if (id === 'terrain') {
       const [width, height, step] = [0, 2, 4].map((i) => raw.readUInt16LE(i))

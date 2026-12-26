@@ -133,6 +133,20 @@ export async function offlineChecks(browser) {
         } finally {
           IDBObjectStore.prototype.get = read
         }
+        const fine = await saveCourse({
+          ...source,
+          aerial: { canvas, ids: [1] },
+        })
+        check(
+          fine.manifest.physics === a.manifest.physics && (await best('a')) === 32,
+          'detail preserves best',
+        )
+        check((await loadCourse('a')).aerial.canvas, 'offline detail')
+        const corrupt = db.transaction('assets', 'readwrite')
+        corrupt.objectStore('assets').put(new Blob(['broken']), fine.manifest.assets.aerial)
+        await done(corrupt)
+        const standard = await loadCourse('a')
+        check(!standard.aerial && standard.imagery.canvas, 'bad detail fallback')
         const bad = db.transaction('assets', 'readwrite')
         bad.objectStore('assets').put(new Blob(['broken']), repaint.manifest.assets.image)
         await done(bad)

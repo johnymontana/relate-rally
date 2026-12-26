@@ -11,14 +11,25 @@ function landscape(scene, road, geo, course, land, maps, reduced) {
   const material = new T.MeshLambertMaterial({ map: maps.ground, vertexColors: true })
   if (sat) {
     sat.colorSpace = T.SRGBColorSpace
-    const [w, s, e, n] = course.imagery.bounds
-    const uv = new T.Vector4(
+    const transform = ([w, s, e, n]) => new T.Vector4(
       (geo.lon - w) / (e - w),
       (geo.lat - s) / (n - s),
       1 / (geo.sx * (e - w)),
       -1 / (geo.sz * (n - s)),
     )
+    const uv = transform(course.imagery.bounds)
+    const detail = course.aerial?.canvas && new T.CanvasTexture(course.aerial.canvas)
+    if (detail) {
+      detail.colorSpace = T.SRGBColorSpace
+      material.addEventListener('dispose', () => detail.dispose())
+    }
+    material.customProgramCacheKey = () => 'aerial-' + !!detail + '-' + !!land.mask.painted
     material.onBeforeCompile = (shader) => {
+      if (detail) {
+        shader.uniforms.tiles = { value: detail }
+        shader.uniforms.tileGeo = { value: transform(course.aerial.bounds) }
+        shader.fragmentShader = '#define ROAD_DETAIL 1\nuniform vec4 tileGeo; uniform sampler2D tiles;\n' + shader.fragmentShader
+      }
       shader.uniforms.ortho = { value: sat }
       shader.uniforms.geo = { value: uv }
       shader.vertexShader =
@@ -33,6 +44,13 @@ function landscape(scene, road, geo, course, land, maps, reduced) {
         vec2 coord=geo.xy+geo.zw*geoPos;
         float t=smoothstep(18.,135.,length(vViewPosition));
         vec3 aerial=texture2D(ortho,coord).rgb;
+        #ifdef ROAD_DETAIL
+          vec2 localUV=tileGeo.xy+tileGeo.zw*geoPos;
+          vec4 sampleTile=texture2D(tiles,localUV);
+          vec2 margin=min(localUV,1.-localUV);
+          float fade=smoothstep(0.,0.025,min(margin.x,margin.y));
+          aerial=mix(aerial,sampleTile.rgb,sampleTile.a*fade*.75);
+        #endif
         diffuseColor.rgb=mix(diffuseColor.rgb,aerial*1.25,t*.91);
       `,
         )

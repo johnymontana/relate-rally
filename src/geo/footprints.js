@@ -1,5 +1,6 @@
 // This module and the spatial WASM bridge only run inside the enrichment worker.
 import { openSpatial } from '@johnymontana/spatially-relate'
+import { corridorTiles } from './corridor.js'
 import { encounters } from './encounters.js'
 import { measure } from '../graph/course.js'
 import { rings, placesIn, prepareBuildings } from './buildings.js'
@@ -99,7 +100,12 @@ export async function joinFootprints(lines, buildings, wasm, geo, layers) {
       const faces = partitionBuilding(parents.get(b.id))
       if (faces) b.faces = faces
     }
-    return { rows, prepared, ...encounters(store, geo, prepared, layers) }
+    // Failure of an optional raster plan cannot invalidate the building join.
+    let aerialTiles = []
+    try {
+      aerialTiles = corridorTiles(store, geo)
+    } catch {}
+    return { rows, prepared, aerialTiles, ...encounters(store, geo, prepared, layers) }
   } finally {
     await store.close()
   }
