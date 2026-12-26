@@ -71,7 +71,7 @@ function page(tab, inRace) {
     <h3>${icon('Keyboard')} Keyboard &amp; gamepad</h3>
     <div class="legend"><b>WASD / Arrows</b>Steer, throttle, brake<b>Space / V</b>Handbrake / Reverse<b>Q / E</b>Shift down / up<b>C / R</b>Camera / Reset<b>Esc / P</b>Pause</div>
     <p>Standard gamepad · Left stick to steer, triggers for brake and gas, A for handbrake, B for reverse, bumpers to shift and Start to pause.</p>
-    <p><a href="/geo/credits.html" target="_blank" rel="noopener">Map credits</a> · <a href="/malmo/credits.html" target="_blank" rel="noopener">Malmö credits</a> · <a href="/licenses.txt" target="_blank" rel="noopener">Third-party licenses</a></p>`
+    <p><a href="/geo/credits.html" target="_blank" rel="noopener">Map credits</a> · <a href="/malmo/credits.html" target="_blank" rel="noopener">Malmö credits</a> · <a href="/pikes/credits.html" target="_blank" rel="noopener">Pikes Peak credits</a> · <a href="/licenses.txt" target="_blank" rel="noopener">Third-party licenses</a></p>`
   if (tab === 'Handling')
     return `
     ${choice('profile')}

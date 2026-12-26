@@ -229,6 +229,7 @@ section.home {
   font-size: clamp(12px, 1.04vw, 18px);
   line-height: 1.3;
 }
+.usa,
 .se,
 .fr {
   width: 1.6em;
@@ -1128,4 +1129,81 @@ dialog::backdrop,
 .photo.photoHarbour:before {
   inset: 0;
   background: url('/art/malmo.webp') 62% 46% / cover no-repeat;
+}
+
+.art.pikes {
+  background-image: url('/art/pikes.webp');
+}
+.photo.photoPikes:before {
+  inset: 0;
+  background: url('/art/pikes.webp') 64% 50% / cover no-repeat;
+}
+.usa:before {
+  content: '';
+  display: block;
+  width: 42%;
+  height: 54%;
+  background: radial-gradient(white 18%, transparent 23%) left top / 0.14em 0.14em;
+}
+.usa {
+  background:
+    linear-gradient(#254284, #254284) left top / 42% 54% no-repeat,
+    repeating-linear-gradient(#c43241 0 7.69%, white 7.69% 15.38%);
+}
+.ice-key, #fit-arctic {
+  color: #58dbff;
+}
+#fit-arctic:disabled {
+  cursor: default;
+  background: transparent;
+}
+@media (max-width: 430px) {
+  .panel .stage-details {
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+  .panel .stage-details span {
+    gap: 5px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 374px) and (orientation: portrait) {
+  .focus .stage-details {
+    gap: 9px;
+  }
+  .focus .stage-details span {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .focus .stage-details span + span {
+    padding-left: 9px;
+  }
+  .actions .primary {
+    font-size: 20px;
+    padding-inline: 0.85em;
+    gap: 0.55em;
+    white-space: nowrap;
+  }
+  .strip h3,
+  .counter {
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  .counter {
+    margin-right: 0;
+  }
+  .card-text small {
+    font-size: 11.5px;
+  }
+  .card-text small i {
+    margin: 0 2px;
+  }
+}
+@media (max-width: 660px) and (orientation: landscape) {
+  .card-text small {
+    font-size: 10.5px;
+  }
+  .card-text small i {
+    margin: 0 2px;
+  }
 }

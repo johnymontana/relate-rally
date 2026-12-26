@@ -60,6 +60,12 @@ for (const path of await readdir('public', { recursive: true, withFileTypes: tru
       'href="city.json.gz" download',
       'href="data:application/gzip;base64,' + malmo + '" download="malmo.json.gz"',
     ))
+  } else if (path.name === 'credits.html' && path.parentPath.endsWith('pikes')) {
+    const roads = await readFile('public/pikes/road.json.gz', 'base64')
+    bytes = Buffer.from(bytes.toString().replace(
+      'href="road.json.gz" download',
+      'href="data:application/gzip;base64,' + roads + '" download="pikes.json.gz"',
+    ))
   } else if (path.name === 'credits.html') {
     const infrastructure = await readFile('public/geo/infrastructure.json', 'base64')
     const roads = await readFile('public/geo/roads.json.gz', 'base64')

@@ -1,3 +1,4 @@
+import { cars } from './cars.js'
 import { materials } from './materials.js'
 import { CatmullRomCurve3, Vector3 } from 'three'
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
@@ -62,7 +63,7 @@ export class Road {
     this.length = graph.length
     this.surfaceSpans = graph.surfaceSpans?.length ? graph.surfaceSpans : [{ surface, end: 1 }]
     // Keep the shoulder and barrier geometry continuous across material changes.
-    this.width = surface === 'asphalt' ? 3.6 : 3.25
+    this.width = surface === 'gravel' || surface === 'dirt' ? 3.25 : 3.6
     this.geography = graph.geography
     this.widths = []
     for (const section of this.geography?.sections ?? []) {
@@ -74,7 +75,7 @@ export class Road {
       const last = this.widths.at(-1)
       // Old saves retain their collision offset and symmetric carriageway.
       const profiled = section.left != null || section.shoulder != null || section.bank != null
-      // The three current body shells fit a 1.08 m half envelope. Reserve
+      // The current body shells fit a 1.08 m half envelope. Reserve
       // another 6 cm for the near face of a guard post.
       const rail = profiled ? shoulder + 0.25 : 0.64
       const wall = profiled ? rail - 1.14 : -0.32
@@ -200,7 +201,6 @@ const wheelbase = 2.55
 const frontArm = 1.22
 const rearArm = wheelbase - frontArm
 const gravity = 9.81
-const mass = [1250, 1280, 1230]
 const wheelRpm = (gear, speed) => ratios[gear - 1] * 4.6 * speed * 28.25
 const unit = (v) => clamp(v, 0, 1)
 
@@ -306,8 +306,10 @@ export class Drive {
     this.rpm = clamp(blend(this.rpm, target, dt * 18), 1150, 8100)
     // Limit both wheel torque (gear-dependent) and power. An early manual
     // upshift costs acceleration. Holding a gear reaches the rev limiter.
-    const torque = this.reverse ? 5.3 : Math.min(9.2, 3.65 * ratios[this.gear - 1])
-    const power = 211000 / (mass[this.model] * Math.max(speed, 1))
+    // Arctic softens low-gear drive (m/s²) at the same peak engine power.
+    const { mass, driveLimit = 9.2 } = cars[this.model]
+    const torque = this.reverse ? 5.3 : Math.min(driveLimit, 3.65 * ratios[this.gear - 1])
+    const power = 211000 / (mass * Math.max(speed, 1))
     return gas * (this.shift > 0 ? 0.18 : 1) * Math.min(torque, power) * unit((8000 - rpm) / 300)
   }
   steering(side, hand, speed, dt, assist, counter) {
@@ -370,8 +372,9 @@ export class Drive {
     // can brake the front and drive the rear even with zero net thrust.
     const engine = (1 - gas) * (1 - brake) * (0.4 + this.rpm / 10000) * unit(speed)
     const service = 13.2 * brake
-    const frontDemand = drive * 0.39 - (service * 0.66 + engine * 0.5)
-    const rearDemand = drive * 0.61 * (1 - hand) - (service * 0.34 + engine * 0.5)
+    const frontDrive = cars[this.model].frontDrive ?? 0.39
+    const frontDemand = drive * frontDrive - (service * 0.66 + engine * 0.5)
+    const rearDemand = drive * (1 - frontDrive) * (1 - hand) - (service * 0.34 + engine * 0.5)
     front.solve(dt, speed, capacity * this.frontLoad, frontAngle, frontDemand, 0, settings)
     rear.solve(dt, speed, capacity * (1 - this.frontLoad), rearAngle, rearDemand, 6.6 * hand, settings)
     this.absActive = front.absActive || rear.absActive

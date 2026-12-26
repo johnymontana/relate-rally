@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFile } from 'node:fs/promises'
+import { cars } from './cars.js'
 import { profiles } from './controls.js'
 import { Drive, project, Road } from './drive.js'
 import { driver } from '../scripts/driver.js'
 import { measure } from './graph/course.js'
 import { defaultStage, drape, presets } from './geo/index.js'
+import { turiniPresets } from './geo/presets.js'
 import { decodeTurini } from './geo/terrain.js'
 
 const hz = 120
 const dt = 1 / hz
-function makeRoad(points, surface) {
-  return new Road({ points, length: measure(points).at(-1).meters }, surface)
+function makeRoad(points, surface, surfaceSpans) {
+  return new Road({ points, length: measure(points).at(-1).meters, surfaceSpans }, surface)
 }
 function straight(surface = 'asphalt', rise = 0) {
   return makeRoad(
@@ -29,7 +31,7 @@ function driveFor(car, seconds, controls, settings = {}) {
 }
 
 test('all cars launch, shift up, stop on brake, back up in reverse and respect the start line', () => {
-  for (const model of [0, 1, 2]) {
+  for (const model of cars.keys()) {
     const car = new Drive(straight(), model)
     driveFor(car, 4, { gas: true })
     assert.ok(car.u > 23 && car.gear > 1)
@@ -222,6 +224,37 @@ test('unassisted wheelspin reflects both the car setup and the surface', () => {
   assert.ok(launch('asphalt', 0).spinSlip < works.spinSlip && launch('dirt', 0).spinSlip > works.spinSlip)
 })
 
+test('all cars launch uphill without TC and Arctic studs reduce wheelspin and stopping distance', () => {
+  function run(model, surface) {
+    const launch = new Drive(straight(surface, 100), model)
+    driveFor(launch, 2, { gas: 1 }, profiles.sport)
+    assert.ok(launch.s > 2 && launch.u > 2 && !launch.tcActive)
+    const stop = new Drive(straight(surface), model)
+    stop.u = 60 / 3.6
+    driveFor(stop, 8, { brake: 1 }, profiles.sport)
+    assert.equal(stop.u, 0)
+    return { distance: stop.s, spin: launch.spinSlip }
+  }
+  const results = cars.map((_, model) => {
+    const dry = run(model, 'asphalt')
+    const gravel = run(model, 'gravel')
+    const dirt = run(model, 'dirt')
+    const snow = run(model, 'snow')
+    const ice = run(model, 'ice')
+    assert.ok(dry.distance < gravel.distance && gravel.distance < dirt.distance)
+    assert.ok(dry.distance < snow.distance && snow.distance < ice.distance)
+    return { dry, snow, ice }
+  })
+  const arctic = results[3]
+  for (const other of results.slice(0, 3)) {
+    assert.ok(arctic.dry.distance > other.dry.distance)
+    for (const condition of ['snow', 'ice']) {
+      assert.ok(arctic[condition].spin < other[condition].spin)
+      assert.ok(arctic[condition].distance < 0.85 * other[condition].distance)
+    }
+  }
+})
+
 test('short brake applications on asphalt scale with pressure before ABS limits the demand', () => {
   const speeds = [0, 0.1, 0.3, 0.5, 0.75, 1].map((brake) => {
     const car = new Drive(straight())
@@ -368,13 +401,15 @@ test('a controller can finish every real-world stage without resets on every han
   const bytes = await readFile(new URL('../public/geo/turini.dem', import.meta.url))
   const terrain = await decodeTurini(new Blob([bytes]))
   for (const [index, preset] of presets.entries()) {
-    const { points } = project(preset.id === 'malmo' ? (await defaultStage()).route : drape(preset.route, terrain))
-    const road = makeRoad(points, preset.surface)
+    const stage = turiniPresets.includes(preset)
+      ? { ...preset, route: drape(preset.route, terrain) }
+      : await defaultStage(preset.id)
+    const road = makeRoad(project(stage.route).points, stage.surface, stage.surfaceSpans)
     assert.ok(Math.abs(road.length - preset.length) / preset.length < 0.03)
     const setups = { legacy: index % 2 === 1, ...profiles }
     for (const [name, settings] of Object.entries(setups)) {
       await t.test(preset.name + ' · ' + name, () => {
-        const car = new Drive(road, index % 3)
+        const car = new Drive(road, preset.id === 'pikes' ? 3 : index % cars.length)
         let input,
           frames = 0,
           off = 0,

@@ -19,6 +19,7 @@ import {
   notify,
   surfaceSummary,
   percentage,
+  liveries,
 } from './ui.js'
 import { credits } from './geo/releases.js'
 import { presets, defaultStage } from './geo/index.js'
@@ -70,7 +71,27 @@ function settings() {
     if (page === 'home') drawHome()
   })
 }
+const surfaceLabel = (s) => s.id === 'pikes' ? 'Snow & ice' : esc(s.surface)
+const altitude = (m) => prefs.units === 'km' ? Math.round(m) + ' m' : Math.round(m * 3.28084) + ' ft'
+
+function climbProfile(stage) {
+  const route = stage.route, start = route[0][2], finish = route.at(-1)[2]
+  const points = route.map((p, i) => [
+    (213 + 239 * i / (route.length - 1)).toFixed(1),
+    (158 - 100 * (p[2] - start) / (finish - start)).toFixed(1),
+  ])
+  return `<g font-family="Barlow" font-size="15" font-weight="700" fill="#fff">
+    <text x="213" y="34" letter-spacing="2">ASCENT</text>
+    <text x="452" y="42" text-anchor="end">${altitude(finish)}</text>
+    <text x="213" y="185">${altitude(start)}</text>
+    <path d="M213 58H452V158H213" fill="none" stroke="#ffffff45" stroke-dasharray="3 4"/>
+    <polygon points="${points.join(' ')} 452,158" fill="#61dcff22"/>
+    <polyline points="${points.join(' ')}" stroke="white" stroke-width="2.5" fill="none"/>
+  </g>`
+}
+
 function trackSVG(stage) {
+  const winter = stage.id === 'pikes'
   const path = stage.route
   if (!path) return ''
   const xs = path.map((p) => p[0] * Math.cos((path[0][1] * Math.PI) / 180)),
@@ -81,7 +102,7 @@ function trackSVG(stage) {
     dy = Math.max(...ys) - miny
   const f = Math.min(430 / dx, 170 / dy)
   const points = xs.map((x, i) => [
-    (240 + (x - minx - dx / 2) * f).toFixed(1),
+    ((winter ? 111 : 240) + (x - minx - dx / 2) * f).toFixed(1),
     (105 + (ys[i] - miny - dy / 2) * f).toFixed(1),
   ])
   const dot = (p, c) =>
@@ -95,7 +116,13 @@ function trackSVG(stage) {
     const y = Number(points[0][1]) + top * scale
     background = `<image href="${canvas.toDataURL()}" x="${x}" y="${y}" preserveAspectRatio="none" width="${canvas.width * scaleX}" height="${canvas.height * scale}"/>`
   }
-  return `<svg viewBox="0 0 480 210" class="diagram">${background}<polyline fill="none" stroke="#fafafa" stroke-width="3" stroke-linejoin="round" points="${points.join(' ')}"/>${dot(points[0], '#57dfaf')}${dot(points.at(-1), '#ff3039')}</svg>`
+  let overlay = ''
+  if (winter) {
+    const lengths = stage.surfaceSpans.map(({ end }, i, all) => end - (all[i - 1]?.end ?? 0))
+    overlay = `<polyline points="${points.join(' ')}" fill="none" stroke="#58dbff" stroke-width="4"
+      pathLength="1" stroke-dasharray="0 ${lengths.join(' ')}"/>${climbProfile(stage)}`
+  }
+  return `<svg viewBox="0 0 480 210" class="diagram">${background}<polyline fill="none" stroke="#fafafa" stroke-width="3" stroke-linejoin="round" points="${points.join(' ')}"/>${overlay}${dot(points[0], '#57dfaf')}${dot(points.at(-1), '#ff3039')}</svg>`
 }
 async function fetchStage(s) {
   if (!presets.includes(s)) return loadCourse(s.id)
@@ -132,21 +159,31 @@ async function info() {
   try {
     const [s, best] = await Promise.all([fetchStage(stage), getBest(stage.comparison ?? stage.id)])
     if (!dialog.open || !s) return
+    const winter = s.id === 'pikes'
+    const arctic = liveries.findIndex(car => car.file === 'arctic')
     const metric = prefs.units === 'km'
     const climb = Math.round((s.route.at(-1)[2] - s.route[0][2]) * (metric ? 1 : 3.28084))
     modal(
       s.name,
       `<div class="topo">${trackSVG(s)}</div>
-      <div class="stage-details"><span>${icon('Route')}${distance(stage.length)}</span><span>${icon('Mountain')}${climb > 0 ? '+' : ''}${climb} ${metric ? 'm' : 'ft'}</span><span>${icon('Road')}${esc(s.surface)}</span></div>
+      <div class="stage-details"><span>${icon('Route')}${distance(stage.length)}</span><span>${icon('Mountain')}${climb > 0 ? '+' : ''}${climb} ${metric ? 'm' : 'ft'}</span><span>${icon('Road')}${surfaceLabel(s)}</span></div>
       ${s.id === 'malmo' ? '<p class="copy">Start by Malmö Centralstation on Skeppsbron. Turn past Malmö Live, pass Story Hotel and the Neo4j office, then cross Klaffbron towards Turning Torso. Closed stage including a transit-only bridge.</p>' : ''}
+      ${winter ? `<p class="copy">Climb Pikes Peak Highway past Glen Cove and Devil’s Playground in a winter edition of the Colorado hill climb. <strong class="ice-key">Blue</strong> marks ice. Brake early, before leaving the packed snow.</p>
+      <div class="rowopt"><span>R1 Arctic · Studded tyres</span><button id="fit-arctic" ${prefs.livery === arctic ? 'disabled' : ''}>${prefs.livery === arctic ? 'Equipped' : 'Equip #46'}</button></div>` : ''}
       ${courseSummary(s)}
       ${summitSummary(s.pilot)}
       ${s.facts?.ledger ? `<details class="copy" data-ledger><summary>Sources and permissions</summary>
         ${[s.facts.ledger.pack,...credits(s.facts.ledger)].filter(Boolean).map(row=>'<p>'+esc(row)+'</p>').join('')}</details>` : ''}
       <div class="rowopt"><span>Personal best</span><b>${best ? clock(best) : 'No time yet'}</b></div>
-      <p class="copy">${s.fictional ? 'Generated road · ' : ''}${esc(s.roadSource)} · ${esc(s.terrain.source)}${s.terrain.resolution ? ' (' + s.terrain.resolution + ' m grid)' : ''}${s.imagery ? ' · ' + esc(s.imagery.source) : ''} · <a href="${s.id === 'malmo' ? '/malmo/credits.html' : '/geo/credits.html'}" target="_blank" rel="noopener">Map credits</a></p>
+      <p class="copy">${s.fictional ? 'Generated road · ' : ''}${esc(s.roadSource)} · ${esc(s.terrain.source)}${s.terrain.resolution ? ' (' + s.terrain.resolution + ' m grid)' : ''}${s.imagery ? ' · ' + esc(s.imagery.source) : ''} · <a href="${s.id === 'malmo' ? '/malmo/credits.html' : winter ? '/pikes/credits.html' : '/geo/credits.html'}" target="_blank" rel="noopener">Map credits</a></p>
       <button class="primary" id="infoRace">Start race ${icon('ChevronsRight')}</button>`,
     )
+    if (winter) $('#fit-arctic').onclick = (event) => {
+      prefs.livery = arctic
+      save()
+      event.currentTarget.textContent = 'Equipped'
+      event.currentTarget.disabled = true
+    }
     $('#infoRace').onclick = () => {
       dialog.close()
       start()
@@ -159,14 +196,15 @@ async function info() {
 function drawHome() {
   const stage = stages[current],
     known = presets.includes(stage),
-    harbour = stage.id === 'malmo'
+    harbour = stage.id === 'malmo',
+    winter = stage.id === 'pikes'
   const first = Math.max(0, Math.min(current - 1, stages.length - 3))
   view.innerHTML = `<section class="home">
-    <div class="art${harbour ? ' harbour' : ''}"></div>
+    <div class="art${harbour ? ' harbour' : winter ? ' pikes' : ''}"></div>
     <div class="focus">
-      <div class="location">${harbour ? '<span class="se" aria-label="Swedish flag"></span>' : known ? flag : icon('MapPinned', 17)}${esc(known ? stage.location ?? 'Alpes-Maritimes, France' : stage.fictional ? 'Generated course' : (stage.location || 'Custom course').slice(0, 38))}</div>
+      <div class="location">${harbour ? '<span class="se" aria-label="Swedish flag"></span>' : winter ? '<span class="usa" aria-label="US flag"></span>' : known ? flag : icon('MapPinned', 17)}${esc(known ? stage.location ?? 'Alpes-Maritimes, France' : stage.fictional ? 'Generated course' : (stage.location || 'Custom course').slice(0, 38))}</div>
       <h1 class="${stage.name.length > 14 ? 'long' : ''}">${esc(stage.name)}</h1>
-      <div class="stage-details"><span>${icon('Route')}${distance(stage.length)}</span><span>${icon('Road')}${esc(stage.surface)}</span><span>${icon('Sun', 22)}Dry</span></div>
+      <div class="stage-details"><span>${icon('Route')}${distance(stage.length)}</span><span>${icon(winter ? 'Snowflake' : 'Road')}${surfaceLabel(stage)}</span><span>${winter ? icon('Mountain', 22) + 'Hill climb' : icon('Sun', 22) + 'Dry'}</span></div>
       <div class="actions"><button class="primary" id="start">Start Race ${icon('ChevronsRight', 27, 3)}</button>${button('detail', 'Stage information', 'Map', 'square')}</div>
     </div>
     <div class="picker">
@@ -179,9 +217,9 @@ function drawHome() {
         .map((s, i) => {
           const n = first + i
           return `<button class="stage" data-index="${n}" aria-pressed="${current === n}">
-          <div class="photo photo${s.id === 'malmo' ? 'Harbour' : (n - 1) % 3}"></div>
+          <div class="photo photo${s.id === 'malmo' ? 'Harbour' : s.id === 'pikes' ? 'Pikes' : (n - 2) % 3}"></div>
           <div class="number">SS ${num(n + 1)}</div>${current === n ? `<span class="checked">${icon('Check', 17, 3)}</span>` : ''}
-          <div class="card-text"><strong>${esc(s.name)}</strong><small>${distance(s.length)} <i></i> <span class="surface">${esc(s.surface)}</span></small></div>
+          <div class="card-text"><strong>${esc(s.name)}</strong><small>${distance(s.length)} <i></i> <span class="surface">${surfaceLabel(s)}</span></small></div>
         </button>`
         })
         .join('')}

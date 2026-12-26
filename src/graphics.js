@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { prefs } from './ui.js'
+import { cars } from './cars.js'
 
 export const low = () =>
   prefs.quality === 'low' ||
@@ -82,7 +83,7 @@ export async function landmark(name) {
   return (await new GLTFLoader().loadAsync('/malmo/' + name + '.glb')).scene
 }
 export async function vehicle(index) {
-  const file = ['07', 'alpine', 'tarmac'][index]
+  const { file } = cars[index]
   const car = (await new GLTFLoader().loadAsync('/cars/relate-' + file + '.glb')).scene
   let brake
   car.traverse((o) => {

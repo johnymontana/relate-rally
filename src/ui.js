@@ -12,6 +12,7 @@ import {
   X,
   Mountain,
   Sun,
+  Snowflake,
   Plus,
   Map,
   MapPinned,
@@ -39,6 +40,7 @@ const icons = {
   X,
   Mountain,
   Sun,
+  Snowflake,
   Plus,
   Map,
   MapPinned,
@@ -117,8 +119,4 @@ export function notify(message) {
   clearTimeout(timeout)
   timeout = setTimeout(() => toast.classList.remove('show'), 3600)
 }
-export const liveries = [
-  { name: 'Shortest Path', accent: 0x006bde },
-  { name: 'Spanning Tree', accent: 0x00bf66 },
-  { name: 'Euler Circuit', accent: 0x8671ff },
-]
+export { cars as liveries } from './cars.js'

@@ -33,8 +33,15 @@
 }
 .specs p {
   font-weight: 600;
-  font-size: 18px;
+  font-size: clamp(14px, 1.55vw, 18px);
   color: #c1c7d2;
+}
+.specs p span {
+  white-space: nowrap;
+}
+.specs p span::before {
+  content: '·';
+  margin: 0 0.55em 0 0.35em;
 }
 .carstats {
   display: flex;
@@ -47,7 +54,7 @@
   color: #acb1b7;
 }
 .carstats b {
-  font: 700 24px var(--cond);
+  font: 700 clamp(18px, 2vw, 24px) var(--cond);
   color: white;
   display: block;
   margin-top: 3px;
@@ -108,6 +115,44 @@
 #choose {
   right: var(--pad);
 }
+#choose:disabled {
+  opacity: 0.65;
+}
+@media (orientation: landscape) and (max-width: 950px) {
+  .specs {
+    width: 30%;
+  }
+  .specs p {
+    line-height: 1.3;
+  }
+  .specs p span {
+    display: block;
+  }
+  .specs p span::before {
+    display: none;
+  }
+  .carstats {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    margin-top: 2vh;
+    gap: 6px;
+  }
+  .carstats span:nth-child(3) {
+    border: 0;
+    padding-left: 0;
+  }
+  .swatches {
+    gap: 6px;
+  }
+  .swatches button {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  #choose {
+    gap: 0.6em;
+    padding-inline: 0.8em;
+  }
+}
 @media (orientation: portrait) {
   .specs {
     top: 5%;
@@ -120,13 +165,13 @@
   }
   .carstats {
     margin-top: 12px;
-    gap: 18px;
+    gap: min(3vw, 18px);
   }
   .carstats span + span {
-    padding-left: 18px;
+    padding-left: min(3vw, 18px);
   }
   .carstats b {
-    font-size: 20px;
+    font-size: min(5vw, 20px);
   }
   .bay {
     inset: 19% 0 28%;
@@ -139,11 +184,12 @@
   .swatches {
     right: var(--pad);
     bottom: 15%;
-    gap: 8px;
+    gap: min(1.3vw, 8px);
   }
   .swatches button {
     flex: 1;
-    padding: 6px 9px;
+    padding: 6px min(1.25vw, 9px);
+    font-size: min(3.4vw, 14px);
   }
   .swatches b {
     font-size: 24px;
@@ -154,12 +200,12 @@
     right: calc(var(--pad) + 5px);
   }
 }
-@media (max-height: 540px) {
+@media (orientation: landscape) and (max-height: 540px) {
   .specs {
     top: 8%;
   }
   .swatches button {
-    padding: 4px 14px;
+    padding: 4px min(1.4vw, 14px);
   }
   .swatches b {
     font-size: 20px;
@@ -179,5 +225,40 @@
   #choose {
     font-size: 20px;
     height: 48px;
+  }
+}
+@media (orientation: portrait) and (max-height: 680px) {
+  .specs {
+    top: 2%;
+  }
+  .bay {
+    inset: 28% 0 32%;
+  }
+  .swatches {
+    bottom: 17%;
+  }
+  .orbit {
+    display: none;
+  }
+}
+@media (orientation: landscape) and (max-width: 670px) {
+  .specs {
+    top: 4%;
+  }
+  .specs p,
+  .carstats span,
+  .swatches button {
+    font-size: 12px;
+  }
+  .carstats b {
+    font-size: 16px;
+    margin-top: 0;
+  }
+  .swatches button {
+    padding-inline: 4px;
+  }
+  #choose {
+    font-size: 18px;
+    padding-inline: 0.5em;
   }
 }

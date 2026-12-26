@@ -3,7 +3,7 @@ import { refreshDistances } from './proximity.js'
 import { reverseFacts } from '../graph/facts.js'
 import { measure, reverseSurfaces } from '../graph/course.js'
 import { courseGeo } from '../drive.js'
-import { materials } from '../materials.js'
+import { mappedMaterials } from '../materials.js'
 
 const conflict =
   'Review needed. A road or building has changed, split or appears more than once. The current draft is unchanged.'
@@ -37,7 +37,7 @@ export function rangeEdit(course, { kind, value, start, end, all = false }) {
     throw Error('Choose at least one metre inside the course, with the start before the end.')
   if (
     kind === 'surface'
-      ? !Object.hasOwn(materials, value)
+      ? !Object.hasOwn(mappedMaterials, value)
       : kind === 'width'
         ? !Number.isFinite(value) || value < 2.4 || value > 12
         : kind !== 'lock'

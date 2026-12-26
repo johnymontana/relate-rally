@@ -1,5 +1,5 @@
 """Relate R07 | Original parametric rally homologation model.
-Build: blender -b --factory-startup --python art/build.py -- [alpine|tarmac] [save] [render]
+Build: blender -b --factory-startup --python art/build.py -- [alpine|tarmac|arctic] [save] [render]
 Options: save the source .blend, render three inspection views, or change chassis kit.
 Typeface outlines: Nimbus Sans Bold Italic / Nimbus Sans Narrow Bold Oblique,
 URW Base 35. Install fonts-urw-base35 on Debian for identical dimensions.
@@ -23,11 +23,13 @@ DEST.mkdir(exist_ok=True, parents=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 materials = {}
-ALPINE = "alpine" in sys.argv
-TARMAC = "tarmac" in sys.argv
+slug = next((kit for kit in livery.KITS if kit in sys.argv), "07")
+ALPINE = slug == "alpine"
+TARMAC = slug == "tarmac"
+ARCTIC = slug == "arctic"
 scene.render.image_settings.file_format = "PNG"
-slug = "alpine" if ALPINE else "tarmac" if TARMAC else "07"
-number, paint, accent, stripes, _, _, topic = livery.KITS[slug]
+number, paint, accent, stripes, key, _, topic = livery.KITS[slug]
+driver = {"07": "E. DIJKSTRA", "alpine": "G. KIRCHHOFF", "tarmac": "L. EULER", "arctic": "H. VON KOCH"}[slug]
 model_name = "relate-" + slug
 
 
@@ -81,6 +83,8 @@ lens = material("Garnet", "8c0211", 0.34, 0.18)
 alloy = material("Alloy", "dce5e9", 0.68, 0.24)
 steel = material("Steel", "696973", 0.56, 0.37)
 yellow = material("Gold", "ffa310", 0.35, 0.34)
+if ARCTIC:
+    orange = material("Safety orange", key, 0.16, 0.3)
 ink = material("Lettering", "fafafa", 0.05, 0.34)
 # Two vertex-painted surfaces keep each rotating wheel to two draws.
 tread = material("Compound", "ffffff", 0.01, 0.79)
@@ -609,7 +613,7 @@ for s in [1, -1]:
     decal(yellow, number, lambda u, v: window(s, -0.894 + u * s, 0.59 + v, 0.024), 0.287, 0.417, X * s, cond)
     decal(
         ink,
-        "L. EULER" if TARMAC else "G. KIRCHHOFF" if ALPINE else "E. DIJKSTRA",
+        driver,
         lambda u, v: window(s, -0.88 + s * u, 0.282 + v, 0.023),
         0.248,
         0.068,
@@ -754,7 +758,7 @@ for s in [1, -1]:
 
     for mat, profile in [
         (
-            accent_paint,
+            orange if ARCTIC else accent_paint,
             [
                 (0.084, 0.002, 0.001),
                 (0.078, 0.043, 0.023),
@@ -1315,7 +1319,7 @@ for s in (-1, 1):
         )
 
 # Distinct homologation kits share only the mounting points.
-if ALPINE or TARMAC:
+if ALPINE or TARMAC or ARCTIC:
     part.section("08b   Stage equipment")
 if ALPINE:
     # Cold-weather kit. Four anti-vibration lamp pods on a two-point mounting rail.
@@ -1369,6 +1373,50 @@ if ALPINE:
         for j in range(2):
             v = Vector(((i - 2) * 0.019, -2.166, 0.411 + j * 0.018))
             rod(brake, v, v - Y * 0.011, 0.007, 6)
+elif ARCTIC:
+    # Split the lamp rail around the centre duct. The outer pair lights the
+    # apex through a hairpin while the inner beams point up the road.
+    for s in (-1, 1):
+        box(carbon, (s * 0.405, 1.948, 0.791), (0.429, 0.19, 0.082), 0.032, (-0.16, 0, 0))
+        box(orange, (s * 0.405, 2.041, 0.777), (0.405, 0.013, 0.018), 0.005)
+        for j in (0, 1):
+            axis = Vector((s * (0.034 + j * 0.257), 1, 0.032)).normalized()
+            pos = Vector((s * (0.298 + 0.22 * j), 1.992 - j * 0.036, 0.926 - 0.015 * j))
+            # Finned housing, orange bezel, stepped reflector and four emitters.
+            rod(steel, pos - Z * 0.146, pos, 0.025)
+            for mat, start, end, r, r2 in [
+                (graphite, -0.131, -0.071, 0.054, 0.094),
+                (carbon, -0.073, 0.021, 0.102, 0.106),
+                (orange, 0.02, 0.032, 0.107, 0.107),
+                (black, 0.032, 0.038, 0.102, 0.095),
+                (alloy, 0.038, 0.044, 0.089, 0.078),
+                (glass, 0.044, 0.049, 0.076, 0.074),
+            ]:
+                rod(mat, pos + axis * start, pos + axis * end, r, 20, r2)
+            for k in range(3):
+                p = pos - axis * (0.017 + k * 0.021)
+                rod(graphite, p, p - 0.007 * axis, 0.105, 20, closed=False)
+            for dx in (-0.031, 0.031):
+                for dz in (-0.031, 0.031):
+                    p = pos + 0.048 * axis + dx * axis.cross(Z) + dz * Z
+                    rod(led, p, p + 0.007 * axis, 0.027, 10, 0.023)
+
+        # Deep urethane flaps, retaining straps and a reflective band across
+        # the rear wing make the car easy to pick out against the snow.
+        for y in (-axle, axle):
+            box(orange, (s * 0.864, y - 0.414, 0.124), (0.281, 0.012, 0.201), 0.004)
+            box(stripe, (s * 0.864, y - 0.422, 0.063), (0.279, 0.01, 0.024))
+            for x in (0.747, 0.981):
+                rod(steel, (s * x, y - 0.425, 0.195), (s * x, y - 0.423, 0.134), 0.007)
+        box(orange, (s * 0.794, -2.08, 1.546), (0.185, 0.013, 0.026))
+        for i in range(3):
+            x = 0.27 + i * 0.062
+            aft(
+                ink,
+                [(s * x, 0.494), (s * (x + 0.032), 0.494), (s * (x + 0.095), 0.575), (s * (x + 0.063), 0.575)],
+                0.052,
+                3,
+            )
 elif TARMAC:
     # Extended undertray, side fences, dive planes and sawtooth rear airfoil.
     box(carbon, (0, 1.911, 0.142), (1.798, 0.622, 0.039), 0.114)
@@ -1573,7 +1621,7 @@ for s in [-1, 1]:
 
 body = spawn("Body", part.export("Body"))
 body_parts = part
-body.location.z = 0.025 if ALPINE else (-0.026 if TARMAC else 0.0)
+body.location.z = {"07": 0, "alpine": 0.025, "tarmac": -0.026, "arctic": 0.032}[slug]
 
 # Separate wheel assemblies, instanced front/rear so glTF carries only two meshes.
 for s in [1, -1]:
@@ -1644,6 +1692,40 @@ for s in [1, -1]:
                 ],
             ]:
                 lathe(rubber, [(j * x, r) for x, r in profile[::j]])
+    elif ARCTIC:
+        # Four staggered rows of 30 tapered studs. The tread shoulders slope
+        # away from the contact patch, leaving up to 4 mm of exposed metal.
+        pitch = 2 * pi / 30
+        for i in range(30):
+            for j in (-1, 1):
+                t = (i + 0.25 * j) * pitch
+                for x0, x1, offset, r0, r1 in [
+                    (0.003, 0.054, 0.31, 0.334, 0.334),
+                    (0.059, 0.109, 0.03, 0.334, 0.328),
+                ]:
+                    vs = [
+                        polar(j * x, r - depth, t + (offset + da + width) * pitch)
+                        for depth in (0, 0.012)
+                        for x, r, da in [(x0, r0, 0.12), (x1, r1, -0.12)]
+                        for width in (-0.38, 0.38)
+                    ]
+                    part.patch(
+                        rubber,
+                        vs,
+                        [(0, 1, 3, 2), (0, 2, 6, 4), (2, 3, 7, 6), (3, 1, 5, 7), (1, 0, 4, 5)],
+                        flip=s * j < 0,
+                    )
+                    centre = j * (x0 + x1) / 2
+                    angle = t + offset * pitch
+                    radius = (r0 + r1) / 2
+                    rod(
+                        alloy,
+                        polar(centre, radius - 0.004, angle),
+                        polar(centre, radius + 0.004, angle),
+                        0.007,
+                        6,
+                        0.004,
+                    )
     else:
         # Opposed gravel chevrons turn over the shoulders. Stagger the two
         # rows by half a pitch to keep successive contact patches overlapping.
@@ -1691,7 +1773,7 @@ for s in [1, -1]:
             (0.046, 0.197),
         ],
     )
-    lathe(accent_paint, [(0.135, 0.224), (0.135, 0.218)])
+    lathe(orange if ARCTIC else accent_paint, [(0.135, 0.224), (0.135, 0.218)])
     lathe(alloy, [(0.135, 0.216), (0.135, 0.214)])
     hub(black, -0.119, -0.097, 0.204, 36)
 
@@ -1725,7 +1807,7 @@ for s in [1, -1]:
 
     # Six-point cross sections run continuously from hub to rim, giving
     # real bevels along both sides of each spoke and a flat reflective face.
-    spokes = 10 if ALPINE else (12 if TARMAC else 15)
+    spokes = {"07": 15, "alpine": 10, "tarmac": 12, "arctic": 8}[slug]
     for i in range(spokes):
         a = 2 * pi * i / spokes
         vs = []
@@ -1736,7 +1818,7 @@ for s in [1, -1]:
             (0.130, 0.195, 0.012),
             (0.131, 0.215, 0.016),
         ]:
-            half = width * (1.55 if ALPINE else 1.0)
+            half = width * (2.3 if ARCTIC else 1.55 if ALPINE else 1.0)
             # Six pairs on the tarmac wheel fan out towards the rim.
             th = a + ((-1) ** i * (0.13 - 0.72 * (r - 0.064)) if TARMAC else 0)
             for d, w in [(0, 0.68), (0.003, 1.0), (0.027, 0.81)]:
