@@ -2,7 +2,7 @@ import { distance } from './presets.js'
 import { sampleHeight } from './terrain.js'
 import { drape } from './index.js'
 
-export const MAX_PINS = 24
+export const pinLimit = (recipe) => (recipe.recording ? 128 : 24)
 
 // All positions use the physical source orientation, even on a reversed leg.
 // The exact clipped bounds deliberately fail closed when the network changes.
@@ -65,8 +65,8 @@ export function nearby(store, edges, at, radius = 45) {
 
 export function validateRecipe(recipe) {
   const { stops, excluded } = recipe
-  if (stops.length + excluded.length > MAX_PINS)
-    throw Error('Use up to ' + MAX_PINS + ' pins and road choices.')
+  if (stops.length + excluded.length > pinLimit(recipe))
+    throw Error('Use up to ' + pinLimit(recipe) + ' pins and road choices.')
   if (stops.length && (stops.length < 2 || stops[0].direction || stops.at(-1).direction))
     throw Error('Add a start and finish pin, with locked roads between them.')
   for (const [i, s] of stops.entries()) {

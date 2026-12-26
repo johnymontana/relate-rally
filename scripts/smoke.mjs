@@ -1,3 +1,4 @@
+import { trackChecks } from './tracks.mjs'
 import { pinChecks } from './pins.mjs'
 import { checkClearance } from './widths.mjs'
 import { offlineChecks } from './offline.mjs'
@@ -280,6 +281,9 @@ try {
   assert.equal(spatialLoads, joins)
   await page.reload()
   await pinChecks(page)
+  await page.reload()
+  await trackChecks(page)
+  console.log('Private GPX trim, review, no upload, sanitized save and race passed.')
   console.log('Pin placement, ordered locks, conflict, edit cancellation and offline pin reload passed.')
   console.log(
     'M70 baseline, spatial footprint join, section inspector, reverse, save, reload and race passed.',
