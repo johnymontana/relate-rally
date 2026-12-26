@@ -101,7 +101,9 @@
       ],
       "bytes": 12986,
       "decoded": 12986,
-      "sha256": "4c23d57da57583632fd80e4dba0c7d2dccd808ae9b5110b7a0683ae5b88f8b85"
+      "sha256": "4c23d57da57583632fd80e4dba0c7d2dccd808ae9b5110b7a0683ae5b88f8b85",
+      "supportHash": "dfd70f924a5d1e6df6f1e56c2ada81b10d2b2f4f3fcdc876dcbdb656a9897f64",
+      "supportBytes": 2154
     },
     {
       "id": "presets",
@@ -126,5 +128,5 @@
     "© OpenStreetMap contributors · ODbL 1.0 · provide the source database"
   ],
   "creditsHash": "0482483fd5bd5296c58c6ec45416063377b7dae00cba73122a95b6e12871aa21",
-  "version": "turini-6edde247b0d62eaf"
+  "version": "turini-f628c858f5d8b8b1"
 }

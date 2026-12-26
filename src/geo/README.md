@@ -57,3 +57,7 @@ Under [proposed ADR 0039](../../docs/adr/ADR/0039.md), the M70 worker uses `stor
 ### Road providers
 
 [Proposed ADR 0040](../../docs/adr/ADR/0040.md) keeps each road network separate. The [paired Transportation study](../../docs/transportation.md) checks directed Overture intervals and connector identity with spatially-relate before clipping and routing. Production continues to use OpenStreetMap.
+
+### Source correspondence
+
+[Proposed ADR 0041](../../docs/adr/ADR/0041.md) separates candidate geometry from reviewed transfer decisions. See [road and footprint controls](../../docs/source-matching.md) for local GIS export, version checks and M70 width evidence in the inspector.

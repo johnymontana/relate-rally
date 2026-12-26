@@ -46,6 +46,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0038](ADR/0038.md) | Distribution | Share compiled modules across disposable course workers |
 | [0039](ADR/0039.md) | Terrain | Load verified aerial tiles along the selected road |
 | [0040](ADR/0040.md) | Geography | Evaluate one complete road provider per network |
+| [0041](ADR/0041.md) | Geography | Keep source matches separate from reviewed measurements |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 

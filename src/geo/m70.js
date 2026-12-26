@@ -1,3 +1,4 @@
+import { widthSupport } from './support.js'
 import { gridHeight, measureCover } from './cover.js'
 export { gridHeight } from './cover.js'
 import { reverseBuildings } from '../graph/facts.js'
@@ -108,6 +109,7 @@ export function compilePilot(course, geo, pack) {
   // Freeze the small evidence snapshot in the save. Never fetch on race load.
   return {
     version: pack.version,
+    widthSupport: widthSupport(course, pack),
     ...(course.branches?.length && { branches: course.branches }),
     sourceDate: pack.sourceDate,
     bounds: pack.bounds,
