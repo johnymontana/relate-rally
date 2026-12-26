@@ -284,6 +284,7 @@ export function mountBuilder(root, onSelect) {
           </div>
           <div data-options role="group" aria-label="Course preferences">
             <div class="rrb-pilot">
+              <button data-argent>Try Camp d’Argent ${icon(ChevronRight)}</button>
               <button data-moulinet title="Choose a bridge and tunnel on the D2566">Try Moulinet crossings ${icon(ChevronRight)}</button>
               <button data-approach title="Choose the M70 approach area and climb preferences">Try M70 ascent ${icon(ChevronRight)}</button>
               <button data-pilot aria-pressed="false">Summit detail · Off</button>
@@ -528,12 +529,12 @@ export function mountBuilder(root, onSelect) {
     button.textContent = 'Fit Turini elevation · ' + (active ? 'On' : 'Off')
   }
   el('pilot').onclick = () => togglePilot(el('pilot').getAttribute('aria-pressed') !== 'true')
-  el('moulinet').onclick = () => example(true)
-  el('approach').onclick = () => example(false)
-  function example(moulinet) {
-    const [w, s, e, n] = moulinet ? [7.41, 43.9528, 7.416, 43.964] : approach
+  el('argent').onclick = () => example('Camp d’Argent · Ski lifts', [7.398, 43.9865, 7.408, 43.991])
+  el('moulinet').onclick = () => example('D2566 · Route de Moulinet', [7.41, 43.9528, 7.416, 43.964])
+  el('approach').onclick = () => example('M70 · Col de Turini', approach, true)
+  function example(name, [w, s, e, n], pilot = false) {
     select({
-      name: moulinet ? 'D2566 · Route de Moulinet' : 'M70 · Col de Turini',
+      name,
       location: localPlaces[0].location,
       bounds: L.latLngBounds([s, w], [n, e]),
     })
@@ -541,7 +542,7 @@ export function mountBuilder(root, onSelect) {
     el('surface').value = 'asphalt'
     el('elevation').value = 'uphill'
     refreshChoices()
-    togglePilot(!moulinet)
+    togglePilot(pilot)
   }
   el('options').onchange = refreshChoices
   el('reset').onclick = () => {
@@ -929,6 +930,18 @@ export function mountBuilder(root, onSelect) {
           draft.facts.structures.map((s) => s.kind).join(' and ') +
           '. Modeled approaches and interiors. Clearance unknown.',
       )
+    if (draft.infrastructureWarning) notice.push(draft.infrastructureWarning)
+    if (draft.facts.infrastructure?.length) {
+      const all = draft.facts.infrastructure
+      const held = all.filter((f) => f.reason).length
+      notice.push(
+        'Overture Base · ' +
+          (all.length - held) +
+          ' mapped roadside objects · ' +
+          held +
+          ' held for review. Heights are modeled.',
+      )
+    }
     if (draft.crossingWarnings?.length) notice.push(...draft.crossingWarnings)
     if (draft.recipe?.recording) {
       const info = draft.recipe.recording
@@ -1177,6 +1190,11 @@ export function mountBuilder(root, onSelect) {
       if (widen && data.linear?.visits.some((v) => v.carriageway < 2.4))
         data.geometryAssists = { minimumWidth: 2.4 }
       const facts = courseFacts({ ...data, id }, geo, pilot)
+      if (data.pack) {
+        const { attachRoadside } = await import('./geo/roadside.js')
+        await attachRoadside(data, geo, facts, signal)
+        if (signal.aborted) return
+      }
       // Only the direction-aware fact set should retain worker intervals.
       if (pilot) {
         delete pilot.spatial

@@ -30,7 +30,7 @@ export const reviewed = [
     ],
   },
 ]
-const pack = 'turini-f628c858f5d8b8b1'
+const pack = 'turini-6d4d1aae80281349'
 
 export function hasStructures(course) {
   return (

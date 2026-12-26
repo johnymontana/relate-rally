@@ -27,6 +27,8 @@ export function compilePack() {
     ['terrain', 'public/geo/turini.dem', ['dem']],
     ['image', 'public/geo/turini.jpg', ['ortho']],
     ['aerial', 'public/geo/m70-ortho.bin', ['summitOrtho']],
+    ['campCover', 'src/geo/camp-cover.json', ['vegetation']],
+    ['infrastructure', 'public/geo/infrastructure.json', ['base']],
     ['summit', 'src/geo/m70.json', ['topo', 'canopy', 'places']],
     ['presets', 'src/geo/turini.json', ['presets']],
   ]
@@ -82,6 +84,30 @@ export function compilePack() {
       layer.supportHash = digest(input)
       layer.supportBytes = input.length
     }
+    if (id === 'campCover') {
+      const cover = JSON.parse(raw)
+      deepStrictEqual(cover.bounds, [7.397, 43.986, 7.4085, 43.991])
+      ok(cover.rows.length === 90 && cover.rows.every((r) => /^[01]{150}$/.test(r)))
+      layer.bounds = cover.bounds
+    }
+    if (id === 'infrastructure') {
+      const { features, release, license } = JSON.parse(raw)
+      ok(release === registry.base.release && license.includes('ODbL 1.0'))
+      ok(features.length === 25 && new Set(features.map((f) => f.id)).size === features.length)
+      ok(new Set(features.map((f) => f.osm)).size === features.length)
+      for (const f of features) {
+        ok(/^([wn])[0-9]+@[0-9]+$/.test(f.osm))
+        ok(['pylon', 'platter', 'aerialway_station', 'guard_rail', 'retaining_wall'].includes(f.kind))
+        const coords = f.osm.startsWith('n') ? [f.coordinates] : f.coordinates
+        ok(
+          coords.length &&
+            coords.every(
+              ([x, y]) =>
+                x >= turiniBounds[0] && x <= turiniBounds[2] && y >= turiniBounds[1] && y <= turiniBounds[3],
+            ),
+        )
+      }
+    }
     if (id === 'aerial') {
       deepStrictEqual([aerial.cols, aerial.rows, aerial.tile], [10, 6, 256])
       deepStrictEqual(aerial.bounds, [7.38, 43.975, 7.396, 43.982])
@@ -126,6 +152,7 @@ export function compilePack() {
   for (const label of [
     'OpenStreetMap',
     'roads.json.gz',
+    'infrastructure.json',
     'Licence Ouverte 2.0',
     'Overture',
     'Community Data License Agreement',

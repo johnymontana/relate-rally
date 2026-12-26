@@ -55,10 +55,15 @@ for (const path of await readdir('public', { recursive: true, withFileTypes: tru
   const file = path.parentPath + '/' + path.name
   let bytes = await readFile(file)
   if (path.name === 'credits.html') {
+    const infrastructure = await readFile('public/geo/infrastructure.json', 'base64')
     const roads = await readFile('public/geo/roads.json.gz', 'base64')
     bytes = Buffer.from(
       bytes
         .toString()
+        .replace(
+          'href="infrastructure.json" download',
+          'href="data:application/json;base64,' + infrastructure + '" download="infrastructure.json"',
+        )
         .replace(
           'href="roads.json.gz" download',
           'href="data:application/gzip;base64,' + roads + '" download="roads.json.gz"',

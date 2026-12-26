@@ -1,3 +1,4 @@
+import { infrastructureChecks } from './infrastructure.mjs'
 import { crossingChecks } from './crossings.mjs'
 import { fitChecks } from './fit.mjs'
 import { checkAerial } from './aerial.mjs'
@@ -304,6 +305,8 @@ try {
   await trackChecks(page)
   await fitChecks(page)
   await crossingChecks(page)
+  await infrastructureChecks(page)
+  console.log("Camp infrastructure, reverse and offline projection passed.")
   console.log("Moulinet bridge, tunnel, return and reload passed.")
   console.log('Adaptive elevation comparison, reverse and saved profile passed.')
   console.log('Private GPX trim, review, no upload, sanitized save and race passed.')

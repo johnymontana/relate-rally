@@ -1,3 +1,4 @@
+import { reverseInfrastructure, validInfrastructure } from '../geo/infrastructure.js'
 import { reverseSide } from '../geo/cover.js'
 // Only compact facts go into IndexedDB. Fractions refer to one directed
 // traversal of the smoothed line, including repeated visits to a coordinate.
@@ -294,6 +295,7 @@ export function reverseFacts(facts) {
     }),
     ...(facts.openings && { openings: flip(facts.openings) }),
     crossings: flip(facts.crossings),
+    ...(facts.infrastructure && { infrastructure: reverseInfrastructure(facts.infrastructure) }),
     ...(facts.structures && { structures: flip(facts.structures) }),
     ...(facts.outlooks && { outlooks: flip(facts.outlooks).map((v) => ({ ...v, direction: -v.direction })) }),
     views: flip(facts.views).map((v) => ({ ...v, direction: -v.direction })),
@@ -351,6 +353,12 @@ export function validateFacts(facts, id, length, spans) {
   intervals(facts.sections, true)
   intervals(facts.surfaces, true)
   if (facts.linear) validateLinear(facts)
+  if (facts.campCover)
+    require(facts.campCover.bounds?.length === 4 &&
+      facts.campCover.bounds.every(Number.isFinite) &&
+      facts.campCover.rows?.length === 90 &&
+      facts.campCover.rows.every((r) => /^[01]{150}$/.test(r)), 'campCover')
+  if (facts.infrastructure) require(validInfrastructure(facts.infrastructure), 'infrastructure')
   const sources = keys(facts.sources)
   for (const s of facts.sources) require(validKey(s.name))
   const observations = keys(facts.observations)

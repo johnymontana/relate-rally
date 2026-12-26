@@ -1,3 +1,4 @@
+import { sampleHeight } from './geo/terrain.js'
 import { screen } from './graphics.js'
 import { world } from './world.js'
 
@@ -20,15 +21,25 @@ export async function driverPreview(host, profile, course, signal) {
     camera.updateProjectionMatrix()
     const show = await world(scene, road, geo, course, signal)
     signal.throwIfAborted()
-    let station
-    function draw(m) {
+    let station, focus
+    function draw(m, target) {
       if (signal.aborted) return
       station = m
+      focus = target
       const p = road.at(m),
         q = road.at(m + 12)
-      camera.position.set(p.x, p.y + 1.45, p.z)
-      camera.lookAt(q.x, q.y + 1.18, q.z)
-      camera.rotateZ(Math.atan(p.bank))
+      if (target) {
+        // Elevated model inspection is distinct from driver visibility.
+        const [x, z] = target.points[0]
+        const y = sampleHeight(course.terrain, geo.lon + x / geo.sx, geo.lat - z / geo.sz) - geo.alt
+        const bearing = Math.PI - target.yaw + 0.53
+        camera.position.set(x + 8 * Math.sin(bearing), y + 7, z + 8 * Math.cos(bearing))
+        camera.lookAt(x, y + (target.kind === 'pylon' ? 4 : 2.7), z)
+      } else {
+        camera.position.set(p.x, p.y + 1.45, p.z)
+        camera.lookAt(q.x, q.y + 1.18, q.z)
+        camera.rotateZ(Math.atan(p.bank))
+      }
       show(m)
       renderer.render(scene, camera)
       renderer.domElement.dataset.station = String(m)
@@ -36,7 +47,7 @@ export async function driverPreview(host, profile, course, signal) {
     watch = new ResizeObserver(() => {
       if (signal.aborted || !host.clientWidth) return
       viewport.resize()
-      if (station != null) draw(station)
+      if (station != null) draw(station, focus)
     })
     watch.observe(host)
     return draw

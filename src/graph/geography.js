@@ -221,6 +221,29 @@ export function stageGeography(query, facts, pilot, samples) {
     CREATE (f)-[:ENTERED_AT]->(:RoadEvent {at:r.start})
     CREATE (f)-[:EXITED_AT]->(:RoadEvent {at:r.end})`,
   )
+  const infrastructure = facts.infrastructure ?? []
+  batch(
+    infrastructure.map((f) => ({ id: f.id, kind: f.kind, osm: f.osm, held: !!f.reason })),
+    'CREATE (:Infrastructure {key:r.id, kind:r.kind, osm:r.osm, held:r.held})',
+  )
+  batch(
+    infrastructure.flatMap((f) =>
+      f.locations.map((v) => {
+        const m = v.at * length
+        return {
+          id: f.id,
+          seq: visits.find((s) => s.end > m)?.seq ?? visits.length - 1,
+          m,
+          offset: v.offset,
+          distance: v.distance,
+          vertex: v.vertex,
+          ambiguous: f.ambiguous,
+        }
+      }),
+    ),
+    `MATCH (s:RoadSection {seq:r.seq}), (f:Infrastructure {key:r.id})
+    CREATE (s)-[:NEAR_INFRASTRUCTURE {at:r.m, offset:r.offset, distance:r.distance, vertex:r.vertex, ambiguous:r.ambiguous}]->(f)`,
+  )
   const materials = clips(facts.surfaces.map(inMetres))
   const cover = clips(facts.forests.map(inMetres))
   const evidence = []
@@ -443,6 +466,13 @@ export function stageGeography(query, facts, pilot, samples) {
     ...pilot,
     revision,
     branches: facts.branches ?? [],
+    infrastructure,
+    campCover: facts.campCover,
+    placements: infrastructure.length
+      ? query(`MATCH (s:RoadSection)-[r:NEAR_INFRASTRUCTURE]->(f:Infrastructure)
+      RETURN f.key AS id,s.seq AS seq,r.at AS at,r.offset AS offset,r.distance AS distance,
+        r.vertex AS vertex,r.ambiguous AS ambiguous,f.held AS held ORDER BY at,id`)
+      : [],
     widthMatches: surveys.length
       ? query(`MATCH (s:RoadSection)-[r:MATCHED_WIDTH]->(w:SurveyRoad)
       RETURN s.seq AS seq,r.way AS way,r.low AS low,r.high AS high,r.width AS width,r.residual AS residual,

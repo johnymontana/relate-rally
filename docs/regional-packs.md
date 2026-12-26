@@ -17,7 +17,8 @@ The [registry](../src/geo/releases.js) distinguishes lookup, local caching, anal
 | --- | --- |
 | OpenStreetMap Turini network and preset roads | ODbL 1.0. Keep the attribution and downloadable source database including both snapshots. |
 | IGN LiDAR HD terrain and height, BD TOPO and BD ORTHO | Licence Ouverte 2.0. Retain IGN, product names and access dates. The ground, smoothed road and canopy are distinct products. |
-| Reviewed Overture Places point from Meta, 2026-12-16.0 | Include CDLA Permissive 2.0 in the [credits](../public/geo/credits.html). No Overture Buildings or Base geometry is distributed. Preserve the comparison and reason for choosing the IGN height in the [M70 review](m70.md#scope-of-the-evidence). |
+| [Overture Base infrastructure](infrastructure.md), 2026-12-16.0 | © OpenStreetMap contributors, ODbL 1.0. Keep the separate infrastructure database download in the web and portable credits. |
+| Reviewed Overture Places point from Meta, 2026-12-16.0 | Include CDLA Permissive 2.0 in the [credits](../public/geo/credits.html). The regional pack omits Overture Buildings. Preserve the comparison and reason for choosing the IGN height in the [M70 review](m70.md#scope-of-the-evidence). |
 | Other regions | The existing IGN, USGS 3DEP, Mapzen and EOX live products remain outside the regional release. See the [map notices](../public/geo/credits.html). |
 
 The field ledger indexes input IDs, releases and affected assets. Width, surface, building height and image methods are available to the stage queries. Use `affectedAssets(ledger, id, release)` for a release-specific lookup. A withdrawn image or a failed decode leaves a playable course with a removal record. The original database entry is unchanged until a user saves or removes it. Old courses without a ledger continue to open.

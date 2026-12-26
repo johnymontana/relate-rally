@@ -88,6 +88,23 @@ export function occupancy(road, geo) {
   }
   // Follow both edges through asymmetric tapers. Use the same strip rows
   // as the mesh, including changes inside a single sample.
+  for (const f of pack?.infrastructure ?? []) {
+    if (f.reason) continue
+    for (let i = 0; i < f.points.length; i++) {
+      const segment = [f.points[i], f.points[i + 1] ?? f.points[i]]
+      add(
+        {
+          id: f.id,
+          kind: f.kind === 'retaining_wall' ? 'wall' : 'structure',
+          segment,
+          radius: f.radius,
+          level: 0,
+        },
+        segment,
+        f.radius,
+      )
+    }
+  }
   for (const s of pack?.structures ?? []) {
     if (s.kind !== 'bridge' && s.kind !== 'tunnel') continue
     const count = Math.ceil((s.end - s.start) / 1.5)
