@@ -40,7 +40,7 @@ Keep summit detail opt-in while collecting [device measurements](turini-benchmar
 | Work | Player outcome and check |
 | --- | --- |
 | [Performance #33](https://github.com/johnymontana/relate-rally/issues/33) and [M70 #34](https://github.com/johnymontana/relate-rally/issues/34) | Measure a 3–4 km route on a midrange phone, verify resource release across course switches and compare replay checkpoints at both qualities. Collect 20 independent width checks and blinded feedback from at least ten familiar drivers. |
-| [Landmark reconstruction #23](https://github.com/johnymontana/relate-rally/issues/23) | Validate rights-cleared observations against fixed camera positions. Trial multiview reconstruction on a single verified landmark. |
+| [Landmark reconstruction #23](https://github.com/johnymontana/relate-rally/issues/23) | The [camera study](landmark-study.md) passed synthetic controls. Obtain permitted imagery, independent survey measurements and recognition evidence before replacing a model. |
 | [Persistent corrections #31](https://github.com/johnymontana/relate-rally/issues/31) and [opt-in practice #32](https://github.com/johnymontana/relate-rally/issues/32) | Let players lock corrections, review ambiguous matches and preview source changes before saving. Use local coaching patterns to recommend practice roads only with consent. |
 | [Regional rollout #35](https://github.com/johnymontana/relate-rally/issues/35) | Validate additional regions including a sparse area. Require local attribution, clear fallback labels, playable offline saves and acceptable device costs before broadening defaults. |
 
