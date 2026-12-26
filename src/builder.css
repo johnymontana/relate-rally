@@ -926,3 +926,55 @@
   color: #61f3cc;
   border-color: currentColor;
 }
+.rrb-pin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+.rrb-pin-actions button {
+  flex-grow: 1;
+  min-height: 40px;
+}
+.rrb-panel [data-pin-editor] select {
+  width: 100%;
+  padding: 8px;
+  margin: 10px 0 4px;
+  min-height: 44px;
+  color: #fff;
+  background: #24282c;
+  border: 1px solid #999;
+  border-radius: 4px;
+}
+.rrb-panel [data-pin-editor] input[type="range"] {
+  width: 100%;
+  padding: 0;
+  min-height: 40px;
+  accent-color: #5ce7ce;
+}
+.rrb-panel [data-pin-warning] {
+  color: #ffbe58;
+}
+.rrb-panel [data-stop-list] > div {
+  border-top: 1px solid #555;
+  padding: 5px 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.rrb-panel [data-stop-list] p {
+  grid-column: 1 / -1;
+}
+.rrb-panel [data-stop-list] button {
+  margin: 4px 4px 4px 0;
+  min-height: 40px;
+  font-size: 13px;
+  padding: 0;
+  justify-content: center;
+}
+.rrb .rrb-endpoint {
+  font-size: 10px;
+  background: #12201c;
+  color: #87f9dd;
+  border: 0;
+  padding: 2px;
+}

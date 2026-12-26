@@ -40,7 +40,17 @@ Under [proposed ADR 0034](../../docs/adr/ADR/0034.md), A preserves the normal wi
 
 On each clipped link, intersect the used metre ranges in a common orientation. A pair of 75 m prefixes from opposite ends of a 100 m link shares 50 m. The published spatially-relate `interiorMetres` unions repeated intersections. The planner handles candidate selection locally pending [upstream #163](https://github.com/johnymontana/spatially-relate/issues/163). The package's alternative router takes one set of stops, while the existing candidates use many endpoint pairs.
 
-Reject a candidate below 60% of A's length. Against every earlier choice, require at least 120 m distinct on the shorter route and at most 75% shared. A single chain offers one route. The current closed-stage road policy applies throughout. Exact pins, compulsory spans and exclusions belong to [#26](https://github.com/johnymontana/relate-rally/issues/26) and are not yet supported.
+Reject a candidate below 60% of A's length. Against every earlier choice, require at least 120 m distinct on the shorter route and at most 75% shared. A single chain offers one route. The current closed-stage road policy applies throughout. [Route pins](#route-pins) constrain each candidate before scoring.
+
+### Route pins
+
+Under [proposed ADR 0036](../../docs/adr/ADR/0036.md), the optional editor uses the same clipped sources and link splits as automatic planning. The first and last pins are required endpoints. Intermediate pins and required road spans are ordered. Exclusions alone still allow automatic endpoints. Keep at most 24 choices, including exclusions. Changing area clears the draft.
+
+For a reproducible M70 example, choose **Try M70 ascent**, **Set route pins**, then search for M70. Add a pin at 25% of the first span, lock the third span from 0% to 100%, and add a pin at 75% of the fifth. Use the position slider or arrow keys to adjust. The road near the hotel is a suggestion only. Tapping the map lists nearby candidates within 65 m with snap distance, way and level. Confirm a span before adding it. Cancel discards edits. Apply preserves the draft for generation.
+
+Use spatially-relate `project` in a local metric frame. Coalesce nearby clamped candidates on the same link pending [upstream #46](https://github.com/johnymontana/spatially-relate/issues/46). Keep the selected physical fraction when reversing the itinerary. The worker uses `substring` to cut all pins at once per source link, resamples the resulting grades, and removes excluded spans before routing. Ordered connectors use the existing Relate Dijkstra query pending [upstream #165](https://github.com/johnymontana/spatially-relate/issues/165). Locked traversals bypass path choice. A missing span, conflicting lock or disconnected leg fails explicitly.
+
+All pinned paths must measure 300 m to 8 km before smoothing. Distance becomes a soft target. Retry a path outside those limits using physical distance. Extra searches keep the same stops. A single permitted link can be visited multiple times. Shared distance includes the physical union of locked spans, reported separately. Regenerating a remote saved recipe needs the original road references to resolve again. Racing its saved line does not.
 
 ### Route goals
 

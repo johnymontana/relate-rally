@@ -101,6 +101,9 @@ export function compareRoutes(panel, overlay, fit, options, signal) {
       options[0].network.candidates +
       ' routes scored in a bounded search. ' +
       (routes < 3 ? 'No other qualifying routes in this search. ' : '') +
+      (options[0].lockedMetres
+        ? distance(options[0].lockedMetres) + ' locked on every route, included in shared distance. '
+        : '') +
       'Planning distances are approximate. Lower cost is a closer match.'
     cards.innerHTML = options
       .map((o, i) => {

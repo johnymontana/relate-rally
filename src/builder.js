@@ -1,3 +1,4 @@
+import { reverseRecipe } from './geo/pins.js'
 import { goalNames } from './graph/goals.js'
 import { compareRoutes } from './compare.js'
 import L from 'leaflet'
@@ -279,6 +280,7 @@ export function mountBuilder(root, onSelect) {
               <button data-approach title="Choose the M70 approach area and climb preferences">Try M70 ascent ${icon(ChevronRight)}</button>
               <button data-pilot aria-pressed="false">Summit detail · Off</button>
             </div>
+            <div class="rrb-pin-actions"><button data-pins>Set route pins</button><button data-drop-pins hidden>Clear</button></div>
             <div class="rrb-preferences">${preferenceMarkup()}</div>
             <details data-goals><summary>Route goals</summary>
               <p>Choose goals to compare routes. Unmapped stretches earn no bonus. Outlooks are checked after selection.</p>
@@ -301,6 +303,7 @@ export function mountBuilder(root, onSelect) {
         </div>
         <div data-progress hidden><div>${icon(LoaderCircle)} <span role="status"></span></div>
           <button data-abort>${icon(X)} Cancel</button></div>
+        <section data-pin-editor hidden></section>
         <section data-comparison hidden>
           <div class="rrb-revise"><button data-return>${icon(ArrowLeft)} Edit course</button><h3 data-count></h3></div>
           <p data-search-budget></p>
@@ -337,6 +340,7 @@ export function mountBuilder(root, onSelect) {
       </div>
       <div class="rrb-footer">
         <button class="rrb-cta" data-build>Generate course ${icon(ChevronRight)}</button>
+        <button class="rrb-cta" data-use-pins hidden>Apply route choices</button>
         <button class="rrb-cta" data-choose hidden></button>
         <button class="rrb-cta" data-save>Save &amp; select ${icon(ChevronRight)}</button>
       </div>
@@ -379,6 +383,44 @@ export function mountBuilder(root, onSelect) {
       button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'))
       refreshChoices()
     }
+  let pins = null
+  function setPins(next) {
+    pins = next
+    el('pins').textContent = next
+      ? 'Edit route · ' + next.recipe.stops.length + ' stops · ' + next.recipe.excluded.length + ' excluded'
+      : 'Set route pins'
+    el('drop-pins').hidden = !next
+  }
+  el('drop-pins').onclick = () => setPins(null)
+  el('pins').onclick = async () => {
+    request?.abort()
+    request = new AbortController()
+    const { signal } = request
+    show('progress')
+    $('[data-progress] span').textContent = 'Finding mapped roads…'
+    try {
+      const { pinEditor } = await import('./pin-editor.js')
+      signal.throwIfAborted()
+      await pinEditor(
+        el('pin-editor'),
+        map,
+        overlay,
+        area.map((p) => [p.lng, p.lat]),
+        pins,
+        signal,
+        () => show('pin-editor'),
+        (next) => {
+          setPins(next)
+          edit()
+        },
+      )
+    } catch (error) {
+      if (!signal.aborted) {
+        edit()
+        message(error.message)
+      }
+    }
+  }
   const comparing = () => el('compare').getAttribute('aria-pressed') === 'true'
   function compare(enabled) {
     el('compare').setAttribute('aria-pressed', String(enabled))
@@ -398,6 +440,7 @@ export function mountBuilder(root, onSelect) {
   }
   function preferences() {
     return {
+      ...(pins && { recipe: pins.recipe }),
       compare: comparing(),
       goals: activeGoals(),
       distance: Number(el('distance').value),
@@ -459,8 +502,10 @@ export function mountBuilder(root, onSelect) {
   function actions() {
     el('build').hidden = screen !== 'editor' || !!tool
     el('save').hidden = screen !== 'preview'
+    el('use-pins').hidden = screen !== 'pin-editor'
     el('choose').hidden = screen !== 'comparison'
-    $('.rrb-footer').hidden = el('build').hidden && el('save').hidden && el('choose').hidden
+    $('.rrb-footer').hidden =
+      el('build').hidden && el('save').hidden && el('choose').hidden && el('use-pins').hidden
   }
   function show(next) {
     inspector?.close()
@@ -468,7 +513,7 @@ export function mountBuilder(root, onSelect) {
     el('widen').hidden = true
     screen = next
     actions()
-    for (const key of ['editor', 'progress', 'comparison', 'preview', 'library'])
+    for (const key of ['editor', 'progress', 'pin-editor', 'comparison', 'preview', 'library'])
       el(key).hidden = key !== next
     el('saved').setAttribute('aria-pressed', next === 'library')
     el('new').setAttribute('aria-pressed', next !== 'library')
@@ -563,6 +608,7 @@ export function mountBuilder(root, onSelect) {
   }
   function complete(points) {
     if (points.length < 3) return
+    setPins(null)
     area = points
     input.value = ''
     selected = null
@@ -570,6 +616,7 @@ export function mountBuilder(root, onSelect) {
     refocus()
   }
   function select(place) {
+    setPins(null)
     selected = place
     area = ring(place.bounds)
     input.value = place.name
@@ -622,6 +669,11 @@ export function mountBuilder(root, onSelect) {
   })
   listen(document, 'keydown', (e) => {
     if (e.key === 'Escape') {
+      if (screen === 'pin-editor') {
+        e.stopPropagation()
+        edit()
+        return
+      }
       if (tool || !results.hidden) e.stopPropagation()
       searchRequest?.abort()
       results.hidden = true
@@ -702,6 +754,12 @@ export function mountBuilder(root, onSelect) {
   }
 
   function edit() {
+    if (screen === 'preview' && draft.recipe && draft.polygon) {
+      area = draft.polygon.map(latLng).map((p) => L.latLng(p))
+      selected = null
+      input.value = ''
+      setPins({ recipe: draft.recipe, ways: pins?.recipe === draft.recipe ? pins.ways : null })
+    }
     request?.abort()
     show('editor')
     drawing(null)
@@ -752,6 +810,15 @@ export function mountBuilder(root, onSelect) {
     const share = match.surfaces[wants.surface] || 0
     const specificSurface = wants.surface !== 'any'
     const notice = []
+    if (draft.recipe)
+      notice.push(
+        draft.recipe.stops.length +
+          ' ordered stops · ' +
+          draft.recipe.excluded.length +
+          ' excluded spans · ' +
+          formatLength(draft.lockedMetres) +
+          ' locked.',
+      )
     if (draft.selection) {
       const { index, total, loss } = draft.selection
       notice.push(
@@ -886,6 +953,7 @@ export function mountBuilder(root, onSelect) {
     const candidate = {
       ...draft,
       route: draft.route.toReversed(),
+      ...(draft.recipe && { recipe: reverseRecipe(draft.recipe) }),
       match,
       pilot: draft.pilot && reversePilot(draft.pilot),
       facts: reverseFacts(draft.facts),
@@ -922,6 +990,7 @@ export function mountBuilder(root, onSelect) {
         signal,
         onProgress,
         preferences: preferences(),
+        pinWays: pins?.ways,
       })
       if (signal.aborted) return
       let data = primary

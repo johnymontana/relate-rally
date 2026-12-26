@@ -1,3 +1,4 @@
+import { pinChecks } from './pins.mjs'
 import { checkClearance } from './widths.mjs'
 import { offlineChecks } from './offline.mjs'
 import { legacyCourse } from './legacy.mjs'
@@ -277,6 +278,9 @@ try {
   console.log('Narrow-road remedy, shoulder, neutral bank and reverse passed.')
   console.log('Legacy stage, personal best, reverse inspection and race passed.')
   assert.equal(spatialLoads, joins)
+  await page.reload()
+  await pinChecks(page)
+  console.log('Pin placement, ordered locks, conflict, edit cancellation and offline pin reload passed.')
   console.log(
     'M70 baseline, spatial footprint join, section inspector, reverse, save, reload and race passed.',
   )
