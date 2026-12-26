@@ -2,7 +2,7 @@
 
 See [ADR 0002](../../docs/adr/ADR/0002.md) for selection boundaries and junction identity, [ADR 0003](../../docs/adr/ADR/0003.md) for elevation sampling and [ADR 0010](../../docs/adr/ADR/0010.md) for how the renderer uses terrain detail.
 
-`defaultStage(id)` uses the packaged Turini data. `buildStage(ring, {signal, onProgress, preferences})` accepts a polygon as longitude and latitude pairs. A rectangle is a four-point polygon. Distances and heights use metres. Both return a route of longitude, latitude and elevation triples, a terrain object, and optional imagery with a canvas. Raster bounds always use west, south, east, north. Call `sampleHeight(terrain, lon, lat)` to sample the highest available resolution.
+`defaultStage()` selects [Malmö Harbour](../../docs/malmo.md). The four French IDs use the packaged Turini data. [Proposed ADR 0053](../../docs/adr/ADR/0053.md) keeps the regions separate. `buildStage(ring, {signal, onProgress, preferences})` accepts a polygon as longitude and latitude pairs. A rectangle is a four-point polygon. Distances and heights use metres. Both return a route of longitude, latitude and elevation triples, a terrain object, and optional imagery with a canvas. Raster bounds always use west, south, east, north. Call `sampleHeight(terrain, lon, lat)` to sample the highest available resolution.
 
 ## Turini
 

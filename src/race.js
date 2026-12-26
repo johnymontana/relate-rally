@@ -34,7 +34,7 @@ function hud(name, graph) {
     <div class="pads-root"></div>
     <div class="shade" hidden></div></div>`
 }
-function minimap(canvas) {
+function minimap(canvas, city) {
   const ctx = canvas.getContext('2d')
   const path = new Path2D()
   path.moveTo(0, -14)
@@ -49,6 +49,11 @@ function minimap(canvas) {
     ctx.save()
     ctx.rotate(-theta)
     ctx.scale(0.73, 0.73)
+    if (city) {
+      ctx.globalAlpha = .84
+      ctx.drawImage(city.canvas, city.left - car.x, city.top - car.z)
+      ctx.globalAlpha = 1
+    }
     ctx.beginPath()
     for (let m = Math.max(0, s - 150); m <= Math.min(s + 260, road.length); m += 3) {
       const p = road.at(m)
@@ -171,7 +176,7 @@ export async function race(view, course, back, loading) {
   screenRoot.className = 'racing'
   view.append(screenRoot)
   const { scene, camera, renderer, close, software } = screen(screenRoot)
-  camera.far = low() ? 475 : 775
+  camera.far = course.id === 'malmo' ? 2100 : low() ? 475 : 775
   let model, sound, environment
   try {
     ;[model, environment] = await Promise.all([vehicle(prefs.livery), world(scene, road, geo, course)])
@@ -195,7 +200,7 @@ export async function race(view, course, back, loading) {
     signal = $('.signal'),
     remain = $('#remaining')
   const smallMap = matchMedia('(orientation: landscape) and (max-height: 570px), (max-height: 440px)')
-  const map = minimap($('#mini')),
+  const map = minimap($('#mini'), course.city),
     help = $('.start-help'),
     overlay = $('.shade')
   const keys = new Set(),
@@ -436,7 +441,8 @@ export async function race(view, course, back, loading) {
     pads.display(car, input)
     showInstruments(car, input, time)
     const surface = road.surfaceSpans.length > 1 ? ' · ' + road.surfaceAt(car.s) : ''
-    remain.textContent = distance(road.length - car.s) + ' left' + surface
+    const street = course.city?.streets.findLast(([m]) => car.s >= m)
+    remain.textContent = distance(road.length - car.s) + ' left' + surface + (street ? ' · ' + street[1] : '')
     if (!smallMap.matches) map(road, car.s, car.d, car.heading)
     if (hintTime <= elapsed)
       signal.textContent = cd > 0 ? Math.ceil(Math.min(3, cd)) : !launched ? 'GO' : elapsed < 0.76 ? 'GO' : ''

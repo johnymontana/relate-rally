@@ -2,7 +2,8 @@
 // in a candidate, preference, course payload or planner request.
 import { courseGeo } from '../drive.js'
 import { calibrate } from '../geo/references.js'
-import { drape, presets } from '../geo/index.js'
+import { drape } from '../geo/index.js'
+import { turiniPresets as presets } from '../geo/presets.js'
 import { measure, paceNotes } from './course.js'
 import { comparisonKey } from './revision.js'
 import { practiceCourses } from './storage.js'
