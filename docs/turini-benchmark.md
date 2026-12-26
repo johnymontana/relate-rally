@@ -48,7 +48,23 @@ python3 scripts/native-reference.py lines.json > candidate-geos.json
 
 Randomize the order and left/right assignment of view pairs. Give only the anonymous study page to participants familiar with that road. Ask for free text identification for each side before preference, with an unsure option. Score against a fixed answer key before revealing the variant. Keep the participant key and answers outside the repository. Report each direction separately as well as the per-stage summary. Include unsure votes in the denominator. Average within each driver, then weight drivers equally. The proposed stage gate requires at least ten familiar drivers, at least 70% preference and improved landmark identification. The independent width target is a median absolute error below 0.5 m. Missing observations cannot pass either gate.
 
-Use `node scripts/turini-benchmark.mjs --responses local.json` with an array of scored rows. Fields are an anonymous `driver` code, `stage` from the manifest, Boolean `familiar`, `pilotRecognized` and `controlRecognized`, and `preference` of `pilot`, `control` or `unsure`. Report only aggregates. No driver responses or independent width surveys have been collected.
+[Proposed ADR 0052](adr/ADR/0052.md) adds a private M70 workflow. Run the [camera harness](../scripts/m70-views.mjs) with Chromium. The default directory is a fresh ignored folder under `.m70-study/`. The commands below use an explicit new folder. Keep it off any public server, outside `dist` and outside shared data. Never commit the study, scoring key, survey returns or answers.
+
+```sh
+node scripts/m70-views.mjs .m70-study/trial
+```
+
+1. Give drivers only `study.html`. Each person sees all twelve pairs. Have them identify landmarks first, choose a preference for each pair, then print their own page to PDF. Keep the study code on the first page. The form sends nothing.
+2. Before opening `key.json`, apply a fixed identification rubric to each side of each view. Use the same rubric in both directions. Count an unsure identification as unrecognized. Do not mark a missing answer as unsure.
+3. Copy `responses-template.json` to `responses.json`. Repeat the object inside the array once per driver. Keep the study ID and view numbers. Set `driver` to a unique anonymous code, `familiar` to a Boolean, `preference` to `left`, `right` or `unsure`, and `leftRecognized` and `rightRecognized` to Booleans. Leave missing answers null. The scorer excludes unfamiliar drivers and reports the number of incomplete familiar panels separately. It rejects mixed studies, repeated codes and duplicate views. Use the key only after scoring.
+4. Give independent surveyors only `widths.csv`. The first three columns are station along the forward route in metres and WGS84 longitude and latitude in degrees. Check against authorized independent carriageway measurements. Record method, uncertainty and edge definition separately. Enter only verified positive widths in metres with decimal points in the last column. Leave missing measurements blank. Preserve coordinates exactly. The benchmark reports partial results and requires all 20 distinct controls to pass.
+
+```sh
+node scripts/turini-benchmark.mjs --survey .m70-study/trial/widths.csv \
+  --responses .m70-study/trial/responses.json --study-key .m70-study/trial/key.json
+```
+
+The survey and panel can run separately. The old `--responses` array of `driver`, `stage`, `familiar`, `pilotRecognized`, `controlRecognized` and `preference` (pilot, control or unsure) still reports aggregate statistics. Without keyed views it cannot pass M70. No driver responses or independent width surveys have been collected.
 
 ### Calibrated section comparison
 

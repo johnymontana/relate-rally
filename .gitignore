@@ -11,3 +11,6 @@ dist/
 /docs/adr/log.md
 /docs/adr/ADR/index.md
 /docs/adr/.obsidian/
+
+# Local randomized M70 study and private scoring inputs
+/.m70-study/

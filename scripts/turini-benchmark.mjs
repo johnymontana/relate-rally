@@ -1,5 +1,6 @@
 // Offline reference capture. Normal runs never update the approved values.
 import assert from 'node:assert/strict'
+import { scorePanels, survey, widthScore } from './m70-study.mjs'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -142,13 +143,15 @@ export function compare(actual, expected = JSON.parse(readFileSync(manifest))) {
 }
 
 // Missing controls and uncollected responses never satisfy release gates.
-export function evaluate(widths, responses, stageIds) {
-  const errors = widths
-    .filter((r) => Number.isFinite(r.surveyed) && r.surveyed > 0)
-    .map((r) => Math.abs(r.mapped - r.surveyed))
-    .sort((a, b) => a - b)
-  const mid = Math.floor(errors.length / 2)
-  const median = errors.length ? (errors[mid] + errors[Math.floor((errors.length - 1) / 2)]) / 2 : null
+export function evaluate(widths, responses, stageIds, studyKey) {
+  const width = widthScore(widths)
+  if (studyKey) {
+    assert.ok(stageIds.includes('m70'), 'Missing M70 stage')
+    return { width, stages: { m70: scorePanels(studyKey, responses) } }
+  }
+  // Legacy rows still describe aggregate preferences. They cannot prove
+  // that each M70 driver saw all six views in both directions.
+  assert.ok(responses.every((r) => !('views' in r)), 'Pass --study-key for paired responses')
   const stages = {}
   for (const stage of stageIds) {
     const drivers = new Map()
@@ -176,19 +179,29 @@ export function evaluate(widths, responses, stageIds) {
       preference,
       pilot,
       control,
-      passed: drivers.size >= 10 && preference >= 0.7 && pilot > control,
+      passed: stage !== 'm70' && drivers.size >= 10 && preference >= 0.7 && pilot > control,
     }
   }
-  return {
-    width: { independent: errors.length, medianErrorM: median, passed: median !== null && median < 0.5 },
-    stages,
-  }
+  return { width, stages }
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const flag = (key) => {
     const i = process.argv.indexOf(key)
-    return i === -1 ? null : process.argv[i + 1]
+    if (i === -1) return null
+    const path = process.argv[i + 1]
+    assert.ok(path && !path.startsWith('--'), 'Missing path for ' + key)
+    return path
+  }
+  const privateJSON = (option, fallback) => {
+    const path = flag(option)
+    if (!path) return fallback
+    try {
+      return JSON.parse(readFileSync(path, 'utf8'))
+    } catch {
+      // Parsing errors may quote a participant's answer.
+      throw Error('Cannot read valid JSON for ' + option)
+    }
   }
   const { snapshot, loadMs } = await capture({
     lines: flag('--lines'),
@@ -197,19 +210,16 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   if (flag('--candidate'))
     writeFileSync(flag('--candidate'), JSON.stringify(snapshot, null, 2) + '\n', { flag: 'wx' })
   else {
-    const rows = file('docs/m70-controls.csv').toString().trim().split(/\r?\n/).slice(1)
-    const widths = rows.map((row) => {
-      const f = row.split(',')
-      return { mapped: +f[3], surveyed: f[7] ? +f[7] : null }
-    })
-    const responses = flag('--responses') ? JSON.parse(readFileSync(flag('--responses'))) : []
+    const widths = survey(flag('--survey') ? readFileSync(flag('--survey'), 'utf8') : undefined)
+    const key = privateJSON('--study-key', null)
+    const responses = privateJSON('--responses', [])
     console.log(
       JSON.stringify(
         {
           loadMs,
           driftMm: compare(snapshot),
           inferredM: snapshot.stages.m70.inferredMm / 1000,
-          ...evaluate(widths, responses, Object.keys(snapshot.stages)),
+          ...evaluate(widths, responses, Object.keys(snapshot.stages), key),
         },
         null,
         2,
