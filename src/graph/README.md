@@ -42,6 +42,16 @@ On each clipped link, intersect the used metre ranges in a common orientation. A
 
 Reject a candidate below 60% of A's length. Against every earlier choice, require at least 120 m distinct on the shorter route and at most 75% shared. A single chain offers one route. The current closed-stage road policy applies throughout. [Route pins](#route-pins) constrain each candidate before scoring.
 
+### Practise similar bends
+
+Turn on **Stage coach** in Settings → Game. Finish a stage at least twice using the same setup. In Course Builder, turn on **Compare routes**, generate and press **Practise similar bends**. This extra action applies to one comparison. Up to three matching approaches appear in white on the selected route. Select another card freely, or press **Return to normal selection** to restore A. Clearing coaching history also clears the suggestion and leaves courses and personal bests intact.
+
+Under [proposed ADR 0048](../../docs/adr/ADR/0048.md), the comparison looks at the last eight completed summaries per stage. It uses up to twelve recent saved revision keys plus the four presets when their terrain is already loaded. Rebuild notes from the directed driving line. Match the call, distance within 5 cm, turn direction, grade and surface interval. Keep runs with the same controls, car and assists. Separate input devices. Ignore mixed devices, missing fields, simulated terrain and approaches that switch materials. Gameplay changes and reversed copies have independent histories under [proposed ADR 0026](../../docs/adr/ADR/0026.md).
+
+For an incident to count on one run it takes one impact, at least three wheel-lock samples or at least four off-road samples near the same call. Require the same incident on two separate finishes. Show limited evidence below four. Match direction, grade, playable surface and the last roughly 35 m of approach, classifying slopes above 3% as uphill and below −3% as downhill. The material is what the player drives, including game estimates. This does not verify the real road.
+
+For each pattern subtract 0.20 plus 0.05 per supporting run and 0.05 per additional matching corner from the planning cost, capped at 0.50. Take one best match only when competitive with A. The original scores, route order, pins and exclusions stay intact. Clearing history, closing settings or leaving the chooser discards the private result. No planner, network request, export, save or record receives the pattern or recommendation.
+
 ### Route pins
 
 Under [proposed ADR 0036](../../docs/adr/ADR/0036.md), the optional editor uses the same clipped sources and link splits as automatic planning. The first and last pins are required endpoints. Intermediate pins and required road spans are ordered. Exclusions alone still allow automatic endpoints. Keep at most 24 manual choices, including exclusions. [Imported drives](../geo/README.md#private-recordings) allow up to 128 to retain their intermediate spans. Changing area clears the draft.

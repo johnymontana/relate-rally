@@ -53,6 +53,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0045](ADR/0045.md) | Rendering | Check imagery registration and tint only exposed terrain |
 | [0046](ADR/0046.md) | Graph | Keep ground observations local and retract their support independently |
 | [0047](ADR/0047.md) | Rendering | Separate synthetic camera checks from surveyed landmark approval |
+| [0048](ADR/0048.md) | Graph | Recommend practice only within an explicit route comparison |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 

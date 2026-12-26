@@ -28,7 +28,24 @@ function historyDB() {
   })
 }
 
+const forgetListeners = new Set()
+export function onForget(listener) {
+  forgetListeners.add(listener)
+  return () => forgetListeners.delete(listener)
+}
+
+export async function completedRuns(key) {
+  const db = await historyDB()
+  try {
+    const rows = await db.get('history', key)
+    return Array.isArray(rows) ? rows.slice(-8).filter(validRun) : []
+  } finally {
+    db.close()
+  }
+}
+
 export async function clearTelemetry(stageId) {
+  for (const listener of forgetListeners) listener()
   if (stageId === undefined) generation++
   else if (indexedDB.databases && !(await indexedDB.databases()).some((db) => db.name === database)) return
   const db = await historyDB()

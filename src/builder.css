@@ -1055,3 +1055,22 @@
 }
 .rrb-aerial button:disabled { opacity: 0.55 }
 .rrb-aerial [role="status"]:empty { margin: 0 }
+
+.rrb-panel .rrb-practice {
+  border-top: 1px solid #ffffff23;
+  padding: 8px 0 12px;
+}
+.rrb-panel .rrb-practice button {
+  width: 100%;
+  min-height: 44px;
+  white-space: normal;
+}
+.rrb-panel .rrb-practice button[aria-pressed="true"] {
+  color: #61f3cc;
+  border-color: currentColor;
+}
+.rrb-panel .rrb-practice p {
+  margin: 6px 0 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}

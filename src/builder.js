@@ -320,6 +320,10 @@ export function mountBuilder(root, onSelect) {
         <section data-comparison hidden>
           <div class="rrb-revise"><button data-return>${icon(ArrowLeft)} Edit course</button><h3 data-count></h3></div>
           <p data-search-budget></p>
+          <div class="rrb-practice">
+            <button type="button" data-practise aria-pressed="false">Practise similar bends</button>
+            <p data-coach-match role="status"></p>
+          </div>
           <div data-route-list role="group" aria-label="Route choices"></div>
           <p data-summary aria-live="polite"></p><div data-proof></div>
         </section>
