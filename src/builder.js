@@ -1,3 +1,5 @@
+import { aerialControl } from './aerial-control.js'
+import { bundled, withAerial } from './geo/aerial.js'
 import { reverseRecipe } from './geo/pins.js'
 import { goalNames } from './graph/goals.js'
 import { compareRoutes } from './compare.js'
@@ -328,6 +330,17 @@ export function mountBuilder(root, onSelect) {
             <div><h3>Turns</h3><b></b></div><div><h3>Difficulty</h3><b></b></div>
           </div>
           <p data-match hidden></p>
+          <details class="rrb-aerial" data-aerial hidden>
+            <summary>Roadside imagery · 0.5 m</summary>
+            <p>IGN BD ORTHO · Tiles within 50 m of the route in the summit area. Scenery only.${bundled ? '' : ' The game host can see the tiles requested.'}</p>
+            <p data-aerial-info></p>
+            <label>Read limit <select data-aerial-limit>
+              <option value="64">64 KiB</option><option value="256">256 KiB</option>
+              <option value="768" selected>768 KiB</option>
+            </select></label>
+            <button data-aerial-toggle></button>
+            <p data-aerial-status role="status"></p>
+          </details>
           <section class="rrb-inspector" data-inspector aria-label="Section inspector"></section>
           <div class="rrb-evidence" data-evidence hidden>
             <h3>Turini · Local evidence</h3>
@@ -381,7 +394,7 @@ export function mountBuilder(root, onSelect) {
     vertices = [],
     drag,
     draft
-  let request, searchRequest, screen, profile, inspector
+  let request, searchRequest, screen, profile, inspector, stopAerial
 
   const goalButtons = [...el('goals').querySelectorAll('button')]
   const activeGoals = () =>
@@ -560,6 +573,8 @@ export function mountBuilder(root, onSelect) {
       el('build').hidden && el('save').hidden && el('choose').hidden && el('use-pins').hidden
   }
   function show(next) {
+    stopAerial?.()
+    el('aerial').open = false
     inspector?.close()
     inspector = null
     el('widen').hidden = true
@@ -849,6 +864,16 @@ export function mountBuilder(root, onSelect) {
   }
   function preview(resume = inspector?.state()) {
     inspector?.close()
+    stopAerial?.()
+    const current = draft
+    const locked = () => current !== draft || screen !== 'preview' || el('save').disabled
+    stopAerial = aerialControl(el('aerial'), draft, detail => {
+      if (locked()) return
+      const prior = inspector.state()
+      draft = withAerial(draft, detail)
+      profile = { ...profile, facts: draft.facts }
+      preview(prior)
+    }, locked)
     const { climb, turns } = profile
     el('storage').textContent =
       (storageEstimate(draft) / 1048576).toFixed(1) +
@@ -1165,6 +1190,7 @@ export function mountBuilder(root, onSelect) {
       inspectedAt: inspector.state().m,
     }
     const active = request.signal
+    stopAerial?.()
     el('reverse').disabled = el('save').disabled = true
     el('save').textContent = 'Saving…'
     try {
@@ -1172,6 +1198,7 @@ export function mountBuilder(root, onSelect) {
       if (!active.aborted && screen === 'preview' && draft.id === course.id) onSelect(saved)
     } catch (error) {
       if (active.aborted || lifetime.signal.aborted) return
+      preview()
       message(
         error.name === 'QuotaExceededError'
           ? 'Storage is full. Delete an unused saved course or free device storage, then retry. Previous saves are unchanged.'
@@ -1306,6 +1333,7 @@ export function mountBuilder(root, onSelect) {
     request?.abort()
     searchRequest?.abort()
     inspector?.close()
+    stopAerial?.()
     lifetime.abort()
     observer.disconnect()
     map.remove()

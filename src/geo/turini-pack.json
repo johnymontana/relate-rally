@@ -69,6 +69,23 @@
       "sha256": "f9254388be1bacb15e4e2bc6f4d99625d26ce435981d7b510fef040a9b6d64a9"
     },
     {
+      "id": "aerial",
+      "schema": 1,
+      "sources": [
+        "summitOrtho"
+      ],
+      "bounds": [
+        7.38,
+        43.975,
+        7.396,
+        43.982
+      ],
+      "bytes": 714941,
+      "decoded": 15728640,
+      "sha256": "aa329d7a437c48b56b4d8b03b3197feb010be57fa749f72ee95b8e374fa1851a",
+      "indexHash": "c12eceef921c16cf3ce84a07fff315868839435b54705551faf0aeba16ba2a85"
+    },
+    {
       "id": "summit",
       "schema": 1,
       "sources": [
@@ -108,6 +125,6 @@
     "© IGN · Licence Ouverte 2.0",
     "© OpenStreetMap contributors · ODbL 1.0 · provide the source database"
   ],
-  "creditsHash": "a04167ecf8ade0095448f0d422cb0f30dd280b63a818fefd05547e212864d24f",
-  "version": "turini-cae1b2ac6d6bc757"
+  "creditsHash": "0482483fd5bd5296c58c6ec45416063377b7dae00cba73122a95b6e12871aa21",
+  "version": "turini-6edde247b0d62eaf"
 }

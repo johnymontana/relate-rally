@@ -1016,3 +1016,42 @@
   width: 100%;
   min-width: 0;
 }
+
+.rrb-aerial {
+  background: #1d2426;
+  border: 1px solid #384446;
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 10px 0;
+  font-size: 14px;
+}
+.rrb-aerial summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #82ead3;
+}
+.rrb-aerial p {
+  line-height: 1.4;
+  color: #c2cbd2;
+  margin: 8px 0;
+}
+.rrb-aerial label:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.rrb-aerial select {
+  width: auto;
+  max-width: 60%;
+}
+.rrb-aerial button {
+  display: block;
+  width: 100%;
+  background: #293635;
+  color: #80f1d6;
+  font-weight: 700;
+  padding: 12px;
+  margin-top: 8px;
+}
+.rrb-aerial button:disabled { opacity: 0.55 }
+.rrb-aerial [role="status"]:empty { margin: 0 }

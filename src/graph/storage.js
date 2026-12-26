@@ -1,3 +1,4 @@
+import { withAerial } from '../geo/aerial.js'
 import { permitted, removeImagery } from '../geo/releases.js'
 import { validateFacts } from './facts.js'
 import { openDB } from 'idb'
@@ -37,9 +38,8 @@ function storage() {
   return dbPromise
 }
 
-async function encode(course) {
-  const { imagery } = course
-  if (!imagery?.canvas) return course
+async function encodeImage(imagery) {
+  if (!imagery?.canvas) return imagery
   const { canvas, ...metadata } = imagery
   const image = await new Promise((resolve, reject) =>
     canvas.toBlob(
@@ -48,15 +48,16 @@ async function encode(course) {
       0.9,
     ),
   )
-  return { ...course, imagery: { ...metadata, image } }
+  return { ...metadata, image }
 }
 
 export function storageEstimate(course) {
-  const { terrain, imagery } = course
+  const { terrain, imagery, aerial } = course
   return (
     (terrain?.data?.byteLength ?? 0) +
     (terrain?.tiles?.data?.byteLength ?? 0) +
     (terrain?.tiles?.table?.byteLength ?? 0) +
+    (aerial?.canvas ? aerial.canvas.width * aerial.canvas.height * 4 : (aerial?.image?.size ?? 0)) +
     (imagery?.canvas ? imagery.canvas.width * imagery.canvas.height * 4 : (imagery?.image?.size ?? 0))
   )
 }
@@ -64,7 +65,9 @@ export function storageEstimate(course) {
 // Encoding and hashing must complete before the first IDB write. Assets,
 // manifest and small catalog row then share one transaction and its rollback.
 async function prepare(input) {
-  const { manifest: old, ...course } = await encode(input)
+  const { manifest: old, ...course } = input
+  course.imagery = await encodeImage(input.imagery)
+  if (input.aerial) course.aerial = { ...(await encodeImage(input.aerial)) }
   course.frozen = await captureLine(course)
   const assets = {},
     chunks = new Map()
@@ -84,6 +87,7 @@ async function prepare(input) {
     separate('tiles', course.terrain?.tiles, 'data'),
     separate('index', course.terrain?.tiles, 'table'),
     separate('image', course.imagery, 'image'),
+    separate('aerial', course.aerial, 'image'),
   ])
   const manifest = await seal(course, Object.fromEntries(Object.entries(assets).sort()))
   return { payload: { ...course, manifest }, chunks }
@@ -167,6 +171,10 @@ export async function loadCourse(id) {
       const value = values[i]
       const [, type, sum] = key.split(':')
       if (!value || value.constructor.name !== type || (await digest(value, sum.split('-')[0])) !== sum) {
+        if (name === 'aerial') {
+          course.aerial = null
+          continue
+        }
         if (name === 'image') {
           course.imagery = null
           continue
@@ -174,30 +182,39 @@ export async function loadCourse(id) {
         throw new Error('Missing or damaged terrain asset.')
       }
       if (name === 'image') course.imagery.image = value
+      else if (name === 'aerial') course.aerial.image = value
       else if (name === 'grid') course.terrain.data = value
       else if (name === 'tiles') course.terrain.tiles.data = value
       else if (name === 'index') course.terrain.tiles.table = value
     }
   }
+  if (course.imagery?.image) course.imagery = await decodeImage(course.imagery)
+  if (course.aerial?.image) course.aerial = await decodeImage(course.aerial)
+  let result = course
   if (imageSource && (!course.imagery || !permitted(imageSource.id, 'cache')))
-    return withoutImage(course, imageSource)
-  if (course.imagery?.image) {
-    const { image, ...metadata } = course.imagery
-    const bitmap = await globalThis.createImageBitmap?.(image).catch(() => null)
-    if (!bitmap) return withoutImage(course, imageSource)
-    try {
-      const canvas = document.createElement('canvas')
-      canvas.width = bitmap.width
-      canvas.height = bitmap.height
-      canvas.getContext('2d').drawImage(bitmap, 0, 0)
-      course.imagery = { ...metadata, canvas }
-    } catch {
-      return withoutImage(course, imageSource)
-    } finally {
-      bitmap.close()
-    }
+    result = withoutImage(course, imageSource)
+  if (
+    course.facts?.ledger?.records.some((r) => r.asset === 'aerial') &&
+    (!result.imagery || !course.aerial || !permitted('summitOrtho', 'cache'))
+  )
+    result = withAerial(result, null)
+  return result
+}
+
+async function decodeImage({ image, ...metadata }) {
+  const bitmap = await globalThis.createImageBitmap?.(image).catch(() => null)
+  if (!bitmap) return null
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    canvas.getContext('2d').drawImage(bitmap, 0, 0)
+    return { ...metadata, canvas }
+  } catch {
+    return null
+  } finally {
+    bitmap.close()
   }
-  return course
 }
 
 export async function listCourses() {

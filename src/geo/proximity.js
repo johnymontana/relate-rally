@@ -70,11 +70,12 @@ export async function refineBuildings(pilot, geo, buildings, signal, join = runJ
       bounds: pilot.bounds,
       coverZones: pilot.coverZones,
     })
-    const { rows, prepared, ...spatial } = Array.isArray(result) ? { rows: result } : result
+    const { rows, prepared, aerialTiles, ...spatial } = Array.isArray(result) ? { rows: result } : result
     signal.throwIfAborted()
     return {
       ...pilot,
       spatial,
+      ...(aerialTiles?.length && { aerialTiles }),
       proximity: 'footprint',
       buildings: associate(prepared ?? buildings, pilot.sections.length, rows),
     }

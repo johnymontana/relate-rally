@@ -1,3 +1,4 @@
+import { checkAerial } from './aerial.mjs'
 import { trackChecks } from './tracks.mjs'
 import { pinChecks } from './pins.mjs'
 import { checkClearance } from './widths.mjs'
@@ -235,6 +236,7 @@ try {
   assert.equal(engineLoads, 2 * perPage)
   assert.equal(spatialLoads, perPage)
   const joins = spatialLoads
+  await checkAerial(page)
   await page.tap('[data-pace-hint]')
   assert.match(await page.innerText('[data-turn]'), /Steep climb · (Left|Right)/)
   await page.locator('[data-scrub]').fill('850')
@@ -279,6 +281,7 @@ try {
   assert.match(await page.innerText('[data-summit]'), /12 m from centreline/)
   await page.tap('[data-ledger] summary')
   assert.match(await page.innerText('[data-ledger]'), /CDLA Permissive 2.0/)
+  assert.match(await page.innerText('[data-ledger]'), /Roadside image/)
   assert.match(await page.innerText('[data-ledger]'), /2026-12-16.0/)
   await page.tap('#dismiss')
   await page.tap('#start')
