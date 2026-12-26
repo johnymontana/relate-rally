@@ -218,6 +218,24 @@ async function decodeImage({ image, ...metadata }) {
   }
 }
 
+// Read only the current revision and its saved line. Practice does not need
+// sample grids, image blobs, old revisions or the personal record store.
+export async function practiceCourses(id) {
+  const db = await storage()
+  if (id === undefined) {
+    const rows = await db.getAll('catalog')
+    return rows
+      .filter((r) => r.comparison && r.comparison !== r.id)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 12)
+      .map(({ id, comparison }) => ({ id, comparison }))
+  }
+  const course = await db.get('courses', id)
+  if (!course?.manifest || !course.frozen) return null
+  await verify(course)
+  return course
+}
+
 export async function listCourses() {
   const catalog = await (await storage()).getAll('catalog')
   catalog.sort((a, b) => b.updatedAt - a.updatedAt)

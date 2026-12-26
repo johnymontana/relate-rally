@@ -1,3 +1,4 @@
+import { practiceChecks } from "./practice.mjs"
 import { infrastructureChecks } from './infrastructure.mjs'
 import { crossingChecks } from './crossings.mjs'
 import { fitChecks } from './fit.mjs'
@@ -306,6 +307,8 @@ try {
   await fitChecks(page)
   await crossingChecks(page)
   await infrastructureChecks(page)
+  await practiceChecks(page)
+  console.log("Opt-in practice, no uploads and clearing coaching passed.")
   console.log("Camp infrastructure, reverse and offline projection passed.")
   console.log("Moulinet bridge, tunnel, return and reload passed.")
   console.log('Adaptive elevation comparison, reverse and saved profile passed.')

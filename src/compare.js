@@ -1,3 +1,4 @@
+import { practiceControl } from './practice-control.js'
 import { goalLabel } from './goal-labels.js'
 import L from 'leaflet'
 import { distance as metres } from './geo/presets.js'
@@ -202,12 +203,15 @@ export function compareRoutes(panel, overlay, fit, options, signal) {
       })
       layers[i].bringToFront()
       showGoals(i)
+      practice.highlight(i)
       info.textContent = explanation(options[i])
       confirm.textContent = 'Build route ' + label(i)
     }
     buttons.forEach((button, i) => (button.onclick = () => choose(i)))
+    const practice = practiceControl(panel, options, choose, highlights, signal)
     choose(0)
     function close(result) {
+      practice.close()
       signal.removeEventListener('abort', abort)
       confirm.onclick = null
       cards.replaceChildren()
