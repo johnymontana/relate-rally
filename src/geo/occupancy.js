@@ -88,6 +88,18 @@ export function occupancy(road, geo) {
   }
   // Follow both edges through asymmetric tapers. Use the same strip rows
   // as the mesh, including changes inside a single sample.
+  for (const s of pack?.structures ?? []) {
+    if (s.kind !== 'bridge' && s.kind !== 'tunnel') continue
+    const count = Math.ceil((s.end - s.start) / 1.5)
+    for (let i = 0; i < count; i++) {
+      const m = s.start + ((s.end - s.start) * i) / count
+      const a = road.at(m),
+        b = road.at(s.start + ((s.end - s.start) * (i + 1)) / count)
+      const segment = [pair(a), pair(b)]
+      const radius = Math.max(a.left, a.right, b.left, b.right) + Math.max(a.shoulder, b.shoulder) + 1.45
+      add({ id: s.id, kind: 'structure', segment, radius, level: 0 }, segment, radius)
+    }
+  }
   let previous
   for (const p of trackRows(road)) {
     const sides = [pair(lateralPoint(p, -p.left)), pair(lateralPoint(p, p.right))]
@@ -170,7 +182,7 @@ export function trackRows(road) {
     distances.add(start)
     distances.add(end)
   }
-  const decks = road.geography?.crossings ?? []
+  const decks = deckSpans(road)
   for (const { start, end } of decks) {
     distances.add(start)
     distances.add(end)
@@ -178,4 +190,13 @@ export function trackRows(road) {
   return [...distances]
     .sort((a, b) => a - b)
     .map((m) => ({ ...road.at(m), m, deck: decks.some((c) => m > c.start && m <= c.end) }))
+}
+
+export function deckSpans(road) {
+  return [
+    ...(road.geography?.crossings ?? []),
+    ...(road.geography?.structures ?? []).filter(
+      (s) => s.kind === 'bridge' && !s.lower?.startsWith('TRON_EAU'),
+    ),
+  ]
 }

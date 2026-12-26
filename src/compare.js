@@ -104,13 +104,13 @@ export function compareRoutes(panel, overlay, fit, options, signal) {
       (options[0].lockedMetres
         ? distance(options[0].lockedMetres) + ' locked on every route, included in shared distance. '
         : '') +
-      (options[0].fit
+      (options.some(o => o.fit || o.structureMetrics)
         ? 'Fitted distances and climbs are shown where available. Order and scores use the original search.'
         : 'Planning distances are approximate. Lower cost is a closer match.')
     cards.innerHTML = options
       .map((o, i) => {
         const { match: m } = o
-        const fit = o.fit?.metrics
+        const fit = o.structureMetrics ?? o.fit?.metrics
         const shared = options
           .map((other, j) =>
             j === i

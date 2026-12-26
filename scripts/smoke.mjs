@@ -1,3 +1,4 @@
+import { crossingChecks } from './crossings.mjs'
 import { fitChecks } from './fit.mjs'
 import { checkAerial } from './aerial.mjs'
 import { trackChecks } from './tracks.mjs'
@@ -302,6 +303,8 @@ try {
   await page.reload()
   await trackChecks(page)
   await fitChecks(page)
+  await crossingChecks(page)
+  console.log("Moulinet bridge, tunnel, return and reload passed.")
   console.log('Adaptive elevation comparison, reverse and saved profile passed.')
   console.log('Private GPX trim, review, no upload, sanitized save and race passed.')
   console.log('Pin placement, ordered locks, conflict, edit cancellation and offline pin reload passed.')

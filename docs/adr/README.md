@@ -48,6 +48,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0040](ADR/0040.md) | Geography | Evaluate one complete road provider per network |
 | [0041](ADR/0041.md) | Geography | Keep source matches separate from reviewed measurements |
 | [0042](ADR/0042.md) | Terrain | Fit and freeze optional finalist elevations in the original road frame |
+| [0043](ADR/0043.md) | Terrain | Control crossing grades by source interval before freezing the race line |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 
