@@ -1,3 +1,4 @@
+import { imageProfile, imageQuality } from './registration.js'
 import { checkedBlob } from './region.js'
 import { distance, presets, turiniBounds } from './presets.js'
 import { decodeTurini, sampleHeight } from './terrain.js'
@@ -11,9 +12,13 @@ export async function raster(url, bounds, source, signal, layer) {
   const canvas = document.createElement('canvas')
   canvas.width = image.width
   canvas.height = image.height
-  canvas.getContext('2d').drawImage(image, 0, 0)
-  image.close()
-  return { bounds, source, canvas }
+  try {
+    canvas.getContext('2d').drawImage(image, 0, 0)
+  } finally {
+    image.close()
+  }
+  if (imageQuality(canvas) !== 'usable') throw Error('Insufficient usable imagery')
+  return { bounds, source, canvas, profile: imageProfile(source, bounds, canvas) }
 }
 
 let local

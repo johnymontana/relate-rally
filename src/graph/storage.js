@@ -1,3 +1,4 @@
+import { registered } from '../geo/registration.js'
 import { withAerial } from '../geo/aerial.js'
 import { permitted, removeImagery } from '../geo/releases.js'
 import { validateFacts } from './facts.js'
@@ -195,7 +196,7 @@ export async function loadCourse(id) {
     result = withoutImage(course, imageSource)
   if (
     course.facts?.ledger?.records.some((r) => r.asset === 'aerial') &&
-    (!result.imagery || !course.aerial || !permitted('summitOrtho', 'cache'))
+    (!result.imagery || !registered(course.aerial) || !permitted('summitOrtho', 'cache'))
   )
     result = withAerial(result, null)
   return result

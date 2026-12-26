@@ -1,3 +1,4 @@
+import { registered, imageQuality, controls } from './registration.js'
 import aerial from './aerial-index.json' with { type: 'json' }
 import { permitted, registry } from './releases.js'
 import { pinned } from './region.js'
@@ -202,13 +203,16 @@ export async function loadAerial(plan, options) {
     const image = await createImageBitmap(data.get(id))
     try {
       if (image.width !== tile || image.height !== tile) throw Error(failure)
+      if (imageQuality(image) !== 'usable') throw Error(failure)
       ctx.drawImage(image, (x - left) * tile, (y - top) * tile)
     } finally {
       image.close()
     }
   }
   options.signal.throwIfAborted()
-  return { canvas, bounds, release: sha256, ids: plan.tiles.map((t) => t.id) }
+  const detail = { canvas, bounds, release: sha256, ids: plan.tiles.map((t) => t.id) }
+  if (!registered(detail)) throw Error('Unverified image registration. Keeping the standard view.')
+  return detail
 }
 
 export function withAerial(course, detail) {
@@ -222,7 +226,13 @@ export function withAerial(course, detail) {
       asset: 'aerial',
       field: 'Roadside image',
       digest: detail.release,
-      method: detail.ids.length + ' corridor tiles · pack ' + detail.release.slice(0, 12),
+      method:
+        detail.ids.length +
+        ' corridor tiles · pack ' +
+        detail.release.slice(0, 12) +
+        ' · six summit controls · max offset ' +
+        Math.max(...controls().map((c) => c.metres)).toFixed(2) +
+        ' m',
       confidence: 'mapped',
     })
   }

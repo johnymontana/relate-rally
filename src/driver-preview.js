@@ -16,7 +16,7 @@ export async function driverPreview(host, profile, course, signal) {
   }
   signal.addEventListener('abort', close, { once: true })
   try {
-    camera.far = 380
+    camera.far = 475
     camera.fov = 70
     camera.updateProjectionMatrix()
     const show = await world(scene, road, geo, course, signal)

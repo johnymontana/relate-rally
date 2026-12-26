@@ -32,6 +32,8 @@ The field ledger indexes input IDs, releases and affected assets. Width, surface
 
 ## Roadside imagery
 
+[Proposed ADR 0045](adr/ADR/0045.md) checks the crop and suppresses image color under mapped geometry. See the [landmark offsets, fallback rules and texture costs](terrain-color.md).
+
 [Proposed ADR 0039](adr/ADR/0039.md) adds optional tiles over the summit. The IGN BD ORTHO WMS response uses CRS84 with longitude first. On 26 December 2026 we requested [this 2560 × 1536 JPEG](https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=CRS:84&BBOX=7.380,43.975,7.396,43.982&WIDTH=2560&HEIGHT=1536&FORMAT=image/jpeg). Approximately 0.5 m describes the requested sample spacing. Capture date and native resolution are unknown. Apply the IGN Open Licence and attribution in the [credits](../public/geo/credits.html).
 
 Save the reviewed response outside the repo. Run `node scripts/pack-aerial.mjs /path/to/response.jpg` with GDAL 3.10.3, then `node scripts/region.mjs --write` if updating the manifest. The offline cutter rejects changed source bytes. Review any new source, encoder, bounds, digests and permissions together. Normal builds use the checked-in binary and index and need no GDAL.

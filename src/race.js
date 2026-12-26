@@ -171,7 +171,7 @@ export async function race(view, course, back, loading) {
   screenRoot.className = 'racing'
   view.append(screenRoot)
   const { scene, camera, renderer, close, software } = screen(screenRoot)
-  camera.far = low() ? 375 : 665
+  camera.far = low() ? 475 : 775
   let model, sound, environment
   try {
     ;[model, environment] = await Promise.all([vehicle(prefs.livery), world(scene, road, geo, course)])

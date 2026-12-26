@@ -69,12 +69,12 @@ export async function highResolution(bounds, signal) {
   const size = dimensions(bounds, 1, 1536)
   const { width, height } = size
   let data, source
-  if (inRegion(bounds, france)) {
+  if (inRegion(bounds, france) && eligible('IGN LiDAR HD')) {
     const layer = 'IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.WGS84G'
     const buffer = await fetchBytes(ign(bounds, size, layer, 'image/x-bil;bits=32'), signal)
     data = new Float32Array(buffer)
     source = 'IGN LiDAR HD'
-  } else if (inRegion(bounds, usa)) {
+  } else if (inRegion(bounds, usa) && eligible('USGS 3DEP')) {
     const params = new URLSearchParams({
       bbox: bounds.join(','), size: [width, height].join(','), bboxSR: 4326, imageSR: 4326,
       pixelType: 'F32', format: 'tiff', f: 'image', compression: 'none', adjustAspectRatio: false,
@@ -89,27 +89,62 @@ export async function highResolution(bounds, signal) {
   return { bounds, ...size, data, source }
 }
 
-export async function imagery(bounds, signal) {
-  const allowed = (id) => ['lookup', 'cache', 'derive'].every((op) => permitted(id, op))
-  if (inRegion(bounds, france) && allowed('IGN BD ORTHO')) {
-    const url = ign(bounds, dimensions(bounds, 1, 2048), 'ORTHOIMAGERY.ORTHOPHOTOS', 'image/jpeg')
-    const image = await raster(url, bounds, 'IGN BD ORTHO', signal).catch(() => null)
-    if (image) {
-      // Some areas outside the French border return a uniform blank JPEG.
-      const { canvas } = image
-      const context = canvas.getContext('2d')
-      const pixel = context.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data
-      if (pixel[0] !== pixel[1] || pixel[1] !== pixel[2]) return image
-    }
+const sentinel = 'EOxCloudless · Sentinel-2 (2017)'
+function eligible(id, access = permitted) {
+  return ['lookup', 'cache', 'derive'].every((op) => access(id, op))
+}
+
+// Do not promote a coarser or unreviewed product because the requested
+// output dimensions happen to be small. The year is part of the license.
+export function imageSources(bounds, access = permitted) {
+  const candidates = []
+  if (inRegion(bounds, france) && eligible('IGN BD ORTHO', access))
+    candidates.push({
+      id: 'IGN BD ORTHO',
+      layer: 'ORTHOIMAGERY.ORTHOPHOTOS',
+      capture: null,
+      native: null,
+      pitch: 1,
+      max: 2048,
+    })
+  if (eligible(sentinel, access))
+    candidates.push({
+      id: sentinel,
+      layer: 's2cloudless-2017',
+      capture: '2017',
+      native: 10,
+      pitch: 10,
+      max: 1536,
+    })
+  return candidates
+}
+
+export async function imagery(bounds, signal, read = raster) {
+  for (const product of imageSources(bounds)) {
+    signal?.throwIfAborted()
+    const size = dimensions(bounds, product.pitch, product.max)
+    const url =
+      product.id !== sentinel
+        ? ign(bounds, size, product.layer, 'image/jpeg')
+        : 'https://tiles.maps.eox.at/wms?' +
+          new URLSearchParams({
+            SERVICE: 'WMS',
+            VERSION: '1.1.1',
+            REQUEST: 'GetMap',
+            LAYERS: product.layer,
+            STYLES: '',
+            SRS: 'EPSG:4326',
+            BBOX: bounds.join(','),
+            WIDTH: size.width,
+            HEIGHT: size.height,
+            FORMAT: 'image/jpeg',
+          })
+    const result = await read(url, bounds, product.id, signal).catch(() => null)
+    signal?.throwIfAborted()
+    if (result?.canvas?.width === size.width && result.canvas.height === size.height)
+      return { ...result, profile: { ...result.profile, capture: product.capture, native: product.native } }
   }
-  if (!allowed('EOxCloudless · Sentinel-2 (2017)')) return null
-  const size = dimensions(bounds, 10, 1536)
-  const url = 'https://tiles.maps.eox.at/wms?' + new URLSearchParams({
-    SERVICE: 'WMS', VERSION: '1.1.1', REQUEST: 'GetMap', LAYERS: 's2cloudless-2017',
-    STYLES: '', SRS: 'EPSG:4326', BBOX: bounds.join(','),
-    WIDTH: size.width, HEIGHT: size.height, FORMAT: 'image/jpeg',
-  })
-  return raster(url, bounds, 'EOxCloudless · Sentinel-2 (2017)', signal)
+  return null
 }
 
 // Terrarium tiles use Web Mercator. Convert back to a regular lon/lat grid
