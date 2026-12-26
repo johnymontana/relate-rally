@@ -104,10 +104,13 @@ export function compareRoutes(panel, overlay, fit, options, signal) {
       (options[0].lockedMetres
         ? distance(options[0].lockedMetres) + ' locked on every route, included in shared distance. '
         : '') +
-      'Planning distances are approximate. Lower cost is a closer match.'
+      (options[0].fit
+        ? 'Fitted distances and climbs are shown where available. Order and scores use the original search.'
+        : 'Planning distances are approximate. Lower cost is a closer match.')
     cards.innerHTML = options
       .map((o, i) => {
         const { match: m } = o
+        const fit = o.fit?.metrics
         const shared = options
           .map((other, j) =>
             j === i
@@ -123,7 +126,7 @@ export function compareRoutes(panel, overlay, fit, options, signal) {
           '"><strong>' +
           label(i) +
           ' · ' +
-          distance(o.length) +
+          distance(fit?.length ?? o.length) +
           ' · ' +
           esc(m.elevation) +
           '</strong>' +
@@ -135,9 +138,22 @@ export function compareRoutes(panel, overlay, fit, options, signal) {
           '<span>' +
           esc(surfaceSummary(m.surfaces)) +
           ' · ' +
-          distance(m.climb) +
+          distance(fit?.climb ?? m.climb) +
           ' climb</span>' +
-          chart(o.route) +
+          (fit
+            ? '<span>Fitted · ' + fit.turns + ' bends</span>'
+            : o.fit
+              ? '<span>Standard elevation</span>'
+              : '') +
+          chart(
+            fit
+              ? o.frozen.points.map((p) => [
+                  o.frozen.lon + p.x / o.frozen.sx,
+                  o.frozen.lat - p.z / o.frozen.sz,
+                  o.frozen.alt + p.y,
+                ])
+              : o.route,
+          ) +
           (shared.length ? '<span>Shared · ' + shared.join(' · ') + '</span>' : '') +
           '</button>'
         )

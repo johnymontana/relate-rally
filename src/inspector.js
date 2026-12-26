@@ -189,9 +189,10 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
   set(
     'elevation',
     source('grade') +
-      ' · native resolution unknown · ' +
+      (dem.nativeResolution ? ' · native resolution ' + unit(dem.nativeResolution) + ' · ' : ' · native resolution unknown · ') +
       (dem.resolution ? unit(dem.resolution) + ' grid' : 'grid unknown') +
-      (dem.backgroundResolution ? ' · ' + unit(dem.backgroundResolution) + ' background grid' : ''),
+      (dem.backgroundResolution ? ' · ' + unit(dem.backgroundResolution) + ' background grid' : '') +
+      (course.fit?.metrics ? ' · absolute datum and vertical error unknown' : ''),
   )
   const name = (id) => landmarks.find((p) => p.id === id)?.name ?? id
   const overlay = L.layerGroup().addTo(map)

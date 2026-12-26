@@ -61,3 +61,7 @@ Under [proposed ADR 0039](../../docs/adr/ADR/0039.md), the M70 worker uses `stor
 ### Source correspondence
 
 [Proposed ADR 0041](../../docs/adr/ADR/0041.md) separates candidate geometry from reviewed transfer decisions. See [road and footprint controls](../../docs/source-matching.md) for local GIS export, version checks and M70 width evidence in the inspector.
+
+### Finalist elevations
+
+[Proposed ADR 0042](../../docs/adr/ADR/0042.md) optionally samples fine Turini ground in a separate worker after routing. The [measurement protocol](../../docs/terrain-fit.md) covers datum compatibility, sample limits, gaps and fitting errors.

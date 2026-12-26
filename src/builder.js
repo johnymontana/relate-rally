@@ -286,6 +286,7 @@ export function mountBuilder(root, onSelect) {
             <div class="rrb-pilot">
               <button data-approach title="Choose the M70 approach area and climb preferences">Try M70 ascent ${icon(ChevronRight)}</button>
               <button data-pilot aria-pressed="false">Summit detail · Off</button>
+              <button data-fit-toggle aria-pressed="false" title="Fit the driving line to fine Turini ground samples. This may change grades and times.">Fit Turini elevation · Off</button>
             </div>
             <div class="rrb-pin-actions"><button data-pins>Set route pins</button><button data-drop-pins hidden>Clear</button></div>
             <button data-import-drive>Import GPX or GeoJSON</button>
@@ -330,6 +331,7 @@ export function mountBuilder(root, onSelect) {
             <div><h3>Turns</h3><b></b></div><div><h3>Difficulty</h3><b></b></div>
           </div>
           <p data-match hidden></p>
+          <p data-fit-status hidden></p>
           <details class="rrb-aerial" data-aerial hidden>
             <summary>Roadside imagery · 0.5 m</summary>
             <p>IGN BD ORTHO · Tiles within 50 m of the route in the summit area. Scenery only.${bundled ? '' : ' The game host can see the tiles requested.'}</p>
@@ -517,6 +519,12 @@ export function mountBuilder(root, onSelect) {
   function togglePilot(enabled) {
     el('pilot').setAttribute('aria-pressed', String(enabled))
     el('pilot').textContent = 'Summit detail · ' + (enabled ? 'On' : 'Off')
+  }
+  el('fit-toggle').onclick = () => {
+    const button = el('fit-toggle')
+    const active = button.getAttribute('aria-pressed') !== 'true'
+    button.setAttribute('aria-pressed', String(active))
+    button.textContent = 'Fit Turini elevation · ' + (active ? 'On' : 'Off')
   }
   el('pilot').onclick = () => togglePilot(el('pilot').getAttribute('aria-pressed') !== 'true')
   el('approach').onclick = () => {
@@ -875,6 +883,13 @@ export function mountBuilder(root, onSelect) {
       preview(prior)
     }, locked)
     const { climb, turns } = profile
+    el('fit-status').hidden = !draft.fit
+    if (draft.fit) {
+      const { reason, ranges, metrics } = draft.fit
+      el('fit-status').textContent = reason || 'Elevation fitted · ' + metrics.turns + ' bends · ' +
+        (100 * metrics.maxGrade).toFixed(1) + '% peak grade' +
+        (ranges.some(r => r.method !== 'ground') ? ' · gaps use standard or interpolated heights' : '')
+    }
     el('storage').textContent =
       (storageEstimate(draft) / 1048576).toFixed(1) +
       ' MiB of map data before compression and reuse. Saves stay on this device.'
@@ -1091,10 +1106,18 @@ export function mountBuilder(root, onSelect) {
         pinWays: pins?.ways,
       })
       if (signal.aborted) return
-      let data = primary
+      const options = [primary, ...(alternatives ?? []).map((route) => ({ ...primary, ...route }))]
+      if (el('fit-toggle').getAttribute('aria-pressed') === 'true') {
+        const { refineOption } = await import('./geo/refinement.js')
+        for (let i = 0; i < options.length; i++) {
+          onProgress('Fitting elevations · ' + (i + 1) + ' of ' + options.length)
+          options[i] = await refineOption(options[i], signal)
+          if (signal.aborted) return
+        }
+      }
+      let data = options[0]
       if (alternatives) {
         show('comparison')
-        const options = [primary, ...alternatives.map((route) => ({ ...primary, ...route }))]
         data = await compareRoutes($('.rrb-panel'), overlay, fit, options, signal)
         if (!data || signal.aborted) return
         show('progress')
@@ -1107,6 +1130,10 @@ export function mountBuilder(root, onSelect) {
       await preloadGraph()
       if (signal.aborted) return
       const geo = courseGeo(data)
+      if (data.fitIndices) {
+        geo.sampleIndices = data.fitIndices
+        delete data.fitIndices
+      }
       calibrate(data, geo)
       const requested = el('pilot').getAttribute('aria-pressed') === 'true'
       let pilot =

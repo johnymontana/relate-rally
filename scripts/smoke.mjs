@@ -1,3 +1,4 @@
+import { fitChecks } from './fit.mjs'
 import { checkAerial } from './aerial.mjs'
 import { trackChecks } from './tracks.mjs'
 import { pinChecks } from './pins.mjs'
@@ -300,6 +301,8 @@ try {
   await pinChecks(page)
   await page.reload()
   await trackChecks(page)
+  await fitChecks(page)
+  console.log('Adaptive elevation comparison, reverse and saved profile passed.')
   console.log('Private GPX trim, review, no upload, sanitized save and race passed.')
   console.log('Pin placement, ordered locks, conflict, edit cancellation and offline pin reload passed.')
   console.log(
