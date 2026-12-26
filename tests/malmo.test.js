@@ -19,7 +19,7 @@ test('Malmö is the offline default from Skeppsbron to Lilla Varvsgatan', () => 
   assert.equal(stage.id, 'malmo')
   assert.deepEqual(
     presets.map((p) => p.id),
-    ['malmo', 'turini', 'argent', 'mairis', 'moulinet'],
+    ['malmo', 'pikes', 'turini', 'argent', 'mairis', 'moulinet'],
   )
   assert.deepEqual(stage.route[0], [12.9995049, 55.6077819, 0])
   assert.deepEqual(stage.route.at(-1), [12.9770628, 55.6130858, 0])

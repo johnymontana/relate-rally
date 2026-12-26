@@ -92,6 +92,10 @@ export async function defaultStage(id = presets[0].id) {
     }
     return { ...preset, terrain, route: drape(preset.route, terrain), roadSource: '© OpenStreetMap contributors' }
   }
+  if (id === 'pikes') {
+    const { pikesTerrain, route } = await import('./pikes.js')
+    return { ...preset, route, terrain: await pikesTerrain(), roadSource: '© OpenStreetMap contributors' }
+  }
   const data = await localTerrain()
   return { ...preset, ...data, route: drape(preset.route, data.terrain), roadSource: 'OpenStreetMap' }
 }

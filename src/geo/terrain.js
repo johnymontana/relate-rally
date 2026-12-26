@@ -16,7 +16,7 @@ function bilinear(data, width, height, u, v) {
 function fineSample(t, i, j, fallback) {
   const b = t.size
   const offset = t.table[Math.floor(j / b) * (t.width / b) + Math.floor(i / b)]
-  return offset >= 0 ? t.data[offset + (j % b) * b + i % b] / 20 : fallback
+  return offset >= 0 ? t.data[offset + (j % b) * b + i % b] / (t.unitsPerMeter ?? 20) : fallback
 }
 
 export function sampleHeight(terrain, lon, lat) {
@@ -48,7 +48,13 @@ function unpack(array, width, height) {
   return array
 }
 
-export async function decodeTurini(blob) {
+export function decodeTurini(blob) {
+  return decodeTerrain(blob, {
+    bounds: turiniBounds, source: 'IGN LiDAR HD', resolution: 1, backgroundResolution: 10,
+  })
+}
+
+export async function decodeTerrain(blob, metadata, unitsPerMeter = 20) {
   const stream = blob.stream().pipeThrough(new DecompressionStream('gzip'))
   const buffer = await new Response(stream).arrayBuffer()
   const [w, h, size] = new Uint16Array(buffer, 0, 3)
@@ -63,9 +69,8 @@ export async function decodeTurini(blob) {
   const low = new Uint16Array(buffer, present.length + 6, width * height)
   const high = new Uint16Array(buffer, low.byteOffset + low.byteLength, offset)
   return {
-    bounds: turiniBounds, width, height,
-    data: Float32Array.from(unpack(low, width, height), n => n / 20),
-    tiles: { width: w, height: h, size, table, data: unpack(high, size, size) },
-    source: 'IGN LiDAR HD', resolution: 1, backgroundResolution: 10,
+    ...metadata, width, height,
+    data: Float32Array.from(unpack(low, width, height), n => n / unitsPerMeter),
+    tiles: { width: w, height: h, size, table, data: unpack(high, size, size), unitsPerMeter },
   }
 }

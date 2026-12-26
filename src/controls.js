@@ -1,4 +1,5 @@
 import { steer } from './pad-model.js'
+import { cars } from './cars.js'
 
 export const profiles = {
   beginner: { assist: 'strong', abs: true, tc: true, counter: true, manual: false },
@@ -47,7 +48,7 @@ const choices = {
   units: ['km', 'mi'],
   camera: [0, 1, 2],
   quality: ['low', 'auto', 'high'],
-  livery: [0, 1, 2],
+  livery: cars.map((_, index) => index),
 }
 
 export function profileFor(settings) {

@@ -2,11 +2,11 @@
 
 [Play Relate Rally](https://relate-rally.vercel.app/)
 
-A single-player browser rally game. Race a time trial on Malmö’s waterfront or in the French Alps or make a stage from a map selection. Three.js renders the race, Blender supplies the cars, and Relate runs Cypher locally in WebAssembly. All course generation, simulation and storage run on the player's device.
+A single-player browser rally game. Race along Malmö’s waterfront, climb Pikes Peak in winter, drive the French Alps or make a stage from a map selection. Three.js renders the race, Blender supplies the cars, and Relate runs Cypher locally in WebAssembly. All course generation, simulation and storage run on the player's device.
 
 ## Run
 
-Use a current WebGL 2 browser with hardware acceleration, WebAssembly, DecompressionStream and IndexedDB. The standalone build includes Malmö Harbour, four Turini stages and about 114 km of roads for custom routes. Open `Relate-Rally.html` in a browser that permits local pages to run JavaScript. If your browser restricts local files or storage, use a static server. For phones and tablets, serving the game at an HTTPS origin gives consistent access to browser storage and online maps.
+Use a current WebGL 2 browser with hardware acceleration, WebAssembly, DecompressionStream and IndexedDB. The standalone build includes Malmö Harbour, Pikes Peak, four Turini stages and about 114 km of roads for custom routes. Open `Relate-Rally.html` in a browser that permits local pages to run JavaScript. If your browser restricts local files or storage, use a static server. For phones and tablets, serving the game at an HTTPS origin gives consistent access to browser storage and online maps.
 
 For development use Node.js 22.12 or newer with npm.
 
@@ -15,7 +15,7 @@ npm ci
 npm run dev -- --host 0.0.0.0 --port 3000
 ```
 
-Open the URL printed by Vite. On the same network a phone or tablet can use the host's LAN address and port. For a production build, run `npm run build` and serve the contents of `dist/` at the root of a static site. Serve .wasm files as application/wasm. The .dem file is a binary data pack. Leave its internal gzip stream intact. No database service, login, API key or application server is required.
+Open the URL printed by Vite. On the same network a phone or tablet can use the host's LAN address and port. For a production build, run `npm run build` and serve the contents of `dist/` at the root of a static site. Serve .wasm files as application/wasm. The .dem files are binary data packs. Leave their internal gzip streams intact. No database service, login, API key or application server is required.
 
 Run `npm run portable` to generate a self-contained `dist/Relate-Rally.html`. Run this after the regular build, which empties dist. A standalone file embeds all race assets and uses more startup memory. The web build loads assets on demand.
 
@@ -30,6 +30,8 @@ In the Vercel project, track `vercel-production` under **Settings → Environmen
 ## Play
 
 **Quick Race** starts on [Malmö Harbour](docs/malmo.md) in Sweden. Leave Malmö Centralstation, turn onto Neptunigatan, pass the Neo4j office in Story Hotel and cross Klaffbron on the way to Turning Torso. Pick another stage using the cards or arrow keys. Open the map button beside Start Race to see the route, elevation change, personal best and source credits. Green marks the start and red marks the finish.
+
+**Pikes Peak** is the second stage. Choose **#46 R1 Arctic** in the Garage or open the Pikes Peak map and select **Equip #46**. The studded tyres give better grip on snow and ice, with gentler acceleration in low gears and a 45/55 front/rear drive split. Any car can enter. Blue sections on the map mark ice. Brake on packed snow before the surface changes, then ease onto the throttle as you straighten the car.
 
 **Course Builder** accepts a submitted place name, a drawn box or a polygon. Drag a box or tap opposite corners. For a polygon, tap vertices and choose Finish. Set any combination of the four preferences and choose **Generate course**.
 
@@ -60,7 +62,7 @@ The [Course Builder roadmap](docs/course-builder.md) tracks the next steps. [Pro
 
 Name the course and select **Save & select**. From **Saved**, choose **Inspect** to revisit your position and save an independent copy. Custom courses and best times are local to the current browser and origin. Clearing site storage removes them. Courses can be removed under Saved.
 
-**Garage** lets you rotate the car and zoom with a pinch or scroll. Choose Works **Shortest Path**, Alpine **Spanning Tree** or Tarmac **Euler Circuit**. The fictional Relate and Neo4j liveries highlight each graph on the hood. The choice carries into the next race. The three variants share one chassis with different suspension heights, tires, bodywork, mass and surface grip. The fixed main-menu illustration is separate from the rendered race.
+**Garage** lets you rotate the car and zoom with a pinch or scroll. Choose Works **Shortest Path**, Alpine **Spanning Tree**, Tarmac **Euler Circuit** or Arctic **Snowflake Graph**. The fictional Relate and Neo4j liveries highlight each graph on the hood. The choice carries into the next race. The four variants share one chassis with different suspension heights, tires, bodywork, mass and surface grip. The fixed main-menu illustration is separate from the rendered race.
 
 ## Driving
 
@@ -116,11 +118,12 @@ Coaching is off by default. [Relate analyses the run](src/graph/README.md#option
 ## Data and simulation limits
 
 - Malmö Harbour uses [OpenStreetMap](public/malmo/credits.html) streets and waterfront geometry. The 2.29 km route is a fictional closed event including a transit-only bridge. Race width, flat elevation, architecture and event signs are estimates. [Proposed ADR 0053](docs/adr/ADR/0053.md) describes the offline stage and Blender landmarks.
+- [Pikes Peak](docs/pikes-data.md) follows the uphill highway through Glen Cove to the summit using [OpenStreetMap and USGS 3DEP](public/pikes/credits.html). The game measures 19.75 km and a net climb of 1,436 m. The advertised hill climb is 19.99 km. The mapped timing positions, roadside architecture and winter conditions are estimates or artistic choices. [Proposed ADR 0054](docs/adr/ADR/0054.md) keeps these snow and ice patches fixed across runs and separate from mapped road materials.
 - Four stages use OpenStreetMap centerlines near Col de Turini. The pack includes IGN BD ORTHO imagery and IGN LiDAR HD elevation sampled on an approximately 1 m grid along the roads, with a 10 m background grid. Mesh detail varies with distance. The 3D road is smoothed and graded. Its length may differ slightly from the source polyline.
 - The builder accepts areas up to 15 km per side and looks for a connected stage 300 m to 8 km long. The browser searches a bounded sample of endpoint pairs on large graphs, so an exact match is not guaranteed. Very dense selections may need a smaller box. The race renders the chosen corridor. Surface and elevation estimates depend on the available data. Where surface tags are missing, the builder estimates them from road class and track grade and reports the estimated share.
 - For live builds the browser can use IGN in France, USGS 3DEP in the contiguous United States, global Mapzen terrain and Sentinel-2 imagery from EOX. Reported grid spacing describes the sampled output. Native survey resolution varies. Network failures can produce a labeled practice route, simulated elevation or no imagery. The interface shows the sources used.
 - Explicit searches can send a name to Nominatim. Street maps request OpenStreetMap tiles. A live build sends geographic extents to Overpass and the elevation and imagery providers. These public services have coverage and rate limits. Review their usage policies before a high-traffic deployment.
-- The 120 Hz simulation shares the grip available to each axle between braking, drive and cornering. It estimates weight transfer, tyre slip, wheelspin and lock. It approximates differential and suspension behaviour and groups the two wheels on each axle. The car is constrained to the stage corridor. Trees, rocks, barriers and race gates are generated scenery. The game uses dry conditions and exterior models with a hood view.
+- The 120 Hz simulation shares the grip available to each axle between braking, drive and cornering. It estimates weight transfer, tyre slip, wheelspin and lock. It approximates differential and suspension behaviour and groups the two wheels on each axle. The car is constrained to the stage corridor. Trees, rocks, barriers and race gates are generated scenery. Stages outside Pikes Peak use dry conditions. All cars support chase and hood cameras.
 - GPU performance varies, especially on older phones and software-rendered browsers. Low graphics removes dynamic shadows and reduces scenery. Auto can reduce rendering resolution when frames are slow.
 
 ## Code and checks
@@ -128,8 +131,8 @@ Coaching is off by default. [Relate analyses the run](src/graph/README.md#option
 - [Architecture decisions](docs/adr/README.md) explains why the game uses two Relate graphs, how course ranking works and which code each decision governs. Search the Markdown vault with the [agent guide](AGENTS.md) and run `node --test tests/adr.test.js` to check it. The Relate CLI is optional for game development.
 - [Graph and persistence](src/graph/README.md) covers the road network, Cypher routing and scoring, stage traversal, pace calls, splits and best times.
 - [Geodata](src/geo/README.md) covers source selection, road clipping, terrain sampling and the offline pack. [Map credits](public/geo/credits.html) contains attribution and the downloadable OpenStreetMap road extract.
-- [Blender models](art/README.md) documents the three editable scenes, wrap artwork, procedural generator, GLB export and wheel bindings.
-- [Third-party notices](public/licenses.txt) includes the Poly Haven ground and sky assets, fonts and runtime libraries. Menu artwork and the tree cutout were created for this project with ImageGen. The engine sound uses a Sound-generated engine recording with runtime pitch and gain changes.
+- [Blender models](art/README.md) documents the four editable scenes, wrap artwork, procedural generator, GLB export and wheel bindings.
+- [Third-party notices](public/licenses.txt) includes the Poly Haven ground and sky assets, fonts and runtime libraries. Menu artwork, the distant Colorado sky and the tree cutouts were created for this project with ImageGen. The engine sound uses a Sound-generated engine recording with runtime pitch and gain changes.
 
 ```sh
 npm test -- --test-isolation=none
@@ -139,4 +142,4 @@ npm run smoke
 npm run smoke -- --portable
 ```
 
-The smoke checks use Playwright Chromium. Install its browser with `npx playwright install chromium` or set CHROMIUM_PATH to an installed Chromium executable. They disable external requests and exercise preference changes, partial matches, reversal, mixed surfaces, persistent selection, simultaneous touch steering and pedal pressure, finger cancellation, manual shifts, deliberate reverse and restart in portrait and landscape. The portable check delivers only the HTML bytes from a temporary local origin. The unit tests include simulated drives of all five stages on all three profiles, identical touch replays across 30–144 fps, manoeuvre tests, sensor and vibration mocks, and the real Relate engine. A physical phone is needed to assess grip position, sensor drift, vibration strength and end-to-end input latency.
+The smoke checks use Playwright Chromium. Install its browser with `npx playwright install chromium` or set CHROMIUM_PATH to an installed Chromium executable. They disable external requests and exercise preference changes, partial matches, reversal, mixed surfaces, persistent selection, simultaneous touch steering and pedal pressure, finger cancellation, manual shifts, deliberate reverse and restart in portrait and landscape. The portable check delivers only the HTML bytes from a temporary local origin. The unit tests include simulated drives of all six stages on all three profiles, identical touch replays across 30–144 fps, manoeuvre tests, sensor and vibration mocks, and the real Relate engine. A physical phone is needed to assess grip position, sensor drift, vibration strength and end-to-end input latency.

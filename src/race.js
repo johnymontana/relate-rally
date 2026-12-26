@@ -55,9 +55,16 @@ function minimap(canvas, city) {
       ctx.globalAlpha = 1
     }
     ctx.beginPath()
+    let ice, previous
     for (let m = Math.max(0, s - 150); m <= Math.min(s + 260, road.length); m += 3) {
       const p = road.at(m)
       ctx.lineTo(p.x - car.x, p.z - car.z)
+      if (p.surface === 'ice') {
+        ice ??= new Path2D()
+        if (previous?.surface !== 'ice') ice.moveTo(p.x - car.x, p.z - car.z)
+        else ice.lineTo(p.x - car.x, p.z - car.z)
+      }
+      previous = p
     }
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
@@ -67,6 +74,10 @@ function minimap(canvas, city) {
     ctx.lineWidth = 5
     ctx.strokeStyle = '#f6f6fc'
     ctx.stroke()
+    if (ice) {
+      ctx.strokeStyle = '#58dbff'
+      ctx.stroke(ice)
+    }
     ctx.restore()
     ctx.fillStyle = '#fd2736'
     ctx.strokeStyle = '#fff'
@@ -75,7 +86,7 @@ function minimap(canvas, city) {
     ctx.fill(path)
   }
 }
-function effects(scene) {
+function effects(scene, winter) {
   const t = canvasTexture(128, 128, (c) => {
     const g = c.createRadialGradient(64, 64, 0, 64, 64, 62)
     g.addColorStop(0, '#fff')
@@ -87,7 +98,7 @@ function effects(scene) {
   const size = 30
   const clouds = Array.from({ length: size }, () => {
     const puff = new T.Sprite(
-      new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false, color: 0xd4c4aa }),
+      new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false, color: winter ? 0xe2f4ff : 0xd4c4aa }),
     )
     scene.add(puff)
     puff.visible = false
@@ -176,7 +187,8 @@ export async function race(view, course, back, loading) {
   screenRoot.className = 'racing'
   view.append(screenRoot)
   const { scene, camera, renderer, close, software } = screen(screenRoot)
-  camera.far = course.id === 'malmo' ? 2100 : low() ? 475 : 775
+  const winter = course.id === 'pikes'
+  camera.far = winter ? 3500 : course.id === 'malmo' ? 2100 : low() ? 475 : 775
   let model, sound, environment
   try {
     ;[model, environment] = await Promise.all([vehicle(prefs.livery), world(scene, road, geo, course)])
@@ -188,7 +200,7 @@ export async function race(view, course, back, loading) {
     throw e
   }
   const setCam = createCamera(camera, road),
-    smoke = effects(scene)
+    smoke = effects(scene, winter)
   screenRoot.insertAdjacentHTML('beforeend', hud(course.name, graph))
   const $ = (s) => screenRoot.querySelector(s)
   const timer = $('#time'),
@@ -198,6 +210,7 @@ export async function race(view, course, back, loading) {
     gear = $('#gear'),
     track = $('.progress-rail i'),
     signal = $('.signal'),
+    terrainLabel = $('#surface'),
     remain = $('#remaining')
   const smallMap = matchMedia('(orientation: landscape) and (max-height: 570px), (max-height: 440px)')
   const map = minimap($('#mini'), course.city),
@@ -442,7 +455,12 @@ export async function race(view, course, back, loading) {
     showInstruments(car, input, time)
     const surface = road.surfaceSpans.length > 1 ? ' · ' + road.surfaceAt(car.s) : ''
     const street = course.city?.streets.findLast(([m]) => car.s >= m)
-    remain.textContent = distance(road.length - car.s) + ' left' + surface + (street ? ' · ' + street[1] : '')
+    const elevation = winter ? geo.alt + road.at(car.s).y : 0
+    const at = winter
+      ? metric ? Math.round(elevation) + ' m' : Math.round(elevation * 3.28084) + ' ft'
+      : street?.[1]
+    if (winter && terrainLabel.dataset.altitude !== at) terrainLabel.dataset.altitude = at
+    remain.textContent = distance(road.length - car.s) + ' left' + surface + (at ? ' · ' + at : '')
     if (!smallMap.matches) map(road, car.s, car.d, car.heading)
     if (hintTime <= elapsed)
       signal.textContent = cd > 0 ? Math.ceil(Math.min(3, cd)) : !launched ? 'GO' : elapsed < 0.76 ? 'GO' : ''
@@ -512,7 +530,7 @@ export async function race(view, course, back, loading) {
     model.root.position.set(p.x, p.y + 0.018, p.z)
     model.root.rotation.set(p.slope, -car.heading, Math.atan(p.bank), 'YXZ')
     model.animate(car, input.brake || input.hand)
-    environment(car.s)
+    environment(car.s, dt)
     smoke(car, p, input.hand || car.lock > 0.2 || car.spinSlip > 0.25, dt)
     setCam(p, car, dt, snap)
     snap = false

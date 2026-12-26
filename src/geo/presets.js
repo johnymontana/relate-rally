@@ -28,7 +28,26 @@ export const turiniPresets = [
   preset('moulinet', 'Route de Moulinet', 'D 2566', 3, 273),
 ]
 
+// Fixed winter event, expressed in ten-thousandths of the smoothed climb.
+// Alternate fresh snow and polished ice, ending on snow at the timing line.
+const winter = [
+  270, 344, 771, 883, 1510, 1640, 2110, 2285, 2780, 3000, 3500, 3670, 3960, 4075,
+  4450, 4615, 5200, 5290, 5650, 5840, 6250, 6400, 6730, 6970, 7360, 7520, 7820,
+  8080, 8430, 8640, 9080, 9320, 9660, 9800, 10000,
+].map((end, i) => ({ surface: i % 2 ? 'ice' : 'snow', end: end / 10000 }))
+
 export const presets = [
   { ...lineStage('malmo', 'Malmö Harbour', 'Skeppsbron', malmo.route), location: 'Skåne, Sweden' },
+  {
+    id: 'pikes',
+    name: 'Pikes Peak',
+    location: 'Colorado, USA',
+    ref: 'Pikes Peak Highway',
+    // Measured after projection and smoothing, verified in pikes.test.js.
+    // Load the full 3D line with the DEM when opening this race.
+    length: 19746.33,
+    surface: 'snow',
+    surfaceSpans: winter,
+  },
   ...turiniPresets,
 ]

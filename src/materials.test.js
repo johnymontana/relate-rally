@@ -89,6 +89,14 @@ const patch = {
   visit: 0,
   local: [0.55, 0.5505],
 }
+
+test('winter conditions cannot become permanent mapped surfaces through tags or claims', () => {
+  for (const surface of ['snow', 'ice']) {
+    assert.equal(classifySurface({ surface }).surfaceEvidence, 'unsupported')
+    assert.throws(() => stage('asphalt', [{ ...patch, surface }]), /Invalid surface claim/)
+  }
+})
+
 test('a 25 cm imported material patch changes the inspector, tyres and dust at the same edges after reload and reverse', (t) => {
   const c = stage('asphalt', [patch])
   for (const reverse of [false, true]) {

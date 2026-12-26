@@ -59,6 +59,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0051](ADR/0051.md) | Rendering | Budget optional terrain textures before preparing a scene |
 | [0052](ADR/0052.md) | Graph | Require complete blinded M70 controls before reporting success |
 | [0053](ADR/0053.md) | Rendering | Compile Malmö streets and landmarks in the driving frame |
+| [0054](ADR/0054.md) | Simulation | Race a fixed winter surface profile on Pikes Peak Highway |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 

@@ -2,14 +2,10 @@ import * as T from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { screen, vehicle, disposeTree } from './graphics.js'
-import { prefs, save, liveries, icon, notify } from './ui.js'
+import { cars } from './cars.js'
+import { prefs, save, icon, notify } from './ui.js'
 import './garage.css'
 
-const specs = [
-  ['R1 Works', '07', '1,250', 'All-round'],
-  ['R1 Alpine', '21', '1,280', 'Gravel'],
-  ['R1 Tarmac', '33', '1,230', 'Asphalt'],
-]
 export function garage(view, back) {
   view.innerHTML = `<div class="showroom">
     <div class="bay"></div>
@@ -21,7 +17,8 @@ export function garage(view, back) {
   const root = view.firstElementChild,
     bay = root.querySelector('.bay'),
     specsEl = root.querySelector('.specs'),
-    swatches = root.querySelector('.swatches')
+    swatches = root.querySelector('.swatches'),
+    race = root.querySelector('#choose')
   const { scene, camera, renderer, close } = screen(bay)
   const lights = new RoomEnvironment()
   const pmrem = new T.PMREMGenerator(renderer)
@@ -79,20 +76,28 @@ export function garage(view, back) {
   observer.observe(bay)
   let item,
     version = 0
+  swatches.innerHTML = cars
+    .map(
+      ({ model, number, accent }) =>
+        `<button style="--paint:#${accent.toString(16).padStart(6, '0')}" title="${model}"><b>#${number}</b>${model}</button>`,
+    )
+    .join('')
+  const options = swatches.querySelectorAll('button')
+  const showSpecs = (i) => {
+    const { model, number, mass, setup, name, tyres } = cars[i]
+    specsEl.innerHTML = `<div class="location"><i class="speedmarks"></i> Rally 1 &nbsp;/&nbsp; #${number}</div>
+      <h1>${model}</h1>
+      <p>${setup} setup <span>${name}</span></p>
+      <div class="carstats">
+        <span>Power<b>283 hp</b></span><span>Mass<b>${mass.toLocaleString('en-US')} kg</b></span>
+        <span>Drive<b>AWD</b></span><span>Tyres<b>${tyres}</b></span>
+      </div>`
+    options.forEach((button, j) => button.setAttribute('aria-pressed', String(i === j)))
+  }
   const choose = async (i) => {
-    const stamp = ++version,
-      [name, no, mass, setup] = specs[i]
-    specsEl.innerHTML = `<div class="location"><i class="speedmarks"></i> Rally 1 &nbsp;/&nbsp; #${no}</div>
-      <h1>${name}</h1>
-      <p>${setup} setup &nbsp; · &nbsp; ${liveries[i].name}</p>
-      <div class="carstats"><span>Power<b>283 hp</b></span><span>Mass<b>${mass} kg</b></span><span>Drive<b>AWD</b></span></div>`
-    swatches.innerHTML = specs
-      .map(
-        ([s, n], j) =>
-          `<button aria-pressed="${i === j}" style="--paint:#${liveries[j].accent.toString(16).padStart(6, '0')}" title="${s}"><b>#${n}</b>${s}</button>`,
-      )
-      .join('')
-    swatches.querySelectorAll('button').forEach((b, j) => (b.onclick = () => choose(j)))
+    const stamp = ++version
+    race.disabled = true
+    showSpecs(i)
     try {
       const v = await vehicle(i)
       if (stamp !== version) {
@@ -105,16 +110,22 @@ export function garage(view, back) {
       }
       item = v.root
       scene.add(item)
-      renderer.domElement.setAttribute('aria-label', `${name} #${no} · ${liveries[i].name}`)
+      const { model, number, name } = cars[i]
+      renderer.domElement.setAttribute('aria-label', `${model} #${number} · ${name}`)
       draw()
       prefs.livery = i
       save()
     } catch (e) {
+      if (stamp !== version) return
+      if (item) showSpecs(prefs.livery)
       console.error(e)
       notify('Unable to load car model.')
+    } finally {
+      if (stamp === version) race.disabled = !item
     }
   }
-  root.querySelector('#choose').onclick = back
+  options.forEach((button, i) => (button.onclick = () => choose(i)))
+  race.onclick = back
   choose(prefs.livery)
   return () => {
     version++

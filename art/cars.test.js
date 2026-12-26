@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { Box2, Box3, Texture, Vector2, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { cars } from '../src/cars.js'
+import { preferences } from '../src/controls.js'
 
 // Node has no browser image decoder. Check the embedded PNG bytes at the
 // texture binding and leave decoding and rendering to the Chromium smoke tests.
@@ -23,7 +25,14 @@ function embeddedLivery(parser) {
   }
 }
 
-for (const variant of ['07', 'alpine', 'tarmac']) {
+test('stored garage choices keep their original car and accept the new winter setup', () => {
+  const files = cars.map(car => car.file)
+  assert.deepEqual(files, ['07', 'alpine', 'tarmac', 'arctic'])
+  for (const livery of cars.keys()) assert.equal(preferences({ livery }).livery, livery)
+  assert.equal(preferences({ livery: cars.length }).livery, 0)
+})
+
+for (const { file: variant } of cars) {
   test(`Relate ${variant} loads in Three.js with a packed livery, working axles and brake lights`, async () => {
     const path = new URL(`../public/cars/relate-${variant}.glb`, import.meta.url)
     const binary = await readFile(path)
@@ -57,6 +66,17 @@ for (const variant of ['07', 'alpine', 'tarmac']) {
       assert.ok(wheel.getWorldPosition(new Vector3()).distanceTo(center) < 0.001)
       const bounds = new Box3().setFromObject(wheel)
       assert.ok(Math.abs(bounds.min.y) < 0.003, `${axle} must contact the road`)
+      if (variant === 'arctic') {
+        // The studs rotate with the wheel. Their metal tips reach the road
+        // slightly ahead of the rubber blocks without changing the hub height.
+        const contact = (name) => {
+          const mesh = wheel.getObjectsByProperty('isMesh', true).find(p => p.material.name === name)
+          return new Box3().setFromObject(mesh, true).min.y
+        }
+        const tip = contact('Rim')
+        assert.ok(Math.abs(tip) < 0.001)
+        assert.ok(contact('Compound') > tip + 0.002)
+      }
       wheel.rotation.set(-1, axle[0] === 'F' ? 0.2 : 0, 0, 'YXZ')
       assert.ok(wheel.getWorldPosition(new Vector3()).distanceTo(center) < 0.001)
     }

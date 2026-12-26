@@ -56,13 +56,32 @@ try {
   await page.tap('#pause')
   await page.tap('#exit')
   await page.click('#next')
-  assert.equal(await page.locator('h1').textContent(), 'Col de Turini')
+  assert.equal(await page.locator('h1').textContent(), 'Pikes Peak')
+  await page.setViewportSize({ width: 320, height: 568 })
+  const hill = await page.locator('.focus .stage-details span').last().boundingBox()
+  assert.ok(hill.x + hill.width <= 320, 'winter details should fit the phone display')
+  await page.setViewportSize({ width: 1280, height: 800 })
   await page.click('[data-go=garage]')
-  for (const [index, livery] of ['Shortest Path', 'Spanning Tree', 'Euler Circuit'].entries()) {
+  for (const [index, livery] of ['Shortest Path', 'Spanning Tree', 'Euler Circuit', 'Snowflake Graph'].entries()) {
     if (index) await page.locator('.swatches button').nth(index).click()
     await page.getByRole('img', { name: new RegExp(livery) }).waitFor()
   }
   await page.click('#choose')
+  assert.match(await page.innerText('.focus'), /snow & ice/i)
+  await page.click('#detail')
+  await page.waitForSelector('#fit-arctic')
+  assert.ok(await page.isDisabled('#fit-arctic'))
+  assert.match(await page.innerText('#modal'), /Glen Cove.*Devil’s Playground/)
+  await page.click('#infoRace')
+  await page.waitForFunction(() => document.querySelector('.signal')?.textContent === 'GO')
+  assert.equal(await page.textContent('#surface'), 'snow')
+  assert.equal(await page.getAttribute('#surface', 'data-altitude'), '2863 m')
+  assert.match(await page.textContent('#remaining'), /19[.]75 km left.*2863 m/)
+  await page.tap('#pause')
+  await page.tap('#exit')
+  console.log('Pikes Peak Hill Climb and Arctic setup passed.')
+  await page.click('#next')
+  assert.equal(await page.locator('h1').textContent(), 'Col de Turini')
   await page.click('#next')
   assert.equal(await page.locator('h1').textContent(), 'Camp d’Argent')
   await page.click('#detail')
@@ -166,7 +185,7 @@ try {
   await page.locator('[data-save]').press('Enter')
   await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Smoke run')
   await page.reload()
-  await page.waitForFunction(() => document.querySelector('.counter b')?.textContent === '06')
+  await page.waitForFunction(() => document.querySelector('.counter b')?.textContent === '07')
   await page.click('#prev')
   assert.equal(await page.locator('h1').textContent(), 'Smoke run')
   await page.setViewportSize({ width: 390, height: 844 })
@@ -289,7 +308,7 @@ try {
   await page.tap('[data-save]')
   await page.getByRole('heading', { name: 'M70 pilot' }).waitFor()
   await page.reload()
-  await page.waitForFunction(() => document.querySelector('.counter b')?.textContent === '07')
+  await page.waitForFunction(() => document.querySelector('.counter b')?.textContent === '08')
   await page.tap('#prev')
   await page.tap('#prev') // Saved stages follow the presets, newest first.
   await page.getByRole('heading', { name: 'M70 pilot' }).waitFor()
@@ -336,7 +355,7 @@ try {
   )
   assert.deepEqual(errors, [])
   console.log(
-    'Offline menu, three garage liveries, settings, Cypher routing, preferences, reverse, save, reload, mixed surfaces, multi-touch, pressure, manual shifts, reverse gear, landscape controls and restart passed.',
+    'Offline menu, four garage liveries, settings, Cypher routing, preferences, reverse, save, reload, mixed surfaces, multi-touch, pressure, manual shifts, reverse gear, landscape controls and restart passed.',
   )
 } finally {
   await browser?.close()

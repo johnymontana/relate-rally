@@ -414,6 +414,11 @@
   .map-hud span {
     display: none;
   }
+  #surface[data-altitude]:not(.changing)::after {
+    content: ' · ' attr(data-altitude);
+    color: #b5eaff;
+    text-transform: none;
+  }
   .stage-time {
     gap: 1px;
     padding-left: 9px;

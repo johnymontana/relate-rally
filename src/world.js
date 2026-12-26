@@ -129,8 +129,16 @@ function track(scene, road, maps, mask) {
   const paved = surfaces.includes('asphalt')
   // Insert an exact mesh row at each change so the visible surface, lane
   // markings and tire grip agree, even for sections shorter than a mesh step.
-  const rows = trackRows(road)
-  function strip(crossSection, material, repeat, asphaltOnly = false, verge = 0) {
+  const samples = trackRows(road)
+  // A summit vista spans several kilometres. Keep the long winter road
+  // in short batches with a shared end row, including exact ice boundaries.
+  const strips = []
+  const batch = maps.snow ? 128 : samples.length
+  function strip(...args) {
+    for (let i = 0; i < samples.length - 1; i += batch)
+      buildStrip(samples.slice(i, i + batch + 1), ...args)
+  }
+  function buildStrip(rows, crossSection, material, repeat, asphaltOnly = false, verge = 0) {
     const deck = Array.isArray(material)
     const xyz = [],
       uv = [],
@@ -160,8 +168,7 @@ function track(scene, road, maps, mask) {
     geo.setAttribute('position', new T.Float32BufferAttribute(xyz, 3))
     geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
     geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-    // Batch nonadjacent spans together. Three.js needs at most one draw
-    // call per surface regardless of how often the road changes.
+    // Batch nonadjacent spans into one draw per surface within the strip.
     if (deck) {
       let offset = 0
       groups.forEach((indices, index) => {
@@ -174,6 +181,7 @@ function track(scene, road, maps, mask) {
     const obj = new T.Mesh(geo, material)
     obj.receiveShadow = true
     scene.add(obj)
+    if (maps.snow) strips.push({ obj, center: rows[Math.floor(rows.length / 2)] })
   }
   const profile = [
     [-1, 0.7],
@@ -194,12 +202,13 @@ function track(scene, road, maps, mask) {
     [0.94, 0.94],
     [1, 0.7],
   ]
-  const colors = { asphalt: 0xc5ced7, gravel: 0xe1dbd1, dirt: 0xf4d9be }
+  const colors = { asphalt: 0xc5ced7, gravel: 0xe1dbd1, dirt: 0xf4d9be, snow: 0xffffff, ice: 0x89c6e7 }
   const materials = surfaces.map(
     (surface) =>
       new T.MeshStandardMaterial({
         map: maps[surface],
-        roughness: 0.85,
+        roughness: surface === 'ice' ? 0.19 : 0.85,
+        envMapIntensity: surface === 'ice' ? 1.9 : 1,
         bumpMap: maps[surface],
         bumpScale: roadMaterials[surface].bump,
         color: colors[surface],
@@ -212,6 +221,13 @@ function track(scene, road, maps, mask) {
     8,
   )
   for (const side of [-1, 1]) {
+    if (maps.snow) {
+      strip(
+        (p) => maps.bank(p, side),
+        new T.MeshLambertMaterial({ map: maps.powder, side: T.DoubleSide, vertexColors: true }),
+        3,
+      )
+    }
     if (maps.gravel) strip(
       (p) => {
         const w = side < 0 ? p.left : p.right
@@ -262,6 +278,10 @@ function track(scene, road, maps, mask) {
       8,
       true,
     )
+  }
+  return (p) => {
+    for (const { obj, center } of strips)
+      obj.visible = (p.x - center.x) ** 2 + (p.z - center.z) ** 2 < 480 ** 2
   }
 }
 
@@ -571,6 +591,10 @@ export async function world(scene, road, geo, course, previewSignal) {
   if (course.id === 'malmo') {
     const { harbour } = await import('./malmo.js')
     return harbour(scene, road, geo, course.city, reduced, track, gates)
+  }
+  if (course.id === 'pikes') {
+    const { mountain } = await import('./pikes.js')
+    return mountain(scene, road, geo, course, reduced, track, gates)
   }
   const uses = (type) => road.surfaceSpans.some(({ surface }) => surface === type)
   const list = [

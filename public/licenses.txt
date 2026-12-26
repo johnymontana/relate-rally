@@ -6,6 +6,7 @@ https://polyhaven.com/a/aerial_grass_rock
 https://polyhaven.com/a/forest_ground_04
 https://polyhaven.com/a/gravel_road
 https://polyhaven.com/a/gray_rocks
+https://polyhaven.com/a/snow_02
 https://polyhaven.com/a/kloppenheim_06_puresky
 
 Relate and Neo4j names and logos belong to their respective owners.

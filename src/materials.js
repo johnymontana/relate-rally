@@ -1,9 +1,17 @@
-// Cosmetic response and the existing tyre coefficients use the same keys.
-// No elevation, photograph or rendering quality input changes the grip.
+// Grip follows garage order (Works, Alpine, Tarmac, Arctic). Rendering
+// quality can change the cosmetic response but never these coefficients.
+export const mappedMaterials = {
+  asphalt: { grip: [1.15, 1.07, 1.23, 0.99], loose: false, shake: 0.005, bump: 0.025 },
+  gravel: { grip: [0.78, 0.88, 0.71, 0.74], loose: true, shake: 0.013, bump: 0.04 },
+  dirt: { grip: [0.68, 0.79, 0.61, 0.65], loose: true, shake: 0.013, bump: 0.035 },
+}
+
+// Snow cover and ice are temporary race conditions. Keep them out of
+// imported road observations and permanent surface corrections.
 export const materials = {
-  asphalt: { grip: [1.15, 1.07, 1.23], loose: false, shake: 0.005, bump: 0.025 },
-  gravel: { grip: [0.78, 0.88, 0.71], loose: true, shake: 0.013, bump: 0.04 },
-  dirt: { grip: [0.68, 0.79, 0.61], loose: true, shake: 0.013, bump: 0.035 },
+  ...mappedMaterials,
+  snow: { grip: [0.5, 0.56, 0.44, 0.71], loose: true, shake: 0.009, bump: 0.03 },
+  ice: { grip: [0.32, 0.35, 0.29, 0.56], loose: false, shake: 0.003, bump: 0.015 },
 }
 
 export function classifySurface(tags) {
@@ -46,7 +54,7 @@ export function compileMaterials(linear, claims = [], fictional = false) {
       !c.id ||
       ids.has(c.id) ||
       !Object.hasOwn(rank, c.quality) ||
-      !Object.hasOwn(materials, c.surface) ||
+      !Object.hasOwn(mappedMaterials, c.surface) ||
       !(v.start <= c.start && c.start < c.end && c.end <= v.end) ||
       !Number.isFinite(c.start) ||
       !Number.isFinite(c.end) ||

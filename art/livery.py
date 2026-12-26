@@ -1,4 +1,4 @@
-"""Artwork and matching UV islands for the three Blender shells. No network access."""
+"""Artwork and matching UV islands for the Blender shells. No network access."""
 
 import subprocess
 from math import cos, pi, sin
@@ -11,6 +11,7 @@ KITS = {
     "07": ("07", "f4f8fb", "006bde", "002b43", "64ed88", "neo4j", "SHORTEST PATH"),
     "alpine": ("21", "004397", "00bf66", "8fe3e8", "ceff4c", "relate", "SPANNING TREE"),
     "tarmac": ("33", "071928", "8671ff", "8fe3e8", "faff00", "relate", "EULER CIRCUIT"),
+    "arctic": ("46", "e3faff", "00c6e6", "083253", "ff6717", "relate", "SNOWFLAKE GRAPH"),
 }
 # Texture pixels, top left origin. Leave gutters between islands for mipmaps.
 ISLANDS = {
@@ -77,8 +78,18 @@ def graph(points, edges, route, color, key, r=12):
 
 
 def motif(slug, color, key):
-    # Six vertices in each motif. Respectively a shortest path, a spanning
-    # tree on a wheel graph, and a closed Euler tour of two joined cycles.
+    if slug == "arctic":
+        # Six three-tipped branches. Pick out one diameter of the tree.
+        pts, edges = [(100, 100)], []
+        for i in range(6):
+            a = i * pi / 3
+            joint = len(pts)
+            for r, angle in [(45, 0), (90, 0), (70, -0.4), (70, 0.4)]:
+                pts.append((100 + r * sin(a + angle), 100 + r * cos(a + angle)))
+            edges.extend([[0, joint, joint + 1], [joint + 2, joint, joint + 3]])
+        return graph(pts, edges, [2, 1, 0, 13, 14], color, key, 6)
+
+    # Shortest path, spanning tree and closed Euler tour.
     pts = [(100 + 76 * cos(i * 2 * pi / 5), 100 + 76 * sin(i * 2 * pi / 5)) for i in range(5)] + [(100, 100)]
     if slug == "tarmac":
         return graph(pts, [], [0, 1, 5, 2, 3, 4, 5, 0], color, key)
@@ -87,13 +98,38 @@ def motif(slug, color, key):
     return graph(pts, edges, path, color, key)
 
 
+def arctic_flank(base, accent, navy, key):
+    # Cut the ice field into overlapping ridges above the door and arches.
+    flake = motif("arctic", "ffffff", key)
+    return f"""
+      <rect x="-2160" y="-72" width="4320" height="970" fill="#{base}"/>
+      <path fill="#8ae8f7" d="M-2160 198L-1760 94 -1474 196 -1103 40 -857 201 -592 53 -108 366
+        371 195 520 114 671 184 920 84 1340 345 1646 164 2160 520V898H-2160Z"/>
+      <path fill="#{accent}" d="M-2160 -72H-1633L-1392 224 -1118 151 -902 252 -658 31 -238 319
+        510 371 903 165 1212 282 1756 124 2160 258V898H-2160Z"/>
+      <path fill="#{navy}" d="M-2160 405L-1927 236 -1480 411 -1005 97 -467 268 -200 213
+        626 237 844 433 1512 217 1695 376 2160 292V898H-2160Z"/>
+      <path fill="#0b466a" d="M-2160 435L-1927 236 -1646 731 -1005 97 -542 764
+        835 455 1523 226 1714 488 2160 377V899H-2160Z"/>
+      <path fill="url(#dots)" d="M-2160 226L-1355 333 -824 93 -484 412 -2160 836Z"/>
+      <path fill="#{navy}" d="M-716 215L-358 265 685 234 891 537 -583 799Z"/>
+      <path fill="#{base}" d="M-850 861L-115 690 1012 551 2160 381V898H-850Z"/>
+      <path fill="#{accent}" d="M-688 864L479 709 2160 433V572L341 818Z"/>
+      <path fill="#{key}" d="M-1211 96L-742 79 -135 232 -783 122Z M-825 838L-115 665 2160 356
+        2160 408 -115 690Z M560 176L1195 108 981 155Z"/>
+      <g transform="translate(-2020 209) scale(2.4)">{flake}</g>
+      <g transform="translate(657 216) scale(1.13)">{flake}</g>
+      <g transform="translate(1601 214) scale(1.46)">{flake}</g>
+    """
+
+
 def artwork(slug):
     number, base, accent, contrast, key, title, topic = KITS[slug]
     partner = "relate" if title == "neo4j" else "neo4j"
     navy = "002b43" if slug == "07" else "04172a"
-    blue = "0761d1" if slug != "tarmac" else "5641d8"
+    blue = {"tarmac": "5641d8", "arctic": "0b527c"}.get(slug, "0761d1")
     aqua = "8fe3e8"
-    foil = navy if slug == "07" else "ffffff"
+    foil = navy if slug in ("07", "arctic") else "ffffff"
     out = [
         f'''<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}">
     <defs>
@@ -105,9 +141,12 @@ def artwork(slug):
       </linearGradient>
     </defs><rect width="100%" height="100%" fill="#{navy}"/>'''
     ]
-    for side in (1, -1):
-        # Local drawing units are millimetres. Window line at the top, road below.
-        out.append(f"""<g transform="translate(1024,{flank_origin(side)}) scale(.466)">
+
+    def flank():
+        if slug == "arctic":
+            out.append(arctic_flank(base, accent, navy, key))
+            return
+        out.append(f"""
           <rect x="-2160" y="-72" width="4320" height="970" fill="#{base}"/>
           <path fill="#{accent}" d="M-2160 -72H-640L-117 251 -820 806 -2160 835Z"/>
           <path fill="#{navy}" d="M-2160 388L-1664 210 -1231 356 -357 87 206 182 887 670 2115 547V898H-2160Z"/>
@@ -168,6 +207,11 @@ def artwork(slug):
                 14,
             )
         )
+
+    for side in (1, -1):
+        # Local drawing units are millimetres. Window line at the top, road below.
+        out.append(f'<g transform="translate(1024,{flank_origin(side)}) scale(.466)">')
+        flank()
         # Counter-reflect the vinyl before mapping to the opposite door.
         out.append(f'<g transform="translate(-164 397) scale({side} 1)">')
         out.append(mark(title, 0, 0, 696 if title == "relate" else 562))
@@ -183,7 +227,7 @@ def artwork(slug):
         out.append(label("GRAPH DATA", 206 * side, -16, 36, aqua, 3))
         out.append("</g>")
         out.append(f'<g transform="translate(239 708) skewY(-7) scale({side} 1)">')
-        out.append(label(topic, 0, 10, 60, "ffffff", 6))
+        out.append(label(topic, 0, 10, 60, navy if slug == "arctic" else "ffffff", 6))
         out.append("</g></g>")
 
     def island(name, pieces, bg=navy):

@@ -81,6 +81,29 @@ test('coaching batches one bounded graph write after timing and stores only sele
   assert.equal(await erased.finish(65), null)
 })
 
+test('Arctic coaching separates an icy apex from both passes over its snowy approach', async (t) => {
+  const g = openStage({
+    ...course,
+    surface: 'snow',
+    surfaceSpans: [
+      { surface: 'snow', end: 1 / 3 },
+      { surface: 'ice', end: 1 },
+    ],
+  })
+  t.after(g.close)
+  const coach = g.telemetry({ ...controls, livery: 3 })
+  sample(coach, { s: 99 })
+  sample(coach, { s: 100, lock: 0.6 }, { brake: 1 })
+  sample(coach, { s: 99 })
+  await g.finish(20)
+  const { recent, corners } = await coach.finish(20)
+  assert.equal(recent[0].controls.livery, 3)
+  assert.deepEqual(corners.map((c) => [c.surface, c.count, c.locks]), [
+    ['ice', 1, 1],
+    ['snow', 2, 0],
+  ])
+})
+
 test('Cypher ranks trouble by note and exact surface, including reverse and one-tick hits', async (t) => {
   const previous = { seconds: 19, date: 0, splits: [5, 10] }
   const g = openStage(course, previous)
