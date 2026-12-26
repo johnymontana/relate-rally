@@ -86,6 +86,38 @@
       "indexHash": "c12eceef921c16cf3ce84a07fff315868839435b54705551faf0aeba16ba2a85"
     },
     {
+      "id": "campCover",
+      "schema": 1,
+      "sources": [
+        "vegetation"
+      ],
+      "bounds": [
+        7.397,
+        43.986,
+        7.4085,
+        43.991
+      ],
+      "bytes": 14384,
+      "decoded": 14384,
+      "sha256": "92b89a21d933db532e686562f7670a6dc24a6c4ba4532f0001ca91e536475646"
+    },
+    {
+      "id": "infrastructure",
+      "schema": 1,
+      "sources": [
+        "base"
+      ],
+      "bounds": [
+        7.35,
+        43.944,
+        7.44,
+        44.014
+      ],
+      "bytes": 8918,
+      "decoded": 8918,
+      "sha256": "d50c90981c3d4a69b47d65362f0982c6f4f81db01e6ed3396348776f6e0ae1b4"
+    },
+    {
       "id": "summit",
       "schema": 1,
       "sources": [
@@ -127,6 +159,6 @@
     "© IGN · Licence Ouverte 2.0",
     "© OpenStreetMap contributors · ODbL 1.0 · provide the source database"
   ],
-  "creditsHash": "0482483fd5bd5296c58c6ec45416063377b7dae00cba73122a95b6e12871aa21",
-  "version": "turini-f628c858f5d8b8b1"
+  "creditsHash": "5e70df67fdf4cfa5d0ef5eb729bc443f30a0189e68179250e0d70c8f09def259",
+  "version": "turini-6d4d1aae80281349"
 }

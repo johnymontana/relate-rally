@@ -92,5 +92,13 @@ export function earth(road, course, geo) {
     const target = apron ? blend(plane, clamp(plane, raw - 3, raw + 3), clamp(edge / 10, 0, 1)) : plane
     return { d, width, y: Math.min(cap, cut, blend(target, raw, t * t * (3 - 2 * t))) }
   }
-  return { ground, samples, mask }
+  const cover = road.geography?.campCover
+  function clearing(p) {
+    if (!cover) return false
+    const [w, s, e, n] = cover.bounds
+    const i = Math.floor(((lon + p.x / sx - w) * 150) / (e - w)),
+      j = Math.floor(((n - lat + p.z / sz) * 90) / (n - s))
+    return cover.rows[j]?.[i] === '0'
+  }
+  return { ground, samples, mask, clearing }
 }

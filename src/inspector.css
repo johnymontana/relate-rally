@@ -144,3 +144,11 @@
     min-height: 44px;
   }
 }
+.rrb-inspector [data-close-up] {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  padding-inline: 10px;
+  background: #101619e6;
+  color: var(--mint);
+}

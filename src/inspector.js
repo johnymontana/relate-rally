@@ -1,3 +1,6 @@
+import { nearbyInfrastructure } from './geo/infrastructure.js'
+import { safetyPlan } from './geo/safety.js'
+import { earth } from './geo/ground.js'
 import { supportText } from './geo/support.js'
 import { goalLabel } from './goal-labels.js'
 import { drivingGoals, goalNames, outlookGoal } from './graph/goals.js'
@@ -41,7 +44,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     .join(' ')
   root.innerHTML = `
     <div class="rrb-station"><h3>Section <span data-visit></span></h3><output data-station></output></div>
-    <div data-camera hidden><div data-frame></div><small data-camera-state></small></div>
+    <div data-camera hidden><div data-frame></div><small data-camera-state></small><button data-close-up hidden></button></div>
     <div class="rrb-scrub">
       <svg class="rrb-profile" role="img" aria-label="Elevation by driving distance" viewBox="0 0 300 54" preserveAspectRatio="none">
         <defs><linearGradient id="rrb-height" x2="0" y2="1">
@@ -61,6 +64,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     </div>
     <button data-other hidden></button>
     <p data-turn></p>
+    <p data-infrastructure hidden></p>
     <button data-pace-hint hidden></button>
     <dl class="rrb-measures">
       <div><dt>Elevation</dt><dd data-altitude></dd></div>
@@ -189,7 +193,9 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
   set(
     'elevation',
     source('grade') +
-      (dem.nativeResolution ? ' · native resolution ' + unit(dem.nativeResolution) + ' · ' : ' · native resolution unknown · ') +
+      (dem.nativeResolution
+        ? ' · native resolution ' + unit(dem.nativeResolution) + ' · '
+        : ' · native resolution unknown · ') +
       (dem.resolution ? unit(dem.resolution) + ' grid' : 'grid unknown') +
       (dem.backgroundResolution ? ' · ' + unit(dem.backgroundResolution) + ' background grid' : '') +
       (course.fit?.metrics ? ' · absolute datum and vertical error unknown' : ''),
@@ -231,6 +237,55 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
   }
   get('occupancy').checked = !!resume.occupancy
   get('occupancy').onchange = () => clearances(selected.m)
+  const objects = geography.infrastructure ?? []
+  const markers = L.layerGroup().addTo(map)
+  for (const f of objects) {
+    const positions = f.points.map(([x, z]) => xy({ x, z }))
+    const color = f.reason ? '#ffac42' : '#ddf2ff'
+    const marker =
+      positions.length === 1
+        ? L.circleMarker(positions[0], {
+            color: '#161a20',
+            weight: 1.5,
+            fillColor: color,
+            fillOpacity: 1,
+            radius: f.kind === 'pylon' ? 4 : 6,
+          })
+        : L.polyline(positions, { color, weight: 4 })
+    const label = document.createElement('span')
+    label.textContent = f.kind.replaceAll('_', ' ') + ' · OSM ' + f.osm + (f.reason ? ' · ' + f.reason : '')
+    marker
+      .addTo(markers)
+      .bindTooltip(label)
+      .on('click', () => {
+        const locations = f.locations.toSorted((a, b) => a.at - b.at)
+        const next = locations.find((v) => v.at * length > selected.m + 1) ?? locations[0]
+        seek(next.at * length)
+      })
+  }
+  const guards = objects.length ? safetyPlan(road, earth(road, course, geo)) : []
+  const closeUp = get('close-up')
+  function offerModel(m) {
+    const feature = objects
+      .filter((f) => !f.reason && f.points.length === 1)
+      .map((f) => ({
+        f,
+        distance: Math.min(...f.locations.map((v) => Math.abs(v.at * length - m))),
+      }))
+      .sort((a, b) => a.distance - b.distance)[0]
+    closeUp.hidden = !draw || !feature || feature.distance > 32
+    if (closeUp.hidden) return
+    const title = feature.f.kind === 'pylon' ? 'Pylon model' : 'Station model'
+    closeUp.textContent = title
+    closeUp.setAttribute('aria-pressed', 'false')
+    closeUp.onclick = () => {
+      pause()
+      const active = closeUp.getAttribute('aria-pressed') !== 'true'
+      closeUp.setAttribute('aria-pressed', String(active))
+      closeUp.textContent = active ? 'Back to road' : title
+      draw(m, active ? feature.f : undefined)
+    }
+  }
   function move(m) {
     const previous = selected?.section
     selected = inspectAt(profile, m)
@@ -262,7 +317,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       set('pace-hint', 'Pace hint · ' + upcoming.label + ' · ' + unit(upcoming.start))
       get('pace-hint').onclick = () => seek(upcoming.start)
     }
-    const structure = geography.structures?.find(s => m >= s.start && m < s.end)
+    const structure = geography.structures?.find((s) => m >= s.start && m < s.end)
     const turn =
       note.direction === 'finish' ? 'Finish' : (note.direction === 'left' ? 'Left ' : 'Right ') + note.grade
     set(
@@ -281,6 +336,22 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
             ? ' · Bridge over ' + bridge.water
             : ''),
     )
+    if (objects.length) {
+      const local = nearbyInfrastructure(objects, m, length, unit)
+      const rails = guards
+        .filter((r) => r.start <= m && m < r.end)
+        .map((r) => (r.side < 0 ? 'left' : 'right') + ' ' + r.reason + (r.chevron ? ' with chevron' : ''))
+      get('infrastructure').hidden = false
+      set(
+        'infrastructure',
+        [
+          local.length ? 'Overture Base · ' + local.join(' · ') : '',
+          rails.length ? 'Generated safety rail · ' + rails.join(' and ') : 'No generated safety rail here',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      )
+    }
     set('grade', (grade > 0 ? '+' : '') + grade.toFixed(1) + '%')
     set('altitude', unit(height))
     set('material', p.surface)
@@ -428,6 +499,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     get('next').disabled = m >= length
     if (get('occupancy').checked) clearances(m)
     draw?.(m)
+    if(objects.length)offerModel(m)
   }
   function pause() {
     playing = false
@@ -505,6 +577,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
   function hideCamera() {
     camera?.abort()
     camera = draw = null
+    closeUp.hidden=true
     get('driver').setAttribute('aria-pressed', 'false')
     get('camera').hidden = true
   }
@@ -521,6 +594,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       if (signal.aborted) return
       draw = render
       draw(selected.m)
+      offerModel(selected.m)
       set('camera-state', '')
     } catch {
       if (signal.aborted) return
@@ -556,6 +630,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       pause()
       hideCamera()
       map.off('click', pick)
+      markers.remove()
       overlay.remove()
       marker.remove()
       highlight.remove()

@@ -1,3 +1,5 @@
+import { addRoadside } from './roadside.js'
+import { safetyPlan } from './geo/safety.js'
 import { structuresScene } from './structures.js'
 import { materials as roadMaterials } from './materials.js'
 import { summitScene } from './summit.js'
@@ -12,12 +14,13 @@ function landscape(scene, road, geo, course, land, maps, reduced) {
   const material = new T.MeshLambertMaterial({ map: maps.ground, vertexColors: true })
   if (sat) {
     sat.colorSpace = T.SRGBColorSpace
-    const transform = ([w, s, e, n]) => new T.Vector4(
-      (geo.lon - w) / (e - w),
-      (geo.lat - s) / (n - s),
-      1 / (geo.sx * (e - w)),
-      -1 / (geo.sz * (n - s)),
-    )
+    const transform = ([w, s, e, n]) =>
+      new T.Vector4(
+        (geo.lon - w) / (e - w),
+        (geo.lat - s) / (n - s),
+        1 / (geo.sx * (e - w)),
+        -1 / (geo.sz * (n - s)),
+      )
     const uv = transform(course.imagery.bounds)
     const detail = course.aerial?.canvas && new T.CanvasTexture(course.aerial.canvas)
     if (detail) {
@@ -29,7 +32,8 @@ function landscape(scene, road, geo, course, land, maps, reduced) {
       if (detail) {
         shader.uniforms.tiles = { value: detail }
         shader.uniforms.tileGeo = { value: transform(course.aerial.bounds) }
-        shader.fragmentShader = '#define ROAD_DETAIL 1\nuniform vec4 tileGeo; uniform sampler2D tiles;\n' + shader.fragmentShader
+        shader.fragmentShader =
+          '#define ROAD_DETAIL 1\nuniform vec4 tileGeo; uniform sampler2D tiles;\n' + shader.fragmentShader
       }
       shader.uniforms.ortho = { value: sat }
       shader.uniforms.geo = { value: uv }
@@ -378,6 +382,10 @@ function scenery(scene, road, land, maps, summit, reduced) {
     side: T.DoubleSide,
   })
   const scratch = new T.Object3D()
+  const objects = road.geography?.infrastructure
+  const guards = objects?.length ? safetyPlan(road, land) : null
+  const rollers = objects?.some(o => !o.reason && o.kind === 'pylon') && new T.CylinderGeometry(0.5,0.5,1,12)
+  const wheelMat = rollers && new T.MeshLambertMaterial()
   const sections = []
   for (let base = -15; base < road.length + 35; base += 120) {
     const batches = new Map(),
@@ -392,6 +400,18 @@ function scenery(scene, road, land, maps, summit, reduced) {
       batches.set(mat, items)
     }
     const end = Math.min(road.length + 35, base + 120)
+    if (guards)
+      addRoadside(
+        objects,
+        guards,
+        base,
+        end,
+        road.length,
+        land,
+        (...args) => add(railMat, geom, ...args),
+        (p, side) => add(arrows, plane, p.x, p.y + 1.56, p.z, -side * 1.05, 1.05, 1, p.h + side * 0.36),
+        (...args) => add(wheelMat, rollers, ...args),
+      )
     for (let m = base; m < end; m += 3) {
       for (let side of [-1, 1]) {
         const w = road.widthAt(m, side)
@@ -402,7 +422,7 @@ function scenery(scene, road, land, maps, summit, reduced) {
         const diff = wrap(road.at(m + 11).h - road.at(m - 9).h)
         const downhill =
           land.ground(p.x + side * Math.cos(p.h) * 7, p.z + side * Math.sin(p.h) * 7).y - p.y < -0.9
-        if (downhill || Math.abs(diff) > 0.17 || m < 45) {
+        if (!guards && (downhill || Math.abs(diff) > 0.17 || m < 45)) {
           const l = Math.hypot(q.x - p.x, q.z - p.z)
           const h = Math.atan2(q.x - p.x, p.z - q.z)
           const slope = Math.atan2(q.y - p.y, l)
@@ -428,14 +448,14 @@ function scenery(scene, road, land, maps, summit, reduced) {
           }
           if (m % 12 === 0) add(postMat, geom, p.x, p.y + 0.71, p.z, 0.18, 0.11, 0.06, p.h, 0, 0xff3010)
         }
-        if (m % 15 === 0 && !land.mask.hit(p, 0.53) && Math.abs(diff) > 0.37 && side * diff < 0) {
+        if (!guards && m % 15 === 0 && !land.mask.hit(p, 0.53) && Math.abs(diff) > 0.37 && side * diff < 0) {
           add(postMat, geom, p.x, p.y + 0.8, p.z, 0.085, 2.2, 0.085, p.h, 0, 0x909090)
           add(arrows, plane, p.x, p.y + 1.56, p.z, -side * 1.05, 1.05, 1, p.h + side * 0.36)
-        } else if (m % 18 === 0) {
+        } else if (!guards && m % 18 === 0) {
           add(postMat, geom, p.x, p.y + 0.4, p.z, 0.14, 1.15, 0.14, p.h, 0, 0xeae9dc)
           add(postMat, geom, p.x, p.y + 0.89, p.z, 0.15, 0.16, 0.15, p.h, 0, 0xd01a10)
         }
-        if ((m % 180 === 0 || m === 18) && m > 0) {
+        if (!guards && (m % 180 === 0 || m === 18) && m > 0) {
           const v = road.point(m, side * (w + 1.35))
           if (!land.mask.hit(v, 3.21))
             add(banner, plane, v.x, v.y + 1.13, v.z, 6.4, 0.8, 1, v.h + side * 1.31)
@@ -468,6 +488,7 @@ function scenery(scene, road, land, maps, summit, reduced) {
           const width = height * (0.35 + rand() * 0.26),
             yaw = rand() * Math.PI
           if (
+            land.clearing(t) ||
             g.d < g.width + width / 2 + 1 ||
             land.mask.hit(t, width / 2 + 1, t, null) ||
             summit?.covered(t, width / 2 + 1)

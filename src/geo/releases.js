@@ -23,6 +23,14 @@ function source(provider, dataset, release, notice, uses, extra = {}) {
 
 export const registry = {
   roads: source('OpenStreetMap', 'Turini roads', '2026-12-24T16:31:19Z', osm, published),
+  vegetation: source('IGN', 'BD TOPO · Camp d’Argent vegetation', null, ign, published, {
+    accessed: '2026-12-26',
+    reviewed: '2026-12-26',
+  }),
+  base: source('Overture Maps / OpenStreetMap', 'Base infrastructure', '2026-12-16.0', osm, published, {
+    reviewed: '2026-12-26',
+    accessed: '2026-12-26',
+  }),
   presets: source('OpenStreetMap', 'Preset lines', null, osm, published),
   dem: source('IGN', 'LiDAR HD MNT', null, ign, published, {
     accessed: '2026-12',
@@ -194,6 +202,10 @@ export function inventory(course, pilot, pack) {
       pitch,
     })
   }
+  if (course.campCover)
+    link('Cover', 'campCover', 'vegetation', 'Closed conifer forest mask at 6 m', 'mapped')
+  for (const s of course.infrastructure ?? [])
+    link('Infrastructure', s.id, 'base', 'Mapped ' + s.kind + ' with modeled dimensions', 'mapped')
   for (const s of course.structures ?? [])
     link('Structure', s.id, 'topo', 'Reviewed ' + s.kind + ' with modeled approach heights', 'confirmed', {
       digest: null,
