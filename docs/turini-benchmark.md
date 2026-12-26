@@ -115,3 +115,42 @@ node scripts/preview-retention.mjs --portable > portable-retention.json
 Each pair opens the enhanced M70 driver view, scrubs to the summit approach, reverses it and returns to the editor. The second course uses hairpin and climb goals with standard detail. The runner checks that the selected lengths differ and each stays consistent. It leaves the application loaded for three warm-up pairs followed by four measured pairs. It waits for WebGL context loss and checks for surviving workers and inspector canvases before each memory sample. Locator waits avoid retaining old canvases in the test harness.
 
 Compare the range of the four samples for each route separately after requesting garbage collection. For this short diagnostic, flag a spread over 2 MiB in either the JavaScript heap or the browser's backing storage counter. The report includes both categories, DOM node and listener counts, and cumulative context creation and loss. The final negative control holds a 12 MiB array, verifies that the same detector flags it, then releases it and checks recovery. A warning merits a longer trace and allocation profile. This diagnostic can miss slow leaks, resource peaks, retained compiled code and GPU driver allocations.
+
+### Long ascent and image limits
+
+[Proposed ADR 0051](adr/ADR/0051.md) introduces a second M70 control. Generate it on the current web and portable builds, with all other local rendering jobs stopped. Use the [same runner](../scripts/preview-budget.mjs) as the short course. The extra flag in the second command simulates a coarse 2 GiB device memory hint. It does not restrict Chromium's actual allocations.
+
+```sh
+node scripts/preview-budget.mjs --long > long.json
+node scripts/preview-budget.mjs --long --constrained > limited.json
+```
+
+A [fixed local search result](../scripts/long-stage.mjs) supplies the rectangle 7.368–7.392° E, 43.976–43.985° N. No request for this name leaves the browser. The same pack, route search and seed 93712 build the course. Choose 3.5 km, asphalt, uphill and any difficulty. Expect 3.49 km after smoothing, 284 m ascent, 39 bends, seven nearby buildings with summit detail on and Les Chamois near the end. Scrub 20 synchronized positions starting at 2,874 m, every 10 m after three warmups. The short protocol keeps its original 874 m start.
+
+| Browser memory hint | Optional terrain tint | Mipmapped texture payload limit |
+| --- | --- | ---: |
+| At most 1 GiB | No imagery rendered | 0 |
+| Above 1 through 2 GiB | Base up to 768 px | 4 MiB |
+| Higher or unavailable, Low and preview | Base first, then detail up to 1,536 px each | 24 MiB |
+| Higher or unavailable, High | Base first, then detail up to 3,072 px each | 64 MiB |
+
+The caps leave room within the proposed 96 MiB additional GPU target. They are provisional. The coarse browser hint is never saved or transmitted. For Turini's 2,400 × 2,600 photo the reduced base is 709 × 768, about 2.77 MiB including all mips. A normal Low base costs 11.08 MiB and a registered summit crop can add 10 MiB. The cap affects scene textures after image decoding. It cannot prevent allocation failures during load. The original source remains available for offline replay, and the inspector explains when the memory hint limits rendering.
+
+#### Long control results
+
+26 December 2026, Chromium 156.0.8078.79, Linux x64 Xeon Platinum 8573C, ANGLE Vulkan SwiftShader, 390 × 844 touch, Low graphics. The two commands ran sequentially, with no concurrent local browser tests. One first generation and five warm generations per row, 20 synchronized camera draws. All time columns use ms. A warm p95 here is the slowest of five repeats.
+
+| Format | Summit | Memory hint | First | Warm p50 | Warm p95 | Camera open | Scrub p95 |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Web | Off | Default | 2518 | 547 | 923 | 3712 | 164.0 |
+| Web | On | Default | 3106 | 924 | 1058 | 4381 | 256.3 |
+| Portable | Off | Default | 2299 | 532 | 712 | 3708 | 159.5 |
+| Portable | On | Default | 2947 | 861 | 1071 | 4367 | 251.2 |
+| Web | Off | 2 GiB | 2203 | 568 | 757 | 3436 | 156.7 |
+| Web | On | 2 GiB | 3428 | 891 | 1077 | 4640 | 237.1 |
+| Portable | Off | 2 GiB | 2105 | 577 | 782 | 3597 | 159.8 |
+| Portable | On | 2 GiB | 2657 | 847 | 1104 | 4008 | 232.6 |
+
+All 40 repeats stayed below 3 s and transferred zero additional bytes. Both first enhanced web generations exceeded 3 s. Through first preview the web server returned 26,022,541 B with standard detail and 37,709,055 B with summit detail, a difference of 11.15 MiB. Portable served 40,444,225 B once. Max warm page heap/backing storage after collection was 8.3/22.5 MiB web and 11.9/98.2 MiB portable. The hint limits later scene uploads, so these preview counters need not change.
+
+Every synchronized scrub missed the target at p95. The paired runs cannot establish a real device speed improvement. Keep summit imagery opt-in. Physical phone and desktop measurements, including peak worker, WASM and driver allocations during the race, remain open under [#33](https://github.com/johnymontana/relate-rally/issues/33).

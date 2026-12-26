@@ -108,12 +108,13 @@ export async function driverInspector(page) {
   return { reversed, evidence, origin: await page.innerText('[data-origin]') }
 }
 
-export async function inspectSaved(page, saved) {
+export async function inspectSaved(page, saved, rendering) {
   await page.tap('.new')
   await page.tap('[data-saved]')
   await page.getByRole('button', { name: 'Inspect M70 pilot' }).tap()
   await page.waitForSelector('[data-scrub]')
   assert.equal(await sync(page), saved.reversed)
+  if (rendering) assert.match(await page.textContent('[data-providers]'), rendering)
   assert.equal(await page.textContent('[data-provenance]'), saved.evidence)
   await page.tap('[data-detail] summary')
   assert.equal(await page.innerText('[data-origin]'), saved.origin)

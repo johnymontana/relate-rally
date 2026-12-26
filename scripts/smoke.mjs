@@ -292,11 +292,15 @@ try {
   assert.match(await page.innerText('[data-ledger]'), /Roadside image/)
   assert.match(await page.innerText('[data-ledger]'), /2026-12-16.0/)
   await page.tap('#dismiss')
+  // A saved, detailed stage must launch on a constrained device and still
+  // contain the original evidence after racing with optional imagery off.
+  await page.evaluate(() => Object.defineProperty(navigator, 'deviceMemory', { value: 1, configurable: true }))
   await page.tap('#start')
   await page.waitForFunction(() => document.querySelector('.signal')?.textContent === 'GO')
   await page.tap('#pause')
   await page.tap('#exit')
-  await inspectSaved(page, inspected)
+  await inspectSaved(page, inspected, /Image rendering off for memory/)
+  await page.evaluate(() => delete navigator.deviceMemory)
   await legacyCourse(page)
   await checkClearance(page)
   console.log('Narrow-road remedy, shoulder, neutral bank and reverse passed.')

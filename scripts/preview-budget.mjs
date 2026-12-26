@@ -7,6 +7,10 @@ import { preview } from 'vite'
 import fixture from '../tests/fixtures/turini.json' with { type: 'json' }
 import { sampleFrames } from './sample-frames.mjs'
 
+import { selectLong, longRing, longWants } from './long-stage.mjs'
+
+const long = process.argv.includes('--long')
+const constrained = process.argv.includes('--constrained')
 const viewport = { width: 390, height: 844 }
 const repeats = 5
 const targetMs = 3000
@@ -66,12 +70,19 @@ async function measure(browser, url, portable, summit) {
   await page.goto(url)
   await page.waitForSelector('#settings')
   const menuMs = Math.round(performance.now() - start)
+  if (constrained)
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, 'deviceMemory', { value: 2, configurable: true }),
+    )
   await page.click('#settings')
   await page.click('[data-val=low]')
   await page.click('#dismiss')
   await page.click('.new')
-  await page.click('[data-approach]')
-  if (!summit) await page.click('[data-pilot]')
+  if (long) await selectLong(page, summit)
+  else {
+    await page.click('[data-approach]')
+    if (!summit) await page.click('[data-pilot]')
+  }
   const samples = []
   for (let i = 0; i <= repeats; i++) {
     if (i) await page.click('[data-back]')
@@ -88,22 +99,28 @@ async function measure(browser, url, portable, summit) {
     })
     const previewMs = Math.round((await ready.jsonValue()) - before)
     assert.equal(await page.isVisible('.rrb-error'), false, await page.textContent('.rrb-error'))
-    assert.deepEqual(await page.locator('.rrb-stats b').allTextContents(), [
-      (fixture.stages.m70.lengthMm / 1e6).toFixed(2) + ' km',
-      'uphill',
-      'asphalt',
-      '143 m',
-      '21',
-      'hard',
-    ])
+    assert.deepEqual(
+      await page.locator('.rrb-stats b').allTextContents(),
+      long
+        ? ['3.49 km', 'uphill', 'asphalt', '284 m', '39', 'hard']
+        : [
+            (fixture.stages.m70.lengthMm / 1e6).toFixed(2) + ' km',
+            'uphill',
+            'asphalt',
+            '143 m',
+            '21',
+            'hard',
+          ],
+    )
     assert.equal(await page.isVisible('[data-evidence]'), summit)
     if (summit) assert.match(await page.innerText('[data-proximity]'), /7 mapped buildings within 100 m/)
+    if (constrained) assert.match(await page.textContent('[data-providers]'), /Reduced image detail/)
     await page.requestGC()
     const { usedSize, backingStorageSize } = await session.send('Runtime.getHeapUsage')
     samples.push({ previewMs, served, pageHeapBytes: usedSize, pageBackingBytes: backingStorageSize })
   }
   const cameraTransfers = beginPhase()
-  const camera = await sampleFrames(page)
+  const camera = await sampleFrames(page, long ? 2874 : 874)
   const renderer = await page.evaluate(() => {
     const gl = document.createElement('canvas').getContext('webgl2')
     const ext = gl.getExtension('WEBGL_debug_renderer_info')
@@ -174,8 +191,9 @@ try {
         seed,
         osm,
         inputs,
-        preferences,
-        ring,
+        constrained,
+        preferences: long ? longWants : preferences,
+        ring: long ? longRing : ring,
         repeats,
         targetMs,
         results,

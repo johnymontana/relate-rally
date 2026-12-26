@@ -12,18 +12,42 @@ export function textureCost(width, height) {
   }
 }
 
-function upload(canvas, reduced) {
-  // Reduced scenes get a bounded colour map, retaining the same coverage.
-  const limit = reduced ? 1536 : 3072
+// The browser only supplies a coarse hint on some devices. This limits
+// optional tint textures. It never deletes the saved source or changes grip.
+export function imageBudget(reduced, memory = globalThis.navigator?.deviceMemory) {
+  const MiB = 1024 * 1024
+  if (memory > 0 && memory <= 1) return { limit: 0, bytes: 0, detail: false }
+  if (memory > 0 && memory <= 2) return { limit: 768, bytes: 4 * MiB, detail: false }
+  return reduced
+    ? { limit: 1536, bytes: 24 * MiB, detail: true }
+    : { limit: 3072, bytes: 64 * MiB, detail: true }
+}
+
+export function textureSize(canvas, { limit, bytes }) {
+  if (!canvas || !limit || !(canvas.width > 0 && canvas.height > 0)) return
   const ratio = Math.min(1, limit / Math.max(canvas.width, canvas.height))
+  const width = Math.max(1, Math.round(canvas.width * ratio))
+  const height = Math.max(1, Math.round(canvas.height * ratio))
+  if (!Number.isFinite(width + height)) return
+  const cost = textureCost(width, height)
+  if (cost <= bytes) return { width, height, cost }
+}
+
+function upload(canvas, { width, height }) {
   let target = canvas
-  if (ratio < 1) {
+  if (canvas.width !== width || canvas.height !== height) {
     target = document.createElement('canvas')
-    target.width = Math.round(canvas.width * ratio)
-    target.height = Math.round(canvas.height * ratio)
-    const ctx = target.getContext('2d')
-    ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(canvas, 0, 0, target.width, target.height)
+    target.width = width
+    target.height = height
+    try {
+      const ctx = target.getContext('2d')
+      if (!ctx) throw Error('Image buffer unavailable')
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(canvas, 0, 0, width, height)
+    } catch {
+      target.width = target.height = 1
+      return null
+    }
   }
   const texture = new T.CanvasTexture(target)
   texture.colorSpace = T.SRGBColorSpace
@@ -53,11 +77,21 @@ export function coverage(land, x, z, d, width, cell) {
   return Math.min(1, (d - width - 4) / 9)
 }
 
-export function terrainColor(material, course, geo, painted, reduced) {
+export function terrainColor(material, course, geo, painted, reduced, budget = imageBudget(reduced)) {
   const base = course.imagery
   if (!base?.canvas || base.cloudy || base.missing) return
-  const sat = upload(base.canvas, reduced)
-  const detail = registered(course.aerial) ? upload(course.aerial.canvas, reduced) : null
+  const size = textureSize(base.canvas, budget)
+  if (!size) return
+  const sat = upload(base.canvas, size)
+  if (!sat) return
+  const fine =
+    budget.detail &&
+    registered(course.aerial) &&
+    textureSize(course.aerial.canvas, {
+      limit: budget.limit,
+      bytes: budget.bytes - size.cost,
+    })
+  const detail = fine ? upload(course.aerial.canvas, fine) : null
   const textures = detail ? [sat, detail] : [sat]
   material.userData.aerialBytes = textures.reduce((n, t) => n + textureCost(t.image.width, t.image.height), 0)
   material.addEventListener('dispose', () => {
