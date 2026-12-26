@@ -116,7 +116,7 @@ async function release(tx, prior, catalog, keep = []) {
   for (const key of prior.assets) if (!used.has(key)) await tx.objectStore('assets').delete(key)
 }
 
-export async function saveCourse(course) {
+export async function saveCourse(course, carry = null) {
   const { id, name, surface, location, length, fictional } = course
   if (!id || !name) throw new Error('A saved course needs an ID and a name.')
   if (course.facts) {
@@ -127,10 +127,21 @@ export async function saveCourse(course) {
   const { manifest, frozen } = payload
   const comparison = comparisonKey(id, manifest)
   const assets = [...chunks.keys()]
-  await write(stores, async (tx) => {
+  await write(carry ? [...stores, 'records'] : stores, async (tx) => {
     const catalog = tx.objectStore('catalog')
     const rows = await catalog.getAll()
     const prior = rows.find((r) => r.id === id)
+    // An inspected copy can opt in to a compatible personal best. Never
+    // alias the two records or copy coaching. Verify the live source in this transaction.
+    if (carry && !prior && carry.id !== id && carry.copy === id && carry.physics === manifest.physics) {
+      const original = rows.find((r) => r.id === carry.id)
+      const key = comparisonKey(carry.id, manifest)
+      if (original?.comparison === key) {
+        const records = tx.objectStore('records')
+        const run = await records.get(key)
+        if (run) await records.put({ ...run, id: comparison })
+      }
+    }
     const histories = [...new Set([...(prior?.histories ?? [id]), comparison])]
     await release(tx, prior, rows, assets)
     for (const [key, value] of chunks) await tx.objectStore('assets').put(value, key)
@@ -145,6 +156,7 @@ export async function saveCourse(course) {
       assets,
       comparison,
       histories,
+      ...(course.corrections?.edits.length && { hasEdits: true }),
       updatedAt: Date.now(),
     })
   })

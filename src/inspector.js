@@ -162,6 +162,9 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     .map(([quality, metres]) => quality + ' ' + unit(metres, 1))
     .join(' · ')
   const width = sections.filter((s) => s.width).reduce((sum, s) => sum + s.end - s.start, 0)
+  const localWidth = sections
+    .filter((s) => s.widthEvidence?.startsWith('material/player/'))
+    .reduce((sum, s) => sum + s.end - s.start, 0)
   const dem = facts.sources.find((s) => s.id === 'dem')
   const pitch = length / (samples.length - 1)
   set(
@@ -177,7 +180,8 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
   set(
     'share',
     (course.geometryAssists?.minimumWidth ? 'Width with assistance ' : 'Mapped width ') +
-      unit(width) +
+      unit(width - localWidth) +
+      (localWidth ? ' · local width ' + unit(localWidth) : '') +
       ' · standard ' +
       unit(length - width) +
       '. Surface evidence ' +

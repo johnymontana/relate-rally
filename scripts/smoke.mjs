@@ -1,3 +1,4 @@
+import { correctionChecks } from './corrections.mjs'
 import { practiceChecks } from "./practice.mjs"
 import { infrastructureChecks } from './infrastructure.mjs'
 import { crossingChecks } from './crossings.mjs'
@@ -308,6 +309,8 @@ try {
   await crossingChecks(page)
   await infrastructureChecks(page)
   await practiceChecks(page)
+  await correctionChecks(page)
+  console.log('M70 corrections, undo, reversal, reload and explicit refresh passed.')
   console.log("Opt-in practice, no uploads and clearing coaching passed.")
   console.log("Camp infrastructure, reverse and offline projection passed.")
   console.log("Moulinet bridge, tunnel, return and reload passed.")
