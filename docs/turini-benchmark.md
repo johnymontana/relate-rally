@@ -102,3 +102,16 @@ The page starts an asynchronous engine preload. Add startup and first generation
 The measured first summit increment dropped from 27.67 MiB to 11.14 MiB, below the proposed 20 MiB allowance on this fixture. Vercel compression, caching and real network latency may differ. The first enhanced web preview took 54 ms longer in this single sample. Repeat transfers dropped to zero in all 20 revised trials. The price is retaining compiled code for the page lifetime. Rounded post-collection page heap was 7–8 MiB on web and 10–11 MiB on portable, with approximately 22 and 96 MiB of backing storage respectively. These counters omit compiled-code and GPU costs.
 
 **Hold wider defaults.** Every measured synchronized scrub p95 exceeds 33.3 ms on software WebGL. Measure actual race frame times, GPU resources, worker and WASM peaks and repeated stage changes on target hardware. A short pilot on a virtual Linux host cannot establish the phone budget. [Issue #33](https://github.com/johnymontana/relate-rally/issues/33) also needs a 3–4 km M70 drive, a town, a US forest, farmland and a sparse-data region.
+
+### Switching courses
+
+Use the optional [Chromium retention check](../scripts/preview-retention.mjs) after building. It exercises the inspector lifecycle from [proposed ADR 0010](adr/ADR/0010.md), [proposed ADR 0023](adr/ADR/0023.md) and [proposed ADR 0038](adr/ADR/0038.md). All external requests are blocked. Both runs use a new browser context and Low graphics.
+
+```sh
+node scripts/preview-retention.mjs > web-retention.json
+node scripts/preview-retention.mjs --portable > portable-retention.json
+```
+
+Each pair opens the enhanced M70 driver view, scrubs to the summit approach, reverses it and returns to the editor. The second course uses hairpin and climb goals with standard detail. The runner checks that the selected lengths differ and each stays consistent. It leaves the application loaded for three warm-up pairs followed by four measured pairs. It waits for WebGL context loss and checks for surviving workers and inspector canvases before each memory sample. Locator waits avoid retaining old canvases in the test harness.
+
+Compare the range of the four samples for each route separately after requesting garbage collection. For this short diagnostic, flag a spread over 2 MiB in either the JavaScript heap or the browser's backing storage counter. The report includes both categories, DOM node and listener counts, and cumulative context creation and loss. The final negative control holds a 12 MiB array, verifies that the same detector flags it, then releases it and checks recovery. A warning merits a longer trace and allocation profile. This diagnostic can miss slow leaks, resource peaks, retained compiled code and GPU driver allocations.
