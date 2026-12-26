@@ -978,3 +978,41 @@
   border: 0;
   padding: 2px;
 }
+.rrb-panel [data-import-drive] {
+  margin-bottom: 10px;
+  min-height: 40px;
+  width: 100%;
+}
+.rrb-panel [data-track-editor] fieldset {
+  min-width: 0;
+  padding: 0;
+  margin: 12px 0;
+  border: 0;
+}
+.rrb-panel [data-track-editor] select {
+  width: 100%;
+  min-height: 42px;
+  margin: 8px 0;
+  color: white;
+  background: #24282c;
+}
+.rrb-panel [data-track-editor] button {
+  min-height: 44px;
+  height: auto;
+  padding: 10px;
+  width: 100%;
+  margin: 5px 0;
+}
+.rrb-panel [data-track-editor] button:not([data-cancel-drive]) {
+  background: #ffffff12;
+  color: #61f3cc;
+}
+.rrb-panel .rrb-trim {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 10px;
+}
+.rrb-panel .rrb-trim input {
+  width: 100%;
+  min-width: 0;
+}

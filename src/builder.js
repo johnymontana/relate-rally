@@ -52,7 +52,7 @@ import { openingLayers } from './geo/encounters.js'
 import { calibrate } from './geo/references.js'
 import { approach, compilePilot, reversePilot } from './geo/m70.js'
 import { refineBuildings } from './geo/proximity.js'
-import summit from './geo/m70.json' with { type: 'json' }
+import { summit } from './geo/summit-data.js'
 import './builder.css'
 
 const icon = (shape) => createElement(shape, { 'aria-hidden': true, width: 18, height: 18 }).outerHTML
@@ -152,14 +152,15 @@ function installLayers(map, container, signal) {
   }
 
   const toggle = container.querySelector('[data-layer]')
-  let satellite = true
+  let satellite = true,
+    privateArea = false
   function update() {
     const view = map.getBounds()
-    toggle.hidden = !view.intersects(localBounds)
+    toggle.hidden = privateArea || !view.intersects(localBounds)
     toggle.innerHTML = icon(Layers) + (satellite ? 'Streets' : 'Aerial')
-    if (!satellite || !localBounds.contains(view)) tiles.addTo(map)
+    if (!privateArea && (!satellite || !localBounds.contains(view))) tiles.addTo(map)
     else tiles.remove()
-    if (satellite) aerial.addTo(map)
+    if (satellite || privateArea) aerial.addTo(map)
     else aerial.remove()
   }
   toggle.onclick = () => {
@@ -178,6 +179,10 @@ function installLayers(map, container, signal) {
     )
   L.control.scale({ imperial: false }).addTo(map)
   update()
+  return (enabled) => {
+    privateArea = enabled
+    update()
+  }
 }
 
 // The selected distance is always stored in metres. Converting the visible
@@ -281,6 +286,8 @@ export function mountBuilder(root, onSelect) {
               <button data-pilot aria-pressed="false">Summit detail · Off</button>
             </div>
             <div class="rrb-pin-actions"><button data-pins>Set route pins</button><button data-drop-pins hidden>Clear</button></div>
+            <button data-import-drive>Import GPX or GeoJSON</button>
+            <input hidden type="file" data-drive-file accept=".gpx,.geojson,.json">
             <div class="rrb-preferences">${preferenceMarkup()}</div>
             <details data-goals><summary>Route goals</summary>
               <p>Choose goals to compare routes. Unmapped stretches earn no bonus. Outlooks are checked after selection.</p>
@@ -303,6 +310,7 @@ export function mountBuilder(root, onSelect) {
         </div>
         <div data-progress hidden><div>${icon(LoaderCircle)} <span role="status"></span></div>
           <button data-abort>${icon(X)} Cancel</button></div>
+        <section data-track-editor hidden></section>
         <section data-pin-editor hidden></section>
         <section data-comparison hidden>
           <div class="rrb-revise"><button data-return>${icon(ArrowLeft)} Edit course</button><h3 data-count></h3></div>
@@ -390,6 +398,50 @@ export function mountBuilder(root, onSelect) {
       ? 'Edit route · ' + next.recipe.stops.length + ' stops · ' + next.recipe.excluded.length + ' excluded'
       : 'Set route pins'
     el('drop-pins').hidden = !next
+  }
+  el('import-drive').onclick = () => el('drive-file').click()
+  el('drive-file').onchange = async () => {
+    const file = el('drive-file').files[0]
+    el('drive-file').value = ''
+    if (!file) return
+    request?.abort()
+    request = new AbortController()
+    const { signal } = request
+    protectMap(true)
+    show('progress')
+    $('[data-progress] span').textContent = 'Preparing a private drive…'
+    const cancel = (reason) => {
+      edit()
+      if (reason) message(reason)
+    }
+    try {
+      const { trackEditor } = await import('./track-editor.js')
+      signal.throwIfAborted()
+      await trackEditor({
+        root,
+        map,
+        overlay,
+        fit,
+        signal,
+        file,
+        show,
+        cancel,
+        finish: (next, polygon) => {
+          selected = null
+          input.value = ''
+          area = polygon.map((p) => L.latLng(latLng(p)))
+          setPins(next)
+          edit()
+        },
+      })
+    } catch (error) {
+      if (!signal.aborted)
+        cancel(
+          file.size > 4 * 1024 * 1024
+            ? 'Choose a file up to 4 MiB.'
+            : 'Could not open this recording. Try another GPX or GeoJSON file.',
+        )
+    }
   }
   el('drop-pins').onclick = () => setPins(null)
   el('pins').onclick = async () => {
@@ -513,7 +565,15 @@ export function mountBuilder(root, onSelect) {
     el('widen').hidden = true
     screen = next
     actions()
-    for (const key of ['editor', 'progress', 'pin-editor', 'comparison', 'preview', 'library'])
+    for (const key of [
+      'editor',
+      'progress',
+      'track-editor',
+      'pin-editor',
+      'comparison',
+      'preview',
+      'library',
+    ])
       el(key).hidden = key !== next
     el('saved').setAttribute('aria-pressed', next === 'library')
     el('new').setAttribute('aria-pressed', next !== 'library')
@@ -541,7 +601,7 @@ export function mountBuilder(root, onSelect) {
   }
   show('editor')
   refocus()
-  installLayers(map, root, lifetime.signal)
+  const protectMap = installLayers(map, root, lifetime.signal)
   el('in').onclick = () => map.zoomIn()
   el('out').onclick = () => map.zoomOut()
   el('center').onclick = refocus
@@ -614,6 +674,7 @@ export function mountBuilder(root, onSelect) {
     selected = null
     drawing(null)
     refocus()
+    protectMap(false)
   }
   function select(place) {
     setPins(null)
@@ -623,6 +684,7 @@ export function mountBuilder(root, onSelect) {
     input.blur()
     drawing(null)
     refocus()
+    protectMap(false)
   }
   el('box').onclick = () => drawing('box')
   el('polygon').onclick = () => drawing('polygon')
@@ -669,7 +731,7 @@ export function mountBuilder(root, onSelect) {
   })
   listen(document, 'keydown', (e) => {
     if (e.key === 'Escape') {
-      if (screen === 'pin-editor') {
+      if (screen === 'pin-editor' || screen === 'track-editor') {
         e.stopPropagation()
         edit()
         return
@@ -764,6 +826,7 @@ export function mountBuilder(root, onSelect) {
     show('editor')
     drawing(null)
     refocus()
+    protectMap(!!pins?.recipe.recording)
   }
   el('return').onclick = el('abort').onclick = el('new').onclick = el('back').onclick = edit
   function compilePreview(course, geo, requested) {
@@ -810,6 +873,16 @@ export function mountBuilder(root, onSelect) {
     const share = match.surfaces[wants.surface] || 0
     const specificSurface = wants.surface !== 'any'
     const notice = []
+    if (draft.recipe?.recording) {
+      const info = draft.recipe.recording
+      notice.push(
+        'Private drive · ' +
+          info.uncertain +
+          ' of ' +
+          info.samples +
+          ' samples flagged in the original match. Saves include mapped roads, area and match counts. The recording is discarded.',
+      )
+    }
     if (draft.recipe)
       notice.push(
         draft.recipe.stops.length +
@@ -1202,6 +1275,7 @@ export function mountBuilder(root, onSelect) {
               length: facts.length,
             }
             profile = compilePreview(copy, geo, !!copy.pilot)
+            if (copy.recipe?.recording) protectMap(true)
             draft = copy
             nameInput.value = copy.name
             el('source').textContent = [copy.roadSource, copy.terrain.source, copy.imagery?.source]

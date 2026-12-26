@@ -44,7 +44,7 @@ Reject a candidate below 60% of A's length. Against every earlier choice, requir
 
 ### Route pins
 
-Under [proposed ADR 0036](../../docs/adr/ADR/0036.md), the optional editor uses the same clipped sources and link splits as automatic planning. The first and last pins are required endpoints. Intermediate pins and required road spans are ordered. Exclusions alone still allow automatic endpoints. Keep at most 24 choices, including exclusions. Changing area clears the draft.
+Under [proposed ADR 0036](../../docs/adr/ADR/0036.md), the optional editor uses the same clipped sources and link splits as automatic planning. The first and last pins are required endpoints. Intermediate pins and required road spans are ordered. Exclusions alone still allow automatic endpoints. Keep at most 24 manual choices, including exclusions. [Imported drives](../geo/README.md#private-recordings) allow up to 128 to retain their intermediate spans. Changing area clears the draft.
 
 For a reproducible M70 example, choose **Try M70 ascent**, **Set route pins**, then search for M70. Add a pin at 25% of the first span, lock the third span from 0% to 100%, and add a pin at 75% of the fifth. Use the position slider or arrow keys to adjust. The road near the hotel is a suggestion only. Tapping the map lists nearby candidates within 65 m with snap distance, way and level. Confirm a span before adding it. Cancel discards edits. Apply preserves the draft for generation.
 

@@ -37,3 +37,15 @@ For live builds the terrain and imagery providers receive the bounding box of th
 Run `node src/geo/geo.test.js` to exercise the pack, clipping, route selection, offline behaviour and cancellation without network access.
 
 [Proposed ADR 0024](../../docs/adr/ADR/0024.md) pins the reviewed inputs for each build. Follow the [regional release guide](../../docs/regional-packs.md) when refreshing files or changing reuse permissions.
+
+## Private recordings
+
+**Import GPX or GeoJSON** opens a local file. Choose one part, enter start and end distances in metres, then select **Preview trim**. The amber line shows the trim. Check the request area before choosing to load roads. In Turini choose **Match offline**. The suggested road appears in mint. Red markers indicate uncertain positions. Review the pins, adjust the route if needed and apply your choices before generating. Cancel an import to keep your prior draft.
+
+[Proposed ADR 0037](../../docs/adr/ADR/0037.md) keeps input inside a temporary worker. The reader accepts GPX tracks or routes and WGS84 GeoJSON lines, with a 4 MiB file limit, 64 parts, 50,000 coordinates and latitude within ±85°. Select a continuous 300–8,000 m slice. Date-line crossings are unsupported. The initial GeoJSON pass strips properties and heights. We use spatially-relate 0.4.0 `geo-inspect` and `geo-import`, then read line coordinates from WKT in a temporary Relate graph. That import can contain GPX attributes. Close it after reading. [Upstream #167](https://github.com/johnymontana/spatially-relate/issues/167) proposes a direct metadata-free reader.
+
+The recording preview suspends remote street tiles. An outside-pack request uses the rounded trim rectangle with a 180 m road margin. Generating a remote course later uses the usual 350 m terrain and imagery margin. Provider tile footprints can extend beyond that area. No GPX, timestamps, filenames or discarded endpoints go into service requests. Raw recording coordinates stay out of the saved stage. Matched roads and the selected region can still identify the journey.
+
+Build a disposable directed graph with two arcs per eligible closed-stage link and at most 15,000 links. Run `router.matchTrack` with six candidates, 40 m search radius, 5 m ambiguity tolerance and 800 m maximum jump. Retain both endpoints and thin dense samples to about 10 m spacing. Flag ambiguity and residuals over 15 m, reject gaps and preserve directed intermediate spans. The saved recipe holds up to 128 mapped choices and aggregate uncertainty from the initial match. The counts do not certify subsequent manual edits. Elevation and gameplay come from the ordinary stage builder.
+
+Use synthetic recordings in tests. The browser check previews a remote section and cancels before any lookup. It then trims an 880 m local drive, checks network requests and console output, edits a projected pin, reverses, inspects the IndexedDB save and races after reload.

@@ -1,8 +1,8 @@
 import L from 'leaflet'
 import { openSpatial } from '@johnymontana/spatially-relate'
-import { MAX_PINS, nearby, position, reference, validateRecipe } from './geo/pins.js'
+import { pinLimit, nearby, position, reference, validateRecipe } from './geo/pins.js'
 import { prepareNetwork } from './geo/network.js'
-import summit from './geo/m70.json' with { type: 'json' }
+import { summit } from './geo/summit-data.js'
 import { inside } from './geo/roads.js'
 import { pinsNetwork } from './geo/build.js'
 import { preloadGraph } from './graph/index.js'
@@ -231,8 +231,8 @@ export async function pinEditor(root, map, overlay, polygon, previous, signal, r
     const ref = reference(selected)
     const s = direction ? { ref, direction } : { ref, fraction }
     if (editing >= 0 && !direction) stops[editing] = s
-    else if (stops.length + excluded.length < MAX_PINS) stops.push(s)
-    else return warn('Remove a choice first. Maximum ' + MAX_PINS + '.')
+    else if (stops.length + excluded.length < pinLimit(recipe)) stops.push(s)
+    else return warn('Remove a choice first. Maximum ' + pinLimit(recipe) + '.')
     render()
   }
   const confirm = root.closest('.rrb-panel').querySelector('[data-use-pins]')
@@ -265,8 +265,8 @@ export async function pinEditor(root, map, overlay, polygon, previous, signal, r
   el('lock-back').onclick = () => add(-1)
   el('exclude').onclick = () => {
     const ref = reference(selected)
-    if (stops.length + excluded.length >= MAX_PINS)
-      return warn('Remove a choice first. Maximum ' + MAX_PINS + '.')
+    if (stops.length + excluded.length >= pinLimit(recipe))
+      return warn('Remove a choice first. Maximum ' + pinLimit(recipe) + '.')
     if (!excluded.includes(ref)) excluded.push(ref)
     render()
   }

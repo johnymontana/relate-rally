@@ -1,6 +1,6 @@
 import { loadLandscape } from './landscape.js'
 import { requestedGoals } from '../graph/goals.js'
-import summit from './m70.json' with { type: 'json' }
+import { summit } from './summit-data.js'
 import { selectPack } from './region.js'
 import { localTerrain } from './index.js'
 import { distance, turiniBounds } from './presets.js'
@@ -9,7 +9,7 @@ import { localNetwork } from './network.js'
 import { routeArea } from '../graph/route-area.js'
 import { highResolution, imagery, simulated, terrarium } from './sources.js'
 
-function extent(points, padding = 0) {
+export function extent(points, padding = 0) {
   const x = points.map((p) => p[0]),
     y = points.map((p) => p[1])
   const s = Math.min(...y),

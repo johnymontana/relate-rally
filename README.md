@@ -40,6 +40,8 @@ In the Vercel project, track `vercel-production` under **Settings → Environmen
 | Surface | Asphalt, gravel or dirt |
 | Corner difficulty | Easy, moderate or hard |
 
+**Import GPX or GeoJSON** to [trim a private drive](src/geo/README.md#private-recordings) on your device. Pick one continuous part, preview the trim and review the matched roads before generating. Turini works offline. Elsewhere, check the displayed area before requesting roads. A saved route may still reveal places you visit.
+
 **Set route pins** to choose a start, finish and ordered stops. Tap the map or search for M70, confirm a span and adjust the position. Lock a whole span in either direction or exclude it. Choose **Apply route choices**. A [pinned route](src/graph/README.md#route-pins) keeps the finish even if that misses the target length.
 
 **Compare routes** shows up to three distinct choices, their profiles, shared distance and costs. Open [Route goals](src/graph/README.md#route-goals) to favor hairpins, continuous climbing, forest or village passes. Tap a goal to highlight its contributing stretches. The inspector checks confirmed outlooks after selection.
