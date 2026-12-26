@@ -1,3 +1,4 @@
+import { imageBudget } from './terrain-color.js'
 import { report } from './geo/providers.js'
 import { nearbyInfrastructure } from './geo/infrastructure.js'
 import { safetyPlan } from './geo/safety.js'
@@ -206,6 +207,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       (course.fit?.metrics ? ' · absolute datum and vertical error unknown' : ''),
   )
   const evidence = report(course)
+  const budget = imageBudget(true)
   const attempts = course.delivery ?? []
   const missing = attempts.filter((p) => p.failure).map((p) => p.id + ' (' + p.failure + ')')
   set(
@@ -218,6 +220,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
       evidence.grid ? evidence.grid.toLocaleString() + ' base grid cells' : 'Ground coverage unknown',
       'Vertical datum unverified',
       evidence.image || 'No base image',
+      evidence.image && !budget.detail && (budget.limit ? 'Reduced image detail for memory' : 'Image rendering off for memory'),
       course.pack?.coverage.image === 'partial' && 'Partial imagery',
       attempts.length && Math.ceil(attempts.reduce((sum, p) => sum + p.bytes, 0) / 1024) +
         ' KiB read during generation (response bodies only)',

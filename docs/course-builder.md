@@ -42,7 +42,7 @@ Keep summit detail opt-in while collecting [device measurements](turini-benchmar
 
 | Work | Player outcome and check |
 | --- | --- |
-| [Performance #33](https://github.com/johnymontana/relate-rally/issues/33) and [M70 #34](https://github.com/johnymontana/relate-rally/issues/34) | Measure a 3–4 km route on a midrange phone, verify resource release across course switches and compare replay checkpoints at both qualities. Collect 20 independent width checks and blinded feedback from at least ten familiar drivers. |
+| [Performance #33](https://github.com/johnymontana/relate-rally/issues/33) and [M70 #34](https://github.com/johnymontana/relate-rally/issues/34) | Repeat the [3.49 km test](turini-benchmark.md#long-ascent-and-image-limits) on a midrange phone, verify resource release across course switches and compare replay checkpoints at both qualities. Collect 20 independent width checks and blinded feedback from at least ten familiar drivers. |
 | [Landmark reconstruction #23](https://github.com/johnymontana/relate-rally/issues/23) | The [camera study](landmark-study.md) passed synthetic controls. Obtain permitted imagery, independent survey measurements and recognition evidence before replacing a model. |
 
 ## How the graph supports gameplay

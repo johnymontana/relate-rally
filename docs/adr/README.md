@@ -56,6 +56,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0048](ADR/0048.md) | Graph | Recommend practice only within an explicit route comparison |
 | [0049](ADR/0049.md) | Graph | Replay local corrections on a copy against directed source ranges |
 | [0050](ADR/0050.md) | Terrain | Select complete regional elevation products and account for layer delivery |
+| [0051](ADR/0051.md) | Rendering | Budget optional terrain textures before preparing a scene |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 
