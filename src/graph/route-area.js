@@ -1,18 +1,11 @@
+import { engineModule, spatialModules } from './modules.js'
+
 // Keep long graph imports, elevation sampling and path searches off the
 // rendering thread. Terminating a worker also cancels a running WASM query.
 export async function routeArea(request, onProgress, signal) {
   let pinWasm
   if (request.preferences?.recipe) {
-    if (typeof window !== 'undefined') {
-      const [engine, spatial] = await Promise.all([
-        import('@relate/relate-wasm/relate_bg.wasm?url'),
-        import('@johnymontana/spatially-relate/spatial.wasm?url'),
-      ])
-      pinWasm = {
-        relateWasm: new URL(engine.default, document.baseURI).href,
-        spatialWasm: new URL(spatial.default, document.baseURI).href,
-      }
-    } else pinWasm = request.pinWasm
+    pinWasm = typeof window !== 'undefined' ? await spatialModules(signal) : request.pinWasm
     signal?.throwIfAborted()
   }
   if (typeof Worker === 'undefined') {
@@ -33,9 +26,9 @@ export async function routeArea(request, onProgress, signal) {
     signal?.throwIfAborted()
     return planCourse(network, request.terrain, request.preferences, onProgress)
   }
-  const [{ default: PlannerWorker }, { default: wasmUrl }] = await Promise.all([
+  const [{ default: PlannerWorker }, engine] = await Promise.all([
     import('./planner.worker.js?worker&inline'),
-    import('@relate/relate-wasm/relate_bg.wasm?url'),
+    pinWasm?.relateWasm ?? engineModule(signal),
   ])
   signal?.throwIfAborted()
   const worker = new PlannerWorker()
@@ -53,10 +46,7 @@ export async function routeArea(request, onProgress, signal) {
         event.preventDefault()
         reject(new Error(event.message || 'Unable to start the course planner.'))
       }
-      // An inline worker runs at a blob URL. Resolve Vite's /assets/ path
-      // against the page before passing it to the worker. The portable build
-      // already supplies a complete blob URL for the same engine binary.
-      worker.postMessage({ ...request, pinWasm, wasmUrl: new URL(wasmUrl, document.baseURI).href })
+      worker.postMessage({ ...request, pinWasm, engine })
     })
   } finally {
     signal?.removeEventListener('abort', abort)

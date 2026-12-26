@@ -43,6 +43,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0035](ADR/0035.md) | Graph | Rank optional course goals by supported intervals in driving order |
 | [0036](ADR/0036.md) | Routing | Route ordered pins and locked spans in a temporary clipped graph |
 | [0037](ADR/0037.md) | Routing | Trim recordings locally before disclosing a road search area |
+| [0038](ADR/0038.md) | Distribution | Share compiled modules across disposable course workers |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 

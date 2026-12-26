@@ -1,3 +1,4 @@
+import { spatialModules } from './graph/modules.js'
 import L from 'leaflet'
 import { openSpatial } from '@johnymontana/spatially-relate'
 import { pinLimit, nearby, position, reference, validateRecipe } from './geo/pins.js'
@@ -26,10 +27,9 @@ function roadName(edge) {
 // Draft operations are local until Apply. The saved references identify
 // the source span and orientation, never the transient graph's row number.
 export async function pinEditor(root, map, overlay, polygon, previous, signal, ready, commit) {
-  const [ways, engine, spatial] = await Promise.all([
+  const [ways, wasm] = await Promise.all([
     previous?.ways ?? pinsNetwork(polygon, signal),
-    import('@relate/relate-wasm/relate_bg.wasm?url'),
-    import('@johnymontana/spatially-relate/spatial.wasm?url'),
+    spatialModules(signal),
     preloadGraph(),
   ])
   signal.throwIfAborted()
@@ -41,11 +41,7 @@ export async function pinEditor(root, map, overlay, polygon, previous, signal, r
     [...previous.recipe.stops.map((s) => s.ref), ...previous.recipe.excluded].some((ref) => !byRef.has(ref))
   )
     throw Error('These roads have changed. Clear the route choices and select them again.')
-  const store = await openSpatial({
-    ontology: false,
-    relateWasm: engine.default,
-    spatialWasm: spatial.default,
-  })
+  const store = await openSpatial({ ontology: false, ...wasm })
   if (signal.aborted) {
     await store.close()
     return

@@ -5,8 +5,8 @@ import { planCourse } from './planner.js'
 
 self.onmessage = async ({ data }) => {
   try {
-    const { ways, ring, terrain, preferences, wasmUrl } = data
-    await init({ module_or_path: wasmUrl })
+    const { ways, ring, terrain, preferences, engine } = data
+    await init({ module_or_path: engine })
     const network = await applyRecipe(
       prepareNetwork(ways, ring, terrain),
       terrain,

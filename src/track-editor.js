@@ -1,3 +1,4 @@
+import { spatialModules } from './graph/modules.js'
 import L from 'leaflet'
 import { pinsNetwork, extent } from './geo/build.js'
 import { TRACK_BYTES } from './geo/track.js'
@@ -6,11 +7,7 @@ import { pinEditor } from './pin-editor.js'
 const latLng = ([x, y]) => [y, x]
 export async function trackEditor({ root, map, overlay, fit, signal, file, show, finish, cancel }) {
   if (!file.size || file.size > TRACK_BYTES) throw Error('Use a nonempty GPX or GeoJSON file up to 4 MiB.')
-  const [{ default: TrackWorker }, { default: engine }, { default: spatial }] = await Promise.all([
-    import('./geo/track.worker.js?worker&inline'),
-    import('@relate/relate-wasm/relate_bg.wasm?url'),
-    import('@johnymontana/spatially-relate/spatial.wasm?url'),
-  ])
+  const { default: TrackWorker } = await import('./geo/track.worker.js?worker&inline')
   signal.throwIfAborted()
   const worker = new TrackWorker()
   const box = root.querySelector('[data-track-editor]')
@@ -176,11 +173,7 @@ export async function trackEditor({ root, map, overlay, fit, signal, file, show,
   }
   el('cancel-drive').onclick = () => cancel()
   show('track-editor')
-  worker.postMessage({
-    file,
-    wasm: {
-      relateWasm: new URL(engine, document.baseURI).href,
-      spatialWasm: new URL(spatial, document.baseURI).href,
-    },
-  })
+  const wasm = await spatialModules(signal)
+  signal.throwIfAborted()
+  worker.postMessage({ file, wasm })
 }

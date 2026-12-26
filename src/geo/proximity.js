@@ -1,3 +1,4 @@
+import { rasterModule, spatialModules } from '../graph/modules.js'
 import { prepareBuildings } from './buildings.js'
 import { sightGrid } from './sight.js'
 // Keep one footprint per physical building and one distance per directed
@@ -26,27 +27,22 @@ export function associate(buildings, count, rows) {
 }
 
 async function runJoin(geo, sections, buildings, signal, terrain, layers, pack) {
-  const [{ default: WorkerClass }, { default: engine }, { default: spatial }] = await Promise.all([
-    import('./footprints.worker.js?worker&inline'),
-    import('@relate/relate-wasm/relate_bg.wasm?url'),
-    import('@johnymontana/spatially-relate/spatial.wasm?url'),
-  ])
-  const grid = sightGrid(geo, terrain, prepareBuildings(buildings))
-  const raster = grid && (await import('@johnymontana/spatially-relate/raster.wasm?url').catch(() => null))
-  const rasterWasm = raster && new URL(raster.default, document.baseURI).href
-  signal.throwIfAborted()
-  // Resolve against the page. Inline workers have a blob URL in both builds.
-  const wasm = {
-    relateWasm: new URL(engine, document.baseURI).href,
-    spatialWasm: new URL(spatial, document.baseURI).href,
-  }
-  const worker = new WorkerClass()
-  let abort, timer
+  const deadline = new AbortController()
+  const abort = () => deadline.abort(signal.reason)
+  signal.addEventListener('abort', abort, { once: true })
+  const timer = setTimeout(() => deadline.abort(new Error('Building join timed out')), 15000)
+  let worker
   try {
+    const grid = sightGrid(geo, terrain, prepareBuildings(buildings))
+    const [{ default: WorkerClass }, wasm, rasterWasm] = await Promise.all([
+      import('./footprints.worker.js?worker&inline'),
+      spatialModules(deadline.signal),
+      grid && rasterModule(deadline.signal).catch(() => null),
+    ])
+    deadline.signal.throwIfAborted()
+    worker = new WorkerClass()
     return await new Promise((resolve, reject) => {
-      abort = () => reject(signal.reason)
-      signal.addEventListener('abort', abort, { once: true })
-      timer = setTimeout(() => reject(new Error('Building join timed out')), 15000)
+      deadline.signal.addEventListener('abort', () => reject(deadline.signal.reason), { once: true })
       worker.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data))
       worker.onerror = (event) => {
         event.preventDefault()
@@ -60,7 +56,8 @@ async function runJoin(geo, sections, buildings, signal, terrain, layers, pack) 
   } finally {
     clearTimeout(timer)
     signal.removeEventListener('abort', abort)
-    worker.terminate()
+    worker?.terminate()
+    deadline.abort()
   }
 }
 
