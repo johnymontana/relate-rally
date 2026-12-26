@@ -198,7 +198,13 @@ export function inventory(course, pilot, pack) {
       bounds && canvas?.height
         ? Math.round((((bounds[3] - bounds[1]) * 111132) / canvas.height) * 10) / 10
         : null
-    link('Image', 'imagery', local ? 'ortho' : source, 'Aerial mosaic resampled on terrain', 'mapped', {
+    link('Image', 'imagery', local ? 'ortho' : source, 'Muted aerial color · geometry masked', 'mapped', {
+      ...(course.imagery.profile && {
+        capture: course.imagery.profile.capture,
+        nativeResolution: course.imagery.profile.native ?? null,
+        mask: course.imagery.profile.mask,
+        resampling: course.imagery.profile.resampling,
+      }),
       pitch,
     })
   }

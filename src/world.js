@@ -1,3 +1,4 @@
+import { terrainColor, coverage, stitch } from './terrain-color.js'
 import { addRoadside } from './roadside.js'
 import { safetyPlan } from './geo/safety.js'
 import { structuresScene } from './structures.js'
@@ -10,58 +11,8 @@ import { texture, canvasTexture, low } from './graphics.js'
 import { clamp, wrap, lateralPoint } from './drive.js'
 
 function landscape(scene, road, geo, course, land, maps, reduced) {
-  const sat = course.imagery && new T.CanvasTexture(course.imagery.canvas)
   const material = new T.MeshLambertMaterial({ map: maps.ground, vertexColors: true })
-  if (sat) {
-    sat.colorSpace = T.SRGBColorSpace
-    const transform = ([w, s, e, n]) =>
-      new T.Vector4(
-        (geo.lon - w) / (e - w),
-        (geo.lat - s) / (n - s),
-        1 / (geo.sx * (e - w)),
-        -1 / (geo.sz * (n - s)),
-      )
-    const uv = transform(course.imagery.bounds)
-    const detail = course.aerial?.canvas && new T.CanvasTexture(course.aerial.canvas)
-    if (detail) {
-      detail.colorSpace = T.SRGBColorSpace
-      material.addEventListener('dispose', () => detail.dispose())
-    }
-    material.customProgramCacheKey = () => 'aerial-' + !!detail + '-' + !!land.mask.painted
-    material.onBeforeCompile = (shader) => {
-      if (detail) {
-        shader.uniforms.tiles = { value: detail }
-        shader.uniforms.tileGeo = { value: transform(course.aerial.bounds) }
-        shader.fragmentShader =
-          '#define ROAD_DETAIL 1\nuniform vec4 tileGeo; uniform sampler2D tiles;\n' + shader.fragmentShader
-      }
-      shader.uniforms.ortho = { value: sat }
-      shader.uniforms.geo = { value: uv }
-      shader.vertexShader =
-        'varying vec2 geoPos;\n' +
-        shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ngeoPos=position.xz;')
-      shader.fragmentShader =
-        'varying vec2 geoPos; uniform vec4 geo; uniform sampler2D ortho;\n' +
-        shader.fragmentShader.replace(
-          '#include <map_fragment>',
-          `
-        #include <map_fragment>
-        vec2 coord=geo.xy+geo.zw*geoPos;
-        float t=smoothstep(18.,135.,length(vViewPosition));
-        vec3 aerial=texture2D(ortho,coord).rgb;
-        #ifdef ROAD_DETAIL
-          vec2 localUV=tileGeo.xy+tileGeo.zw*geoPos;
-          vec4 sampleTile=texture2D(tiles,localUV);
-          vec2 margin=min(localUV,1.-localUV);
-          float fade=smoothstep(0.,0.025,min(margin.x,margin.y));
-          aerial=mix(aerial,sampleTile.rgb,sampleTile.a*fade*.75);
-        #endif
-        diffuseColor.rgb=mix(diffuseColor.rgb,aerial*1.25,t*.91);
-      `,
-        )
-    }
-    material.addEventListener('dispose', () => sat.dispose())
-  }
+  terrainColor(material, course, geo, land.mask.painted, reduced)
   // Blend the parking apron into the terrain mesh without creating
   // coplanar polygons, changing the DEM or adding drivable branches.
   if (land.mask.painted && maps.asphalt) {
@@ -103,20 +54,22 @@ function landscape(scene, road, geo, course, land, maps, reduced) {
   }
   // Multi-resolution terrain patches with skirts. Concentrate geometry
   // beside the running surface instead of allocating a dense rectangular DEM.
+  const divisions = reduced ? [40, 8, 4, 2] : [48, 12, 6, 3]
   const chunks = new Map(),
     size = 96
   for (let i = 0; i < land.samples.length; i += 14) {
     const p = land.samples[i],
       u = Math.floor(p.x / size),
       v = Math.floor(p.z / size)
-    const count = reduced ? 5 : 8
+    const count = reduced ? 6 : 9
     for (let a = -count; a <= count; a++)
       for (let b = -count; b <= count; b++) {
         const r = Math.max(Math.abs(a), Math.abs(b)),
           x = u + a,
           z = v + b
         const key = x * 100000 + z
-        const res = r <= 1 ? (reduced ? 40 : 48) : r <= 2 ? 12 : r <= 4 ? 6 : 3
+        // Adjacent patches must share every coarse edge vertex.
+        const res = divisions[r <= 1 ? 0 : r <= 2 ? 1 : r <= 4 ? 2 : 3]
         if (!chunks.has(key) || chunks.get(key).res < res) chunks.set(key, { x, z, res })
       }
   }
@@ -129,6 +82,7 @@ function landscape(scene, road, geo, course, land, maps, reduced) {
       uv = geom.attributes.uv
     const color = new Float32Array(pos.count * 3)
     const apron = land.mask.painted && new Float32Array(pos.count * 2)
+    const mask = material.userData.aerialBytes && new Float32Array(pos.count * 2)
     for (let k = 0; k < pos.count; k++) {
       const i = (k % (res + 3)) - 1,
         j = Math.floor(k / (res + 3)) - 1
@@ -140,6 +94,10 @@ function landscape(scene, road, geo, course, land, maps, reduced) {
       uv.setXY(k, px / 8, pz / 8 + y / 9)
       const a = clamp((d - width - 1) / 6, 0, 1)
       basis.setRGB(0.68 + 0.06 * a, 0.52 + 0.36 * a, 0.45 + 0.39 * a)
+      if (mask) {
+        mask[k * 2] = coverage(land, px, pz, d, width, size / res)
+        mask[k * 2 + 1] = land.clearing({ x: px, z: pz }) ? 1 : 0
+      }
       if (apron) {
         const point = { x: px, z: pz }
         const area = land.mask.material(point)
@@ -148,9 +106,11 @@ function landscape(scene, road, geo, course, land, maps, reduced) {
       }
       basis.toArray(color, 3 * k)
     }
+    if (mask) geom.setAttribute('terrainMask', new T.BufferAttribute(mask, 2))
     if (apron) geom.setAttribute('paved', new T.BufferAttribute(apron, 2))
     geom.setAttribute('color', new T.BufferAttribute(color, 3))
     geom.computeVertexNormals()
+    stitch(geom, res, (dx, dz) => chunks.get((x + dx) * 100000 + z + dz)?.res, land.ground)
     geom.computeBoundingSphere()
     const patch = new T.Mesh(geom, material)
     patch.receiveShadow = true
@@ -623,7 +583,7 @@ export async function world(scene, road, geo, course, previewSignal) {
   scene.background = sky
   scene.environment = sky
   scene.environmentIntensity = 0.43
-  scene.fog = new T.FogExp2(0xb3c8d3, reduced ? 0.0046 : 0.00335)
+  scene.fog = new T.FogExp2(0xb3c8d3, reduced ? 0.00385 : 0.0027)
   const sun = new T.DirectionalLight(0xffefc8, 3.2)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
@@ -638,7 +598,7 @@ export async function world(scene, road, geo, course, previewSignal) {
   track(scene, road, maps, land.mask)
   structuresScene(scene, road, land)
   const show = scenery(scene, road, land, maps, summit, reduced)
-  const range = reduced ? 410 : 700
+  const range = reduced ? 550 : 850
   return (s) => {
     show(s)
     const p = road.at(s + 13)

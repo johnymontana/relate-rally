@@ -50,6 +50,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0042](ADR/0042.md) | Terrain | Fit and freeze optional finalist elevations in the original road frame |
 | [0043](ADR/0043.md) | Terrain | Control crossing grades by source interval before freezing the race line |
 | [0044](ADR/0044.md) | Terrain | Place infrastructure once and retain its possible approaches |
+| [0045](ADR/0045.md) | Rendering | Check imagery registration and tint only exposed terrain |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 
