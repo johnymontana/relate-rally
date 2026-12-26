@@ -27,6 +27,7 @@ The linked decisions below are implemented proposals. Their review status is tra
 | [Inspect a matched width](source-matching.md) | At 936 m, check the supporting IGN road record and sampled offset. The [Transportation comparison](transportation.md) keeps OSM as the network. See [0040](adr/ADR/0040.md) and [0041](adr/ADR/0041.md). |
 | [Add roadside imagery](regional-packs.md#roadside-imagery) | Try the M70 ascent, select 64 KiB to see the cost warning, then choose 256 KiB and add detail. The extra layer is optional and travels with the save. See [0039](adr/ADR/0039.md). |
 | [Check the summit image](terrain-color.md) | Inspect the maximum landmark offset in the source evidence. Compare the road and skyline near 1,024 m with and without detail. See [0045](adr/ADR/0045.md). |
+| [Review a ground observation locally](street-review.md) | In a development checkout run `node scripts/street-review.mjs` to review and retract a synthetic facade tone on the M70. No observation enters a player save. See [0046](adr/ADR/0046.md). |
 | [Fit Turini elevation](terrain-fit.md) | Compare remeasured distances and climbs, then inspect the selected profile. The fitted samples are saved with the course. See [0042](adr/ADR/0042.md). |
 | [Try Moulinet crossings](crossings.md) | Scrub to 176 m for the tunnel and 1,598 m for the bridge. Compare their modeled grades with the ground and drive the return. |
 | [Try Camp d’Argent](infrastructure.md) | Tap a mapped lift marker to inspect an approach. At 282 m open Driver view and choose Pylon model. Amber markers identify placements held for review. |
@@ -39,7 +40,7 @@ Keep summit detail opt-in while collecting [device measurements](turini-benchmar
 | Work | Player outcome and check |
 | --- | --- |
 | [Performance #33](https://github.com/johnymontana/relate-rally/issues/33) and [M70 #34](https://github.com/johnymontana/relate-rally/issues/34) | Measure a 3–4 km route on a midrange phone, verify resource release across course switches and compare replay checkpoints at both qualities. Collect 20 independent width checks and blinded feedback from at least ten familiar drivers. |
-| [Street evidence #22](https://github.com/johnymontana/relate-rally/issues/22) and [landmark reconstruction #23](https://github.com/johnymontana/relate-rally/issues/23) | Validate rights-cleared observations against fixed camera positions. Trial multiview reconstruction on a single verified landmark. |
+| [Landmark reconstruction #23](https://github.com/johnymontana/relate-rally/issues/23) | Validate rights-cleared observations against fixed camera positions. Trial multiview reconstruction on a single verified landmark. |
 | [Persistent corrections #31](https://github.com/johnymontana/relate-rally/issues/31) and [opt-in practice #32](https://github.com/johnymontana/relate-rally/issues/32) | Let players lock corrections, review ambiguous matches and preview source changes before saving. Use local coaching patterns to recommend practice roads only with consent. |
 | [Regional rollout #35](https://github.com/johnymontana/relate-rally/issues/35) | Validate additional regions including a sparse area. Require local attribution, clear fallback labels, playable offline saves and acceptable device costs before broadening defaults. |
 
