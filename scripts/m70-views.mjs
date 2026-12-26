@@ -4,9 +4,11 @@ import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { randomInt } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
+import { blankPanel, blankSurvey, stations } from './m70-study.mjs'
 
-const out = resolve(process.argv[2] || 'dist/m70-study')
+const study = randomUUID()
+const out = resolve(process.argv[2] || '.m70-study/' + study)
 await mkdir(out, { recursive: true })
 const server = await createServer({ server: { host: '127.0.0.1', port: 5178 } })
 let browser
@@ -31,7 +33,7 @@ try {
         : r.abort(),
   )
   await page.goto(origin)
-  const results = await page.evaluate(async () => {
+  const results = await page.evaluate(async (stations) => {
     const { buildStage } = await import('/src/geo/index.js')
     const { approach, compilePilot, reversePilot } = await import('/src/geo/m70.js')
     const pack = (await import('/src/geo/m70.json')).default
@@ -106,7 +108,7 @@ try {
       const setup = performance.now() - init
       const frames = [],
         times = []
-      for (const m of [874, 924, 955, 991, 1024, 1063]) {
+      for (const m of stations) {
         const pos = reverse ? g.length - m : m
         const p = road.at(pos)
         camera.position.set(p.x, p.y + 1.45, p.z)
@@ -139,7 +141,7 @@ try {
       return { frames, times, warm, replay, setup, counts }
     }
     return { buildMs, length, landmarks, bytes: JSON.stringify(pilot).length }
-  })
+  }, stations)
   console.log(results)
   const views = [],
     metrics = []
@@ -168,7 +170,8 @@ try {
   if (errors.length) throw Error(errors.join('\n'))
   const key = []
   let html =
-    '<!doctype html><meta name="viewport" content="width=device-width"><title>Rally road study</title><style>body{font:18px system-ui;background:#17191a;color:#eee;max-width:1400px;margin:2em auto;padding:1em}img{width:49%}section{margin-bottom:3em}input{font:inherit;max-width:90%}</style><h1>Which view matches the road?</h1><p>Compare left and right from the same position. Identify a landmark in each view or enter “unsure” before choosing a preference. Record which view looks closer to the real place. Print to PDF to keep your responses. No answers are sent.</p><small>Roads © OpenStreetMap contributors (ODbL) · terrain, imagery and building data © IGN 2026 (Licence Ouverte 2.0) · POI from Overture Maps / Meta (CDLA Permissive 2.0).</small>'
+    '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Rally road study</title><style>body{font:18px system-ui;background:#17191a;color:#eee;max-width:1400px;margin:2em auto;padding:1em}img{width:49%}section{margin-bottom:3em;break-inside:avoid}@media print{body{background:white;color:black;font-size:12pt;margin:0}input{color:black}}input{font:inherit;max-width:90%}</style><h1>Which view matches the road?</h1><p>Compare left and right from the same position. Identify a landmark in each view or enter “unsure” before choosing a preference. Record which view looks closer to the real place. Print to PDF to keep your responses. No answers are sent.</p><small>Roads © OpenStreetMap contributors (ODbL) · terrain, imagery and building data © IGN 2026 (Licence Ouverte 2.0) · POI from Overture Maps / Meta (CDLA Permissive 2.0).</small>'
+  html += '<p>Study ' + study + '</p>'
   for (let count = 1; views.length; count++) {
     const [{ pair, reverse, i }] = views.splice(randomInt(views.length), 1)
     const left = randomInt(2)
@@ -185,8 +188,13 @@ try {
         .join(' ') +
       '</p></section>'
   }
-  await writeFile(resolve(out, 'study.html'), html)
-  await writeFile(resolve(out, 'key.json'), JSON.stringify({ results, metrics, key }, null, 2))
+  // Never replace an existing randomization or an operator's scored file.
+  const save = (name, data) => writeFile(resolve(out, name), data, { flag: 'wx', mode: 0o600 })
+  await save('key.json', JSON.stringify({ study, results, metrics, key }, null, 2))
+  await save('responses-template.json', JSON.stringify([blankPanel(study)], null, 2))
+  await save('widths.csv', blankSurvey())
+  await save('study.html', html + '</html>')
+  console.log('Study saved in', out)
 } finally {
   await browser?.close()
   await server.close()
