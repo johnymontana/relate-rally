@@ -100,7 +100,7 @@ const RANK = `
             WHEN $elevation = 'downhill' THEN 3.0 * slope
             ELSE 2.0 * abs(slope) - 1.5 * relief END) END AS elevationLoss,
     CASE WHEN $surface = 'any' THEN 0.0
-         WHEN $distance > 0 THEN 2.8 * (1.0 - share * c.meters / $distance)
+         WHEN $distance > 0 AND c.meters <= $distance THEN 2.8 * (1.0 - share * c.meters / $distance)
          ELSE 2.8 * (1.0 - share) END AS surfaceLoss,
     CASE WHEN $difficulty = 'any' THEN 0.0 ELSE
       (CASE WHEN difficulty = $difficulty THEN 0.0 ELSE 1.25 END) +
@@ -366,17 +366,45 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
     const [{ count }] = query('MATCH ()-[r:ROAD]->() RETURN count(r) AS count')
     if (count !== edges.length || junctions !== nodes.length)
       throw new Error('Relate could not load the complete road network.')
-    const pairs = endpointPairs(network, prefs)
-    const cap = prefs.distance || MAX
+    const pinned = !!network.steps?.length
+    const pairs = pinned ? [] : endpointPairs(network, prefs)
+    // Never cut off a required stop to satisfy a preference.
+    const cap = pinned ? Infinity : prefs.distance || MAX
+    const lockedMetres = (network.locked ?? []).reduce((m, id) => m + edges[id].meters, 0)
+    function orderedPath(weight) {
+      const vertices = [network.steps[0].vertex],
+        links = []
+      for (let i = 1; i < network.steps.length; i++) {
+        const step = network.steps[i],
+          a = vertices.at(-1),
+          b = step.vertex
+        if (a !== b) {
+          const [leg] = query(PATHS.replace("'cost'", "'" + weight + "'"), { pairs: [{ a, b }] })
+          if (!leg?.links?.length || leg.vertices[0] !== a || leg.vertices.at(-1) !== b)
+            throw Error(
+              'Leg ' + i + ' cannot reach stop ' + (i + 1) + '. Move the stop or remove an exclusion.',
+            )
+          vertices.push(...leg.vertices.slice(1))
+          links.push(...leg.links)
+        }
+        if (step.links) {
+          links.push(...step.links)
+          vertices.push(...step.vertices.slice(1))
+        }
+      }
+      return { links, vertices }
+    }
     const courses = [],
       paths = [],
       seen = new Set()
     function scorePaths(result) {
       for (const { links, vertices } of result) {
-        for (let direction = 0; direction < 2; direction++) {
+        for (let direction = 0; direction < (pinned ? 1 : 2); direction++) {
           const path = direction
             ? { links: links.slice().reverse(), vertices: vertices.slice().reverse() }
             : { links, vertices }
+          if (pinned && (!links.length || links.reduce((sum, id) => sum + edges[id].meters, 0) > MAX + 0.001))
+            continue
           const { line, meters, surfaces, supported, used } = trace(path, edges, cap)
           if (meters < MIN) continue
           // Different destinations can share the entire prefix up to the
@@ -403,6 +431,14 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
       const result = query(PATHS, { pairs: pairs.slice(i, i + 40) })
       scorePaths(result)
     }
+    if (pinned) {
+      onProgress('Routing pinned legs in order')
+      const preferred = orderedPath('cost')
+      scorePaths([preferred])
+      if (!courses.length) scorePaths([orderedPath('meters')])
+      if (!courses.length)
+        throw Error('Pinned route must be 300 m to 8 km. Move a stop or change a locked road.')
+    }
     if (!courses.length) return null
     onProgress('Comparing ' + courses.length + ' routes in Cypher')
     const [winner] = query(RANK + ' LIMIT 1', { ...prefs, courses })
@@ -419,7 +455,9 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
         query(`MATCH ()-[r:ROAD]->() SET r.explore = r.cost * CASE WHEN r.id IN $used THEN 12 ELSE 1 END`, {
           used: [...penalized],
         })
-        const alternatives = query(PATHS.replace("'cost'", "'explore'"), { pairs: stops })
+        const alternatives = pinned
+          ? [orderedPath('explore')]
+          : query(PATHS.replace("'cost'", "'explore'"), { pairs: stops })
         const before = penalized.size
         for (const path of alternatives) for (const link of path.links) penalized.add(link)
         if (penalized.size === before) break
@@ -485,6 +523,7 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
       }
       return {
         route,
+        ...(network.recipe && { recipe: network.recipe, lockedMetres }),
         ...(compare && {
           selection: {
             index,

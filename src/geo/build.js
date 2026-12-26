@@ -68,6 +68,15 @@ async function queryRoads(bounds, signal) {
   return asWays(json).map((way) => ({ ...way, timestamp: json.osm3s?.timestamp_osm_base }))
 }
 
+export async function pinsNetwork(ring, signal) {
+  const [w, s, e, n] = validate(ring)
+  const [west, south, east, north] = turiniBounds
+  if (w >= west && e <= east && s >= south && n <= north) return localNetwork()
+  const ways = await attempt(signal, 16000, (s) => queryRoads(extent(ring, 180), s))
+  if (!ways) throw Error('Mapped roads unavailable. Try pins later or generate without pins.')
+  return ways
+}
+
 async function liveTerrain(bounds, signal) {
   const dem =
     (await attempt(signal, 10000, (s) => highResolution(bounds, s))) ??
@@ -75,7 +84,7 @@ async function liveTerrain(bounds, signal) {
   return dem ?? simulated(bounds)
 }
 
-export async function build(ring, { onProgress = () => {}, signal, preferences } = {}) {
+export async function build(ring, { onProgress = () => {}, signal, preferences, pinWays } = {}) {
   signal?.throwIfAborted()
   const bounds = validate(ring)
   const [w, s, e, n] = bounds
@@ -98,9 +107,10 @@ export async function build(ring, { onProgress = () => {}, signal, preferences }
     // Request slightly beyond the ring to catch roads with nodes outside it.
     // Always clip back to the exact polygon before importing into Relate.
     onProgress('Fetching the area’s road network')
-    ways = await attempt(signal, 16000, (s) => queryRoads(extent(ring, 180), s))
+    ways = pinWays ?? (await attempt(signal, 16000, (s) => queryRoads(extent(ring, 180), s)))
     signal?.throwIfAborted()
     if (!ways) {
+      if (preferences?.recipe) throw Error('Mapped roads unavailable. The pinned route cannot be rebuilt.')
       const practice = practiceRoad(ring, bounds)
       if (!practice) throw new Error(missing)
       ways = [practice]

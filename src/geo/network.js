@@ -130,7 +130,7 @@ export function prepareNetwork(ways, ring, terrain) {
   function node([lon, lat], key) {
     if (key !== undefined && ids.has(key)) return ids.get(key)
     const id = nodes.length
-    nodes.push({ id, key, lon, lat, elevation: sampleHeight(terrain, lon, lat) })
+    nodes.push({ id, key, lon, lat, elevation: terrain ? sampleHeight(terrain, lon, lat) : 0 })
     if (key !== undefined) ids.set(key, id)
     return id
   }
@@ -145,7 +145,7 @@ export function prepareNetwork(ways, ring, terrain) {
         const b = node(points.at(-1), last ? keys[j] : undefined)
         // Sum the same sampled, filtered grades used for the driving profile.
         // A ridge between equal-height endpoints still counts as a climb.
-        const profile = drape(points, terrain)
+        const profile = terrain ? drape(points, terrain) : []
         let meters = 0,
           climb = 0,
           descent = 0
@@ -164,6 +164,7 @@ export function prepareNetwork(ways, ring, terrain) {
           climb,
           descent,
           wayId: way.wayId,
+          ...(way.ref && {ref:way.ref}),
           level: way.level,
           startFraction,
           endFraction,

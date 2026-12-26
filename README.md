@@ -40,7 +40,11 @@ In the Vercel project, track `vercel-production` under **Settings → Environmen
 | Surface | Asphalt, gravel or dirt |
 | Corner difficulty | Easy, moderate or hard |
 
-Relate loads all eligible mapped roads in the selected area. Cypher searches for connected routes, compares both directions and ranks candidates by how closely they meet your preferences. The preview shows the result, highlights partial matches and reports how many road links and candidate routes Relate considered. A course may cross several surfaces. The race changes tyre grip, road texture and dust as you cross each boundary.
+**Set route pins** to choose a start, finish and ordered stops. Tap the map or search for M70, confirm a span and adjust the position. Lock a whole span in either direction or exclude it. Choose **Apply route choices**. A [pinned route](src/graph/README.md#route-pins) keeps the finish even if that misses the target length.
+
+**Compare routes** shows up to three distinct choices, their profiles, shared distance and costs. Open [Route goals](src/graph/README.md#route-goals) to favor hairpins, continuous climbing, forest or village passes. Tap a goal to highlight its contributing stretches. The inspector checks confirmed outlooks after selection.
+
+Relate loads all eligible mapped roads in the selected area. Cypher searches for connected routes, compares allowed directions and ranks candidates by how closely they meet your preferences. The preview shows the result, highlights partial matches and reports how many road links and candidate routes Relate considered. A course may cross several surfaces. The race changes tyre grip, road texture and dust as you cross each boundary.
 
 **Try M70 ascent** selects an editable area near Col de Turini and switches **Summit detail** on. Select **Generate course** to plan a new climb. The preview outlines nearby buildings, highlights Les Chamois in gold and shows the closest distance from its footprint to the centreline. Check the mapped road width and estimated forest opening. Use **Reverse** to approach from the other side. To compare the same selection, choose **Edit course** and switch **Summit detail** off. Saving keeps the chosen version playable offline. See [pilot coverage and limitations](docs/m70.md).
 

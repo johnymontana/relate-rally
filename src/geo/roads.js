@@ -93,6 +93,7 @@ export function asWays({ elements }) {
       line: geometry.map((p) => [p.lon, p.lat]),
       ...classifySurface(tags),
       ...mappedWidth(tags),
+      ...(tags.ref && {ref:tags.ref}),
       name: tags.name || tags.ref || 'Rally stage',
     }))
 }
