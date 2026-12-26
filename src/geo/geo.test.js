@@ -263,3 +263,50 @@ test('a live-style selection loads disconnected roads before Relate chooses the 
   assert.equal(stage.terrain.fictional, true)
   assert.ok(stage.route.every((p) => inside(p, foreign) && Math.abs(p[1] - 61.47) < 1e-8))
 })
+
+test('optional landscape evidence ranks mapped visits without adding roads or requiring the layer', async (t) => {
+  let available = true
+  let lookups = 0
+  const road = {
+    type: 'way',
+    id: 10,
+    nodes: [1, 2],
+    tags: { highway: 'tertiary', name: 'Test route' },
+    geometry: [23.699, 23.741].map((lon) => ({ lon, lat: 61.47 })),
+  }
+  const village = {
+    type: 'way',
+    id: 40,
+    tags: { name: 'Test village', place: 'village' },
+    geometry: [
+      [23.697, 61.46],
+      [23.742, 61.46],
+      [23.742, 61.48],
+      [23.697, 61.48],
+      [23.697, 61.46],
+    ].map(([lon, lat]) => ({ lon, lat })),
+  }
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (!url.startsWith('https://overpass-api.de/')) throw new TypeError('No DEM')
+    if (decodeURIComponent(url).includes('["place"')) {
+      lookups++
+      if (!available) throw new TypeError('No cover')
+      return Response.json({ elements: [village] })
+    }
+    return Response.json({ elements: [road] })
+  })
+  const preferences = { distance: 600 }
+  const control = await buildStage(foreign, { preferences })
+  assert.equal(lookups, 0)
+  preferences.goals = ['villages', 'climb']
+  const mapped = await buildStage(foreign, { preferences })
+  assert.deepEqual(mapped.selection.goals.villages.ids, ['osm/way/40'])
+  assert.equal(mapped.selection.goals.villages.bonus, 0.8)
+  assert.equal(mapped.selection.goals.climb.known, 0)
+  assert.equal(mapped.network.edges, control.network.edges)
+  available = false
+  const fallback = await buildStage(foreign, { preferences })
+  assert.equal(lookups, 2)
+  assert.equal(fallback.selection.goals.villages.known, 0)
+  assert.deepEqual(fallback.route, control.route)
+})

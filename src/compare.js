@@ -1,3 +1,4 @@
+import { goalLabel } from './goal-labels.js'
 import L from 'leaflet'
 import { distance as metres } from './geo/presets.js'
 import { distance, esc, percentage, surfaceSummary } from './ui.js'
@@ -5,6 +6,33 @@ import { distance, esc, percentage, surfaceSummary } from './ui.js'
 const colors = ['#ff575d', '#5ce7ce', '#ffbe58']
 const coordinates = (route) => route.map(([x, y]) => [y, x])
 const label = (i) => String.fromCharCode(65 + i)
+
+// Clip by station rather than nearest point, so returning on a nearby
+// switchback does not select an earlier visit.
+function goalLines(route, ranges, horizontal) {
+  const lengths = [0]
+  for (let i = 1; i < route.length; i++) {
+    const step = metres(route[i - 1], route[i])
+    lengths.push(lengths[i - 1] + (horizontal ? step : Math.hypot(step, route[i][2] - route[i - 1][2])))
+  }
+  const total = lengths.at(-1)
+  return ranges.map(([a, b]) => {
+    const line = []
+    for (let i = 1; i < route.length; i++) {
+      const l = lengths[i - 1],
+        r = lengths[i]
+      if (l >= b * total) break
+      if (r <= a * total || l === r) continue
+      function at(m) {
+        const t = (m - l) / (r - l)
+        return [1, 0].map((k) => route[i - 1][k] * (1 - t) + route[i][k] * t)
+      }
+      if (!line.length) line.push(at(Math.max(l, a * total)))
+      line.push(at(Math.min(r, b * total)))
+    }
+    return line
+  })
+}
 
 function chart(route) {
   const levels = route.map((p) => p[2])
@@ -48,6 +76,7 @@ function explanation(option) {
     s.surfaceLoss.toFixed(2) +
     ', turns ' +
     s.cornerLoss.toFixed(2) +
+    (s.goals ? ', less goal bonuses ' + (s.base - s.loss).toFixed(2) : '') +
     ').'
   )
 }
@@ -113,6 +142,35 @@ export function compareRoutes(panel, overlay, fit, options, signal) {
       .join('')
     let selected = 0
     const buttons = [...cards.children]
+    const proof = panel.querySelector('[data-proof]')
+    const highlights = L.layerGroup().addTo(overlay)
+    function showGoals(i) {
+      highlights.clearLayers()
+      proof.replaceChildren()
+      const { selection, route } = options[i]
+      if (!selection.goals) return
+      const title = document.createElement('p')
+      title.textContent = 'Choose a goal to highlight the contributing stretches in white.'
+      proof.append(title)
+      for (const [key, g] of Object.entries(selection.goals)) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.textContent = goalLabel(key, g)
+        button.dataset.highlight = key
+        button.disabled = !g.ranges.length
+        button.setAttribute('aria-pressed', 'false')
+        button.onclick = () => {
+          const enable = button.getAttribute('aria-pressed') !== 'true'
+          for (const b of proof.querySelectorAll('button'))
+            b.setAttribute('aria-pressed', String(b === button && enable))
+          highlights.clearLayers()
+          if (!enable) return
+          const lines = goalLines(route, g.ranges, !!g.source)
+          L.polyline(lines, { color: '#fff', weight: 4, interactive: false }).addTo(highlights)
+        }
+        proof.append(button)
+      }
+    }
     function choose(i) {
       selected = i
       buttons.forEach((button, j) => {
@@ -124,6 +182,7 @@ export function compareRoutes(panel, overlay, fit, options, signal) {
         })
       })
       layers[i].bringToFront()
+      showGoals(i)
       info.textContent = explanation(options[i])
       confirm.textContent = 'Build route ' + label(i)
     }
@@ -133,6 +192,7 @@ export function compareRoutes(panel, overlay, fit, options, signal) {
       signal.removeEventListener('abort', abort)
       confirm.onclick = null
       cards.replaceChildren()
+      proof.replaceChildren()
       overlay.clearLayers()
       resolve(result)
     }

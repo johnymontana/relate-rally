@@ -1,3 +1,5 @@
+import { goalLabel } from './goal-labels.js'
+import { drivingGoals, goalNames, outlookGoal } from './graph/goals.js'
 import { hintAt } from './graph/context.js'
 import { occupancy } from './geo/occupancy.js'
 import { sourceAt } from './geo/references.js'
@@ -70,7 +72,7 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     <p data-profile></p><p data-quality></p><p data-sight></p>
     <p data-view-model hidden></p>
     <details data-detail><summary>Sources &amp; coverage</summary>
-      <p data-line></p><p data-routing hidden></p><p data-share></p><p data-origin></p><p data-elevation></p><p data-land></p><p data-height-source></p><div data-credits></div>
+      <p data-line></p><p data-routing hidden></p><p data-goal-result hidden></p><p data-goal-here hidden></p><p data-share></p><p data-origin></p><p data-elevation></p><p data-land></p><p data-height-source></p><div data-credits></div>
     </details>
     <label class="rrb-motion"><input type="checkbox" data-occupancy> Show roadside clearances</label>
     <p data-clearances hidden></p>
@@ -100,7 +102,29 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
         r.surfaceLoss.toFixed(2) +
         ' · turns ' +
         r.cornerLoss.toFixed(2) +
+        (r.goals ? ' · less bonuses ' + (r.base - r.loss).toFixed(2) : '') +
         '. Scores use estimated road and terrain data before final smoothing.',
+    )
+  }
+  const requested = course.selection?.goals
+  if (requested) {
+    const keys = Object.keys(requested)
+    const goals = {
+      ...requested,
+      ...drivingGoals(
+        keys,
+        samples.map((p) => ({ ...p, meters: p.d })),
+        profile.calls,
+        !course.terrain?.fictional,
+      ),
+    }
+    if (requested.scenic) goals.scenic = outlookGoal(length, geography.outlooks)
+    get('goal-result').hidden = false
+    set(
+      'goal-result',
+      'This direction · ' +
+        keys.map((k) => goalLabel(k, goals[k], false)).join('. ') +
+        '. Landscape uses the planning samples.',
     )
   }
   const slider = get('scrub')
@@ -303,6 +327,22 @@ export function mountInspector(root, map, course, profile, mapPadding, resume = 
     ].filter(Boolean)
     get('view-model').hidden = !model.length
     set('view-model', model.join(' · '))
+    if (requested) {
+      // Original cost uses planning stationing. Display it approximately
+      // alongside the calibrated source fraction for this directed visit.
+      const at = facts.reversed ? 1 - m / length : m / length
+      const matches = Object.entries(requested)
+        .filter(([, g]) => g.bonus > 0 && g.ranges.some(([a, b]) => a <= at && at <= b))
+        .map(
+          ([key, g]) =>
+            goalNames[key] +
+            ' (' +
+            (g.source ?? (key === 'climb' ? course.terrain.source : 'road geometry')) +
+            ')',
+        )
+      get('goal-here').hidden = !matches.length
+      set('goal-here', 'Original goal near this section · ' + matches.join(' · '))
+    }
     const wayVisit = facts.linear?.visits[s.visit]
     const fraction = wayVisit && sourceAt(facts.linear, wayVisit, facts.reversed ? length - m : m)
     const station = facts.stations.find((p) => nearby.some((n) => n.place === p.place))

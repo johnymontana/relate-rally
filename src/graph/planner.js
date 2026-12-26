@@ -1,3 +1,4 @@
+import { requestedGoals, drivingGoals, landscapeGoals, scoreGoals, orderGoals, outlookGoal } from './goals.js'
 import { shortlist } from './alternatives.js'
 // These statements run in the embedded Relate WASM engine. The line property
 // is a flat lon/lat list because graph properties cannot contain nested lists.
@@ -305,7 +306,7 @@ function trace(path, edges, cap, ways, visits) {
   return { line, meters, name, surface, surfaces, surfaceSpans, supported, used, inferred: inferred / meters }
 }
 
-function metrics(route) {
+function metrics(route, keys, realHeight) {
   const [lon, lat] = route[0],
     sx = 111320 * Math.cos((lat * Math.PI) / 180)
   let climb = 0,
@@ -316,14 +317,22 @@ function metrics(route) {
     else descent -= rise
     return { x: (x - lon) * sx, y: h, z: (lat - y) * 111132 }
   })
-  const notes = paceNotes(measure(points))
+  const samples = measure(points)
+  const notes = paceNotes(samples)
   let bendUnits = 0
   for (const n of notes) if (n.grade) bendUnits += [0, 4, 2.8, 1.6, 1, 0.45, 0.15][n.grade]
-  return { climb, descent, bendUnits }
+  return {
+    climb,
+    descent,
+    bendUnits,
+    goals: keys.length ? drivingGoals(keys, samples, notes, realHeight) : null,
+  }
 }
 
 export function planCourse(network, terrain, input = {}, onProgress = () => {}) {
   const prefs = coursePreferences(input)
+  const keys = requestedGoals(input.goals)
+  const goalsById = []
   const { nodes, edges } = network
   if (!edges.length) return null
   const db = new RelateDb()
@@ -376,7 +385,8 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
           const key = path.vertices[0] + ':' + prefix.join(',')
           if (seen.has(key)) continue
           seen.add(key)
-          const stats = metrics(drape(line, terrain))
+          const { goals, ...stats } = metrics(drape(line, terrain), keys, !terrain.fictional)
+          if (goals) goalsById.push(goals)
           courses.push({
             id: courses.length,
             meters,
@@ -397,7 +407,7 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
     onProgress('Comparing ' + courses.length + ' routes in Cypher')
     const [winner] = query(RANK + ' LIMIT 1', { ...prefs, courses })
     if (!winner) return null
-    const compare = input.compare === true
+    const compare = input.compare === true || keys.length > 0
     let options
     if (compare) {
       // Explore the original endpoints again without changing the cost
@@ -416,7 +426,37 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
         scorePaths(alternatives)
       }
       const ranked = query(RANK, { ...prefs, courses })
-      options = shortlist([winner, ...ranked.filter((r) => r.id !== winner.id)], paths, courses, edges)
+      const ordered = [winner, ...ranked.filter((r) => r.id !== winner.id)]
+      let candidates = ordered
+      if (keys.length) {
+        // Shape goals use the whole existing pool. Sample side evidence on
+        // a bounded group of finalists before deduplicating physical roads.
+        const shape = ranked.map((r) => scoreGoals(r, goalsById[r.id])).sort(orderGoals)
+        const landscape = keys.includes('forest') || keys.includes('villages')
+        let eligible = ordered
+        if (landscape) {
+          const keep = new Set(shape.slice(0, 16).map((r) => r.id))
+          for (const list of [ordered, shape]) {
+            for (const { score } of shortlist(list, paths, courses, edges)) keep.add(score.id)
+          }
+          eligible = ordered.filter((r) => keep.has(r.id))
+          for (const r of eligible) {
+            const { line } = trace(paths[r.id], edges, cap)
+            Object.assign(goalsById[r.id], landscapeGoals(keys, drape(line, terrain), input.landscape))
+          }
+        }
+        // Unknown or deferred evidence adds no bonus. Keep the usual A
+        // when every requested preference is unresolved.
+        const scored = eligible.map((r) => {
+          const g = goalsById[r.id]
+          if (keys.includes('scenic')) g.scenic = outlookGoal(courses[r.id].meters)
+          return scoreGoals(r, g)
+        })
+        if (scored.some((r) => r.loss !== r.base)) {
+          candidates = scored.sort(orderGoals)
+        } else candidates = scored
+      }
+      options = shortlist(candidates, paths, courses, edges)
     }
     function finish(score, shared, index) {
       const { id, profile, difficulty, distanceLoss, elevationLoss, surfaceLoss, cornerLoss, loss } = score
@@ -456,6 +496,7 @@ export function planCourse(network, terrain, input = {}, onProgress = () => {}) 
             surfaceLoss,
             cornerLoss,
             shared,
+            ...(keys.length && { goals: score.goals, base: score.base }),
           },
         }),
         branches: approaches(network, path, visits),

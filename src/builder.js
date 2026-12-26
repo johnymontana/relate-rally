@@ -1,3 +1,4 @@
+import { goalNames } from './graph/goals.js'
 import { compareRoutes } from './compare.js'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -261,7 +262,7 @@ export function mountBuilder(root, onSelect) {
             <button title="Search" aria-label="Search">${icon(Search)}</button>
             <div class="rrb-results" hidden></div>
           </form>
-          <p class="rrb-privacy" data-privacy>Submitting a non-local name sends it to Nominatim. Street maps request visible OSM tiles. Outside Turini, road and terrain services receive the area and a margin of up to 350 m.</p>
+          <p class="rrb-privacy" data-privacy>Submitting a non-local name sends it to Nominatim. Street maps request visible OSM tiles. Outside Turini, road, optional landscape and terrain services receive the area and a margin of up to 350 m.</p>
           <div class="rrb-line"><h3>Draw area</h3><span data-size></span></div>
           <div class="rrb-pair">
             <button data-box>${icon(SquareDashed)} Box</button>
@@ -279,6 +280,19 @@ export function mountBuilder(root, onSelect) {
               <button data-pilot aria-pressed="false">Summit detail · Off</button>
             </div>
             <div class="rrb-preferences">${preferenceMarkup()}</div>
+            <details data-goals><summary>Route goals</summary>
+              <p>Choose goals to compare routes. Unmapped stretches earn no bonus. Outlooks are checked after selection.</p>
+              <div>${Object.entries(goalNames)
+                .map(
+                  ([key, label]) =>
+                    '<button type="button" data-goal="' +
+                    key +
+                    '" aria-pressed="false">' +
+                    label +
+                    '</button>',
+                )
+                .join('')}</div>
+            </details>
             <button data-compare aria-pressed="false">Compare routes · Off</button>
             <div class="rrb-fit"><p>Find the closest match in this area.</p>
               <button data-reset aria-label="Reset preferences">${icon(RotateCcw)} Reset</button>
@@ -291,7 +305,7 @@ export function mountBuilder(root, onSelect) {
           <div class="rrb-revise"><button data-return>${icon(ArrowLeft)} Edit course</button><h3 data-count></h3></div>
           <p data-search-budget></p>
           <div data-route-list role="group" aria-label="Route choices"></div>
-          <p data-summary aria-live="polite"></p>
+          <p data-summary aria-live="polite"></p><div data-proof></div>
         </section>
         <div data-preview hidden>
           <div class="rrb-revise"><button data-back>${icon(ArrowLeft)} Edit course</button>
@@ -357,21 +371,35 @@ export function mountBuilder(root, onSelect) {
     draft
   let request, searchRequest, screen, profile, inspector
 
+  const goalButtons = [...el('goals').querySelectorAll('button')]
+  const activeGoals = () =>
+    goalButtons.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.goal)
+  for (const button of goalButtons)
+    button.onclick = () => {
+      button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'))
+      refreshChoices()
+    }
   const comparing = () => el('compare').getAttribute('aria-pressed') === 'true'
   function compare(enabled) {
     el('compare').setAttribute('aria-pressed', String(enabled))
-    el('compare').textContent = 'Compare routes · ' + (enabled ? 'On' : 'Off')
     refreshChoices()
   }
   el('compare').onclick = () => compare(!comparing())
   const choices = [...$('.rrb-preferences').querySelectorAll('select')]
   function refreshChoices() {
     for (const field of choices) field.classList.toggle('selected', field.selectedIndex > 0)
-    el('reset').disabled = !comparing() && choices.every((field) => !field.selectedIndex)
+    const count = activeGoals().length
+    el('goals').querySelector('summary').textContent = count ? 'Route goals · ' + count : 'Route goals'
+    el('compare').disabled = !!count
+    el('compare').textContent = count
+      ? 'Comparing routes for goals'
+      : 'Compare routes · ' + (comparing() ? 'On' : 'Off')
+    el('reset').disabled = !count && !comparing() && choices.every((field) => !field.selectedIndex)
   }
   function preferences() {
     return {
       compare: comparing(),
+      goals: activeGoals(),
       distance: Number(el('distance').value),
       elevation: el('elevation').value,
       surface: el('surface').value,
@@ -398,6 +426,8 @@ export function mountBuilder(root, onSelect) {
   }
   el('options').onchange = refreshChoices
   el('reset').onclick = () => {
+    for (const button of goalButtons) button.setAttribute('aria-pressed', 'false')
+    el('goals').open = false
     compare(false)
     for (const field of choices) field.selectedIndex = 0
     refreshChoices()

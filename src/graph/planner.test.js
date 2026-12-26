@@ -325,3 +325,48 @@ test('short spurs and opposite directions do not fill the shortlist in a valley'
     [],
   )
 })
+
+test('opt-in goals rank a hairpin across links once and preserve default ordering with missing evidence', () => {
+  const roads = [
+    way(
+      [
+        [0, 0],
+        [1000, 0],
+      ],
+      'asphalt',
+      'Straight',
+    ),
+    way(
+      [
+        [0, 400],
+        [450, 400],
+        [490, 404],
+      ],
+      'asphalt',
+      'Switchback',
+    ),
+    way(
+      [
+        [490, 404],
+        [473, 423],
+        [0, 435],
+      ],
+      'asphalt',
+      'Switchback',
+    ),
+  ]
+  const base = { distance: 900, compare: true }
+  const original = plan(roads, base)
+  assert.deepEqual(plan(roads, { ...base, goals: [] }), original)
+  const unknown = plan(roads, { ...base, goals: ['forest', 'villages', 'scenic'] })
+  assert.deepEqual(unknown.route, original.route)
+  assert.equal(unknown.selection.goals.villages.known, 0)
+  assert.equal(unknown.selection.goals.forest.known, 0)
+  assert.equal(unknown.selection.goals.scenic.bonus, 0)
+  const found = plan(roads, { ...base, goals: ['hairpins'] })
+  assert.equal(found.name, 'Switchback')
+  assert.equal(found.selection.goals.hairpins.count, 1)
+  assert.equal(found.selection.goals.hairpins.ranges.length, 1)
+  assert.ok(Math.abs(found.selection.base - found.selection.loss - 0.8 / 3) < 1e-7)
+  assert.equal(found.length, 900)
+})
