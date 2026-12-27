@@ -132,11 +132,13 @@ export async function drivingChecks(page) {
   await page.waitForFunction(() => document.querySelector('#gear')?.textContent === '2')
   await page.keyboard.down('s')
   await page.waitForFunction(() => document.querySelector('#kmh')?.textContent === '0')
-  await page.keyboard.up('s')
+  // This stage starts uphill. Keep the brake held across both shifts because
+  // unaided manual releases hill hold after 0.4 s without pedal input.
   await key('reverse').tap()
   await page.waitForFunction(() => document.querySelector('#gear')?.textContent === 'R')
   await page.keyboard.press('v')
   await page.waitForFunction(() => document.querySelector('#gear')?.textContent === '1')
+  await page.keyboard.up('s')
   await touch('touchStart', await point('brake', 1), await point('pad', 2))
   await page.waitForSelector(root + ' [data-control=brake].held')
   await page.setViewportSize({ width: 667, height: 375 })

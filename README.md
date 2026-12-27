@@ -79,7 +79,7 @@ Start with **Settings → Controls** to try the controls before a timed run. The
 | Camera / reset | Camera / hold reset arrow | C / R | On-screen tools |
 | Pause / resume | Pause / Resume | Esc or P | Start |
 
-**Reverse** is deliberate. Stop, lift off the gas and select R. Use gas to back up. Brake to stop and select D to move forward again. Holding the brake keeps the car stopped.
+**Reverse** is deliberate. Stop, lift off the gas and select R. Use gas to back up. Brake to stop and select D to move forward again. On a slope, hold the brake while changing direction to prevent rollback.
 
 ### Set up your phone
 
