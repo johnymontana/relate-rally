@@ -9,6 +9,7 @@ import { trackChecks } from './tracks.mjs'
 import { pinChecks } from './pins.mjs'
 import { checkClearance } from './widths.mjs'
 import { offlineChecks } from './offline.mjs'
+import { pwaChecks } from './pwa-smoke.mjs'
 import { legacyCourse } from './legacy.mjs'
 import { basicInspector, driverInspector, inspectSaved } from './inspector.mjs'
 // Run after npm run build. Optional CHROMIUM_PATH picks a system browser.
@@ -25,7 +26,8 @@ try {
   })
   await offlineChecks(browser)
   console.log('Offline upgrade, compatible records, quota rollback and shared asset deletion passed.')
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, hasTouch: true })
+  // Preserve the uncached network and worker budget checks in the main suite.
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, hasTouch: true, serviceWorkers: 'block' })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => {
@@ -52,6 +54,7 @@ try {
   })
   await page.goto(url)
   assert.equal(await page.locator('h1').textContent(), 'Malmö Harbour')
+  assert.equal(await page.locator('#install, link[rel=manifest]').count(), 2 * perPage)
   await page.click('#detail')
   await page.waitForSelector(".diagram image")
   assert.match(await page.innerText('#modal'), /Malmö Centralstation.*Neo4j.*Turning Torso/)
@@ -372,6 +375,11 @@ try {
     'M70 baseline, spatial footprint join, section inspector, reverse, save, reload and race passed.',
   )
   assert.deepEqual(errors, [])
+  if (!process.argv.includes('--portable')) {
+    await page.close()
+    await pwaChecks(browser, url)
+    console.log('Fresh offline launch, touch driving and local course generation passed.')
+  }
   console.log(
     'Offline menu, four garage liveries, settings, Cypher routing, preferences, reverse, save, reload, mixed surfaces, multi-touch, pressure, manual shifts, reverse gear, landscape controls and restart passed.',
   )

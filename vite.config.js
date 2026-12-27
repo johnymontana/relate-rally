@@ -1,7 +1,11 @@
 import { defineConfig } from 'vite'
 import { verifyPack } from './scripts/region.mjs'
+import { writeWorker } from './scripts/pwa-build.mjs'
 export default defineConfig({
-  plugins: [{ name: 'verify-regional-pack', apply: 'build', buildStart: verifyPack }],
+  plugins: [
+    { name: 'verify-regional-pack', apply: 'build', buildStart: verifyPack },
+    { name: 'offline-game', apply: 'build', writeBundle: ({ dir }) => writeWorker(dir) },
+  ],
   optimizeDeps: {
     include: [
       'three',

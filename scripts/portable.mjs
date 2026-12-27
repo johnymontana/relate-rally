@@ -53,6 +53,7 @@ function pack(path, bytes) {
 for (const path of await readdir('public', { recursive: true, withFileTypes: true })) {
   if (!path.isFile()) continue
   const file = path.parentPath + '/' + path.name
+  if (file === 'public/manifest.webmanifest' || file.replaceAll('\\', '/').startsWith('public/icons/')) continue
   let bytes = await readFile(file)
   if (path.name === 'credits.html' && path.parentPath.endsWith('malmo')) {
     const malmo = await readFile('public/malmo/city.json.gz', 'base64')

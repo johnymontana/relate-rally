@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Relate Rally",
+  "short_name": "Relate Rally",
+  "description": "Race six rally stages and build your own routes in the French Alps, even offline.",
+  "lang": "en",
+  "categories": ["games"],
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0b0c10",
+  "background_color": "#0b0c10",
+  "icons": [
+    { "src": "/icons/rally-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/rally-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/rally-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -4,6 +4,17 @@
 
 A single-player browser rally game. Race along Malmö’s waterfront, climb Pikes Peak in winter, drive the French Alps or make a stage from a map selection. Three.js renders the race, Blender supplies the cars, and Relate runs Cypher locally in WebAssembly. All course generation, simulation and storage run on the player's device.
 
+## Install on a phone and race offline
+
+Open [Relate Rally](https://relate-rally.vercel.app/) while connected. The hosted game starts saving about 70 MB after the page loads. Tap **Install** in the game header to check progress.
+
+- On Android, tap **Install Relate Rally** when offered, or choose **Install app** or **Add to Home screen** from Chrome’s menu.
+- On iPhone or iPad, open Safari’s **Share** menu, choose **Add to Home Screen**, enable **Open as Web App** if shown, then tap **Add**.
+
+Launch the home-screen icon once **while still online**. Tap **Offline** and wait for **Ready offline** before disconnecting. The installed app may use separate storage from your browser. You can also play offline in the original browser once it shows **Ready offline**.
+
+Race all six built-in stages and generate courses using the bundled Turini roads. Live maps, place searches, new road downloads outside the pack and new M70 aerial imagery need internet. If the download is interrupted, reconnect, check free space and tap **Retry download**. A device may reclaim site storage. Clearing site data also removes saved courses and times. To apply a downloaded update, close all game windows and reopen.
+
 ## Run
 
 Use a current WebGL 2 browser with hardware acceleration, WebAssembly, DecompressionStream and IndexedDB. The standalone build includes Malmö Harbour, Pikes Peak, four Turini stages and about 114 km of roads for custom routes. Open `Relate-Rally.html` in a browser that permits local pages to run JavaScript. If your browser restricts local files or storage, use a static server. For phones and tablets, serving the game at an HTTPS origin gives consistent access to browser storage and online maps.
@@ -17,7 +28,9 @@ npm run dev -- --host 0.0.0.0 --port 3000
 
 Open the URL printed by Vite. On the same network a phone or tablet can use the host's LAN address and port. For a production build, run `npm run build` and serve the contents of `dist/` at the root of a static site. Serve .wasm files as application/wasm. The .dem files are binary data packs. Leave their internal gzip streams intact. No database service, login, API key or application server is required.
 
-Run `npm run portable` to generate a self-contained `dist/Relate-Rally.html`. Run this after the regular build, which empties dist. A standalone file embeds all race assets and uses more startup memory. The web build loads assets on demand.
+The production web build generates `/sw.js` from the final assets. Serve it over HTTPS or localhost at the site root with revalidation enabled. The development server skips registration. See [proposed ADR 0058](docs/adr/ADR/0058.md) for cache scope and updates.
+
+Run `npm run portable` to generate a self-contained `dist/Relate-Rally.html`. Run this after the regular build, which empties dist. A standalone file embeds all race assets and uses more startup memory. It works independently of the web app manifest and service worker.
 
 ## Deploy to Vercel
 
@@ -153,4 +166,4 @@ npm run smoke
 npm run smoke -- --portable
 ```
 
-The smoke checks use Playwright Chromium. Install its browser with `npx playwright install chromium` or set CHROMIUM_PATH to an installed Chromium executable. They disable external requests and exercise preference changes, partial matches, reversal, mixed surfaces, persistent selection, simultaneous touch steering and pedal pressure, finger cancellation, manual shifts, deliberate reverse and restart in portrait and landscape. The portable check delivers only the HTML bytes from a temporary local origin. The unit tests include simulated drives of all six stages on all three profiles, identical touch replays across 30–144 fps, manoeuvre tests, sensor and vibration mocks, and the real Relate engine. A physical phone is needed to assess grip position, sensor drift, vibration strength and end-to-end input latency.
+The smoke checks use Playwright Chromium. Install its browser with `npx playwright install chromium` or set CHROMIUM_PATH to an installed Chromium executable. They disable external requests and exercise preference changes, partial matches, reversal, mixed surfaces, persistent selection, simultaneous touch steering and pedal pressure, finger cancellation, manual shifts, deliberate reverse and restart in portrait and landscape. The [PWA checks](scripts/pwa-smoke.mjs) retry a corrupted download, close the game, then reopen it offline to drive and generate a course. The portable check delivers only the HTML bytes from a temporary local origin. The unit tests include simulated drives of all six stages on all three profiles, identical touch replays across 30–144 fps, manoeuvre tests, sensor and vibration mocks, and the real Relate engine. A physical phone is needed to assess grip position, sensor drift, vibration strength and end-to-end input latency.

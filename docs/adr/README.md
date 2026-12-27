@@ -63,6 +63,7 @@ Relate Rally stores design decisions in a [Relate Markdown vault](https://relate
 | [0055](ADR/0055.md) | Simulation | Isolate revised handling and validate driving controls with replays |
 | [0056](ADR/0056.md) | Graph | Locate each pass by a landmark on the driven distance axis |
 | [0057](ADR/0057.md) | Simulation | Enable the four driving defaults while preserving saved choices |
+| [0058](ADR/0058.md) | Distribution | Install the hosted game and launch a complete build offline |
 
 Read `status` for the review outcome and `availability` for what has shipped. The initial records describe work already present in the code. They remain proposals until maintainer review.
 
