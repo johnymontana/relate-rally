@@ -1,7 +1,7 @@
 // Test-only. No browser, database access, or changes to player data.
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-import { Driver, profiles, tick } from '../src/controls.js'
+import { Driver, preferences, profiles, tick } from '../src/controls.js'
 import { Drive, Road, courseGeo } from '../src/drive.js'
 import { StageClock } from '../src/stage-clock.js'
 import { measure } from '../src/graph/course.js'
@@ -46,7 +46,7 @@ function decode([side, gas, brake]) {
 
 export function replay({ road, model }, inputs, fps, trace, stallMs = 0) {
   const car = new Drive(road, model)
-  const controls = new Driver(profiles.sport)
+  const controls = new Driver(preferences(profiles.sport))
   const clock = new StageClock([road.length / 3, (2 * road.length) / 3])
   let next = 0, now = 0, peak = 0, off = 0
   while (car.s < road.length && now <= inputs.length * 50 + 500) {
