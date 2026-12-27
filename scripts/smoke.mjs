@@ -1,3 +1,4 @@
+import { linkedDisplay, malmoDisplay } from './hud.mjs'
 import { correctionChecks } from './corrections.mjs'
 import { practiceChecks } from "./practice.mjs"
 import { infrastructureChecks } from './infrastructure.mjs'
@@ -53,6 +54,7 @@ try {
   assert.match(await page.innerText('#modal'), /Malmö Centralstation.*Neo4j.*Turning Torso/)
   await page.click('#infoRace')
   await page.waitForFunction(() => document.querySelector('.signal')?.textContent === 'GO')
+  await malmoDisplay(page)
   await page.tap('#pause')
   await page.tap('#exit')
   await page.click('#next')
@@ -76,6 +78,7 @@ try {
   await page.click('#infoRace')
   await page.waitForFunction(() => document.querySelector('.signal')?.textContent === 'GO')
   assert.equal(await page.textContent('#surface'), 'snow')
+  await linkedDisplay(page)
   assert.equal(await page.getAttribute('#surface', 'data-altitude'), '2863 m')
   assert.match(await page.textContent('#remaining'), /19[.]75 km left.*2863 m/)
   await page.tap('#pause')

@@ -1,3 +1,4 @@
+import { brakingLead, localCalls, tyreState } from './co-driver.js'
 import { hintReader } from './graph/context.js'
 import { esc, icon, prefs, clock, liveries } from './ui.js'
 
@@ -14,6 +15,7 @@ export function instruments(root, graph) {
     surface = get('surface'),
     balance = get('balance'),
     grip = get('grip'),
+    tyres = get('tyres'),
     gas = get('gas-meter'),
     brake = get('brake-meter')
   const spans = graph.surfaceSpans
@@ -22,7 +24,14 @@ export function instruments(root, graph) {
     index = 0,
     until = 0
   const hint = hintReader(graph.context)
-  function draw(car, input, now) {
+  const voice = localCalls()
+  let axle = '', shown = '', since = 0, announced = '', warned = '', linkedCue = ''
+  draw.voice = voice
+  draw.silence = () => {
+    voice.reset()
+    announced = warned = ''
+  }
+  function draw(car, input, now, racing = true) {
     const note = graph.noteAt(car.s)
     const finish = note.direction === 'finish'
     const key = note.direction + Math.round((car.s + note.distance) * 100)
@@ -43,7 +52,11 @@ export function instruments(root, graph) {
           : ''
     }
     // Give tight linked turns several seconds of advance notice on fast approaches.
-    after.hidden = note.distance > Math.max(next?.grade <= 2 ? 100 : 58, car.u * 4.2)
+    const linked = next && next.direction !== 'finish' && next.distance < 115 ? next : null
+    const lead = prefs.earlyCalls
+      ? Math.max(brakingLead(car, note), linked ? brakingLead(car, note, linked) : 0)
+      : 0
+    const preview = Math.max(linked?.grade <= 2 ? 100 : 58, car.u * 4.2, lead)
     turn.classList.toggle('tight', !finish && note.grade <= 2 && note.distance < Math.max(130, car.u * 5))
     const hintText = hint(car.s, car.reverse)
     context.hidden = !hintText || !prefs.contextNotes || finish
@@ -56,9 +69,39 @@ export function instruments(root, graph) {
     const delta = change
       ? Math.abs(spans[car.reverse ? index - 1 : index].end * graph.length - car.s)
       : Infinity
-    const alert = delta < Math.max(75, Math.abs(car.u) * 4)
+    const alert = delta < Math.max(75, Math.abs(car.u) * 4, lead)
+    // Keep the second bend visible during braking, including the transition
+    // itself. A falling approach speed must not hide a call already read.
+    const icyPair = prefs.earlyCalls && alert && change.surface === 'ice' &&
+      linked?.grade <= 2 && delta < note.distance && note.distance - delta < 180 && car.u > 14
+    if (car.reverse || car.u < 0) linkedCue = ''
+    else if (linked && (note.distance <= preview || icyPair)) linkedCue = key
+    after.hidden = !linked || linkedCue !== key
+    if (racing) {
+      const speakTurn = !finish && (note.distance <= preview || !after.hidden) && announced !== key
+      const surfaceKey = alert ? index + '/' + change.surface : ''
+      const speakChange = alert && surfaceKey !== warned
+      const parts = []
+      if (speakChange) parts.push(change.surface + ' ahead')
+      if (speakTurn) {
+        parts.push(note.direction + ' ' + note.grade)
+        if (!after.hidden) parts.push('into ' + linked.direction + ' ' + linked.grade)
+      }
+      if (voice.update(prefs, car, key + '/' + surfaceKey + '/' + speakTurn, parts.join(', '))) {
+        if (speakTurn) announced = key
+        if (speakChange) warned = surfaceKey
+      }
+    }
+    if (alert && !after.hidden) context.hidden = true
     surface.textContent = spans[index].surface + (alert ? ' → ' + change.surface + ' ' + metres(delta) : '')
     surface.classList.toggle('changing', alert)
+    const candidate = prefs.tyreFeedback ? tyreState(car, axle) : ''
+    if (candidate !== axle) {
+      axle = candidate
+      since = now
+    }
+    if (!prefs.tyreFeedback || now - since >= (axle ? 65 : 130)) shown = axle
+    if (tyres) tyres.textContent = shown === 'front' ? 'FRONT' : shown === 'rear' ? 'REAR' : shown ? 'BOTH' : ''
     const label = input.hand
       ? 'HAND'
       : car.lock > 0.25
@@ -79,8 +122,15 @@ export function instruments(root, graph) {
     balance.style.left = 50 + input.side * 48 + '%'
     gas.style.transform = 'scaleX(' + input.gas + ')'
     brake.style.transform = 'scaleX(' + input.brake + ')'
+    return shown
   }
-  draw.reset = hint.reset
+  draw.reset = (m) => {
+    hint.reset(m)
+    voice.reset()
+    announced = warned = axle = shown = linkedCue = ''
+    until = since = 0
+    grip.textContent = ''
+  }
   return draw
 }
 
@@ -91,8 +141,8 @@ export function debrief(report) {
     .map((c) => {
       const location = esc(c.direction) + ' ' + c.grade + ' · ' + metres(c.meters) + ' · ' + esc(c.surface)
       const entry =
-        c.brakeAt == null
-          ? 'No braking'
+        c.sequence ? 'Braking into sequence' : c.brakeAt == null
+          ? 'No brake detected on approach'
           : metres(Math.abs(c.brakeAt)) + (c.brakeAt >= 0 ? ' before' : ' after') + ' apex'
       const details = [
         [c.off, 'off road'],

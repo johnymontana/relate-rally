@@ -131,3 +131,93 @@ test('context can be hidden or reset without replacing the linked bend or its re
   draw(car, idle(), 100)
   assert.equal(nodes['pace-context'].hidden, true)
 })
+
+test('early calls include the tight linked turn on the snow approach and retain it while slowing', async (t) => {
+  const { stages } = await import('../scripts/stage-replay.mjs')
+  const { paceNotes, measure } = await import('./graph/course.js')
+  const previous = prefs.earlyCalls
+  t.after(() => { prefs.earlyCalls = previous })
+  prefs.earlyCalls = true
+  for await (const { id, road } of stages()) {
+    if (id !== 'pikes') continue
+    const samples = measure(road.samples)
+    const calls = paceNotes(samples)
+    const nodes = {}
+    const draw = instruments({
+      querySelector(selector) {
+        return (nodes[selector] = { style: {}, classList: { toggle() {} } })
+      },
+    }, {
+      length: road.length,
+      surfaceSpans: road.surfaceSpans,
+      noteAt(s) {
+        const note = calls.find((n) => samples[n.seq].meters > s)
+        return { ...note, distance: samples[note.seq].meters - s }
+      },
+    })
+    for (const model of [0, 3]) {
+      const car = { s: 11140, u: 100 / 3.6, model, road }
+      draw.reset()
+      draw(car, idle(), 0)
+      assert.match(nodes['#turn'].innerHTML, /5$/)
+      assert.match(nodes['#after'].innerHTML, /INTO.*1$/)
+      assert.match(nodes['#surface'].textContent, /snow → ice/)
+      assert.equal(nodes['#after'].hidden, false)
+      draw({ ...car, s: 11160, u: 12 }, idle(), 100)
+      assert.equal(nodes['#after'].hidden, false)
+      draw({ ...car, reverse: true }, idle(), 200)
+      assert.equal(nodes['#after'].hidden, true)
+    }
+    return
+  }
+  assert.fail('Missing Pikes stage')
+})
+
+test('axle warnings distinguish front push from rear slip while ABS is active', (t) => {
+  const previous = prefs.tyreFeedback
+  t.after(() => { prefs.tyreFeedback = previous })
+  prefs.tyreFeedback = true
+  const { draw, nodes } = hud()
+  const grip = { lock: 0, spin: 0, angle: 0.01 }
+  const slide = { ...grip, angle: 0.2 }
+  const car = { s: 80, u: 15, absActive: true, front: slide, rear: grip }
+  draw(car, idle(), 0)
+  assert.equal(draw(car, idle(), 80), 'front')
+  assert.equal(nodes.grip.textContent, 'ABS')
+  assert.equal(nodes.tyres.textContent, 'FRONT')
+  const oversteer = { ...car, front: grip, rear: slide }
+  draw(oversteer, idle(), 120)
+  assert.equal(draw(oversteer, idle(), 200), 'rear')
+  assert.equal(nodes.tyres.textContent, 'REAR')
+})
+
+test('spoken calls wait for an offline voice, deduplicate and cancel on reset or reverse', async () => {
+  const { localCalls } = await import('./co-driver.js')
+  const voices = [{ lang: 'en-GB', localService: false }]
+  const lines = []
+  let cancelled = 0
+  const voice = localCalls({
+    SpeechSynthesisUtterance: class { constructor(text) { this.text = text } },
+    speechSynthesis: {
+      getVoices: () => voices,
+      speak: (line) => lines.push(line),
+      cancel: () => cancelled++,
+    },
+  })
+  const settings = { voice: true, sound: true, voiceVolume: 0.5 }
+  const car = { s: 0, u: 10 }
+  const say = () => voice.update(settings, car, '1', 'left 3')
+  say()
+  assert.equal(lines.length, 0)
+  voices.push({ lang: 'en-US', localService: true })
+  say()
+  say()
+  assert.equal(lines.length, 1)
+  assert.equal(lines[0].voice, voices[1])
+  voice.reset()
+  say()
+  car.reverse = true
+  say()
+  assert.equal(cancelled, 2)
+  assert.equal(voice.speaking, false)
+})

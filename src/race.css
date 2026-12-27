@@ -162,7 +162,7 @@
 .tach div {
   width: 100%;
   height: 100%;
-  background: linear-gradient(to right, #fff 78%, #fc2935 78%);
+  background: linear-gradient(to right, #fff 90.74%, #fc2935 90.74%);
   transform-origin: left;
 }
 .map-hud {
@@ -565,8 +565,13 @@
   }
 }
 @media (max-width: 580px) and (orientation: landscape) {
-  #after {
-    visibility: hidden;
+  #after:not(:empty):not([hidden]) {
+    left: calc(100% + 3px);
+    padding: 6px 4px;
+    font-size: 19px;
+  }
+  #after small {
+    display: none;
   }
   .stage-time small {
     max-width: 25vw;
@@ -644,4 +649,96 @@
   color: #9dffe5;
   background: #0b0e17ef;
   font: 700 14px 'Barlow', sans-serif;
+}
+
+/* Reserve the centre for the road, pace notes and instruments. */
+.tool-tip,
+.touch-help,
+#tyres:not(:empty) {
+  background: #0b0e17ef;
+  color: white;
+  font: 700 14px/1.15 'Barlow', sans-serif;
+  padding: 5px 8px;
+  border-radius: 4px;
+}
+.tool-tip {
+  position: absolute;
+  top: calc(max(var(--edge), env(safe-area-inset-top)) + 51px);
+  right: max(var(--edge), env(safe-area-inset-right));
+}
+.touch-help {
+  display: none;
+}
+#tyres:empty {
+  display: none;
+}
+#tyres:not(:empty) {
+  color: #92fcff;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tach.shift {
+  background: #ff2439;
+  box-shadow: 0 0 5px #ff2439;
+}
+#gear.rejected {
+  background: #ffca47;
+  color: #171413;
+}
+#respawn {
+  position: relative;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+#respawn.holding::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 5px;
+  background: #fff;
+  transform-origin: left;
+  animation: reset-hold 450ms linear;
+}
+@keyframes reset-hold {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@media (any-pointer: coarse), (max-width: 900px) {
+  .touch-help:not([hidden]) {
+    display: block;
+    position: absolute;
+    left: 50%;
+    bottom: calc(5% + 84px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    text-align: center;
+    max-width: min(30vw, 180px);
+    font-size: 12px;
+  }
+  .tool-tip {
+    font-size: 12px;
+  }
+}
+@media (max-width: 479px) and (orientation: portrait) {
+  .touch-help:not([hidden]) {
+    bottom: calc(6% + 81px + env(safe-area-inset-bottom));
+    max-width: 98px;
+  }
+  .tool-tip {
+    top: calc(max(18px, env(safe-area-inset-top)) + 48px);
+  }
+}
+@media (max-width: 480px) and (orientation: landscape) {
+  .stage-time small, #best, #pace-context:not([hidden]) {
+    display: none;
+  }
+  .pace {
+    left: 42%;
+  }
+  .race-tools {
+    gap: 2px;
+  }
+  .race-tools button {
+    width: 44px;
+  }
 }
