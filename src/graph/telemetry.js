@@ -18,7 +18,16 @@ export const setupFields = [
   'returnRate',
   'profile',
   'livery',
+  'precision',
+  'flickShift',
+  'handlingV2',
 ]
+
+// Pre-upgrade history lacks the three opt-in switches, which default to off.
+export function compatibleSetup(previous, current) {
+  const saved = { precision: false, flickShift: false, handlingV2: false, ...previous }
+  return setupFields.every((key) => saved[key] !== undefined && saved[key] === current[key])
+}
 
 function historyDB() {
   return openDB(database, 1, {
@@ -105,12 +114,14 @@ function sections(notes, samples) {
   return parts
 }
 
-// The only work while driving is decimation, two moving cursors and counters.
+// Trigger braking edges on the physics clock, independent of the decimated
+// statistics. Only a distance per corner survives, never a trace of inputs.
 // Each pass over the same stretch (including in reverse) updates one bucket.
 export function telemetry({ id, notes, samples, roadway, analyse }, settings) {
   const controls = Object.fromEntries(setupFields.map((key) => [key, settings[key]]))
   const parts = sections(notes, samples)
   const braking = []
+  const sequence = new Set()
   const length = samples.at(-1).meters
   const rows = new Map()
   const epoch = generation
@@ -121,6 +132,7 @@ export function telemetry({ id, notes, samples, roadway, analyse }, settings) {
     ticks = 0,
     lastSide = 0,
     contact = false,
+    brakingNow = false,
     current
   const active = () => !cancelled && epoch === generation
 
@@ -129,21 +141,39 @@ export function telemetry({ id, notes, samples, roadway, analyse }, settings) {
     controls.device = !controls.device || controls.device === source ? source : 'mixed'
   }
 
-  function sample(car, input) {
+  function sample(car, input, penaltyHit) {
     if (finished || !active()) return
-    const hit = car.impact > 0.05 && !contact
+    const hit = penaltyHit ?? (car.impact > 0.05 && !contact)
     contact = car.impact > 0.05
     const tick = ticks++ % 12 === 0
-    if (!tick && !hit) return
+    const brake = input.brake > 0.15 && car.u > 3 && !car.reverse
+    const onset = brake && !brakingNow
+    brakingNow = brake
+    if (!tick && !hit && !brake) return
     const s = car.s
     const before = part
     while (part > 0 && s < parts[part].start) part--
     while (part + 1 < parts.length && s >= parts[part + 1].start) part++
+    const { call, apex, near } = parts[part]
     if (part !== before) lastSide = 0
+    if (onset && notes[call].direction !== 'finish') {
+      // Straights immediately preceding a turn share its call. An onset on
+      // the exit of a linked bend may belong to either member of the pair.
+      const next = notes[call + 1]
+      if (s > apex && next && next.direction !== 'finish' && samples[next.seq].meters - apex < 115) {
+        sequence.add(call)
+        sequence.add(call + 1)
+      } else {
+        braking[call] ??= Math.round(apex - s)
+      }
+    }
+    if (brake && !onset && call !== parts[before].call && notes[call].direction !== 'finish') {
+      sequence.add(call)
+    }
+    if (!tick && !hit) return
     while (span > 0 && s < roadway[span - 1].end * length) span--
     while (span + 1 < roadway.length && s >= roadway[span].end * length) span++
     const key = part * roadway.length + span
-    const { call, apex, near } = parts[part]
     current = rows.get(key)
     if (!current) {
       current = {
@@ -156,6 +186,7 @@ export function telemetry({ id, notes, samples, roadway, analyse }, settings) {
         resets: 0,
         off: 0,
         corrections: 0,
+        catches: 0,
         locks: 0,
         wheelspin: 0,
         slides: 0,
@@ -182,16 +213,24 @@ export function telemetry({ id, notes, samples, roadway, analyse }, settings) {
     if (car.lock > 0.25 && input.brake > 0.15) current.locks++
     if (car.spinSlip > 0.25 && input.gas > 0.15) current.wheelspin++
     if (car.slip > 0.55) current.slides++
-    if (near && input.brake > 0.15 && car.u > 3) braking[call] ??= Math.round(apex - s)
     if (Math.abs(input.side) > 0.25) {
       const side = Math.sign(input.side)
-      if (lastSide && side !== lastSide) current.corrections++
+      if (lastSide && side !== lastSide) {
+        const oppositeLock = side * car.yaw < 0 && Math.abs(car.rear?.angle) > 0.055
+        if (oppositeLock) current.catches++
+        else current.corrections++
+      }
       lastSide = side
     }
   }
 
   function reset() {
     if (current && !finished && active()) current.resets++
+    // An approach restarted before the apex must not inherit the first try.
+    const { call } = parts[part]
+    delete braking[call]
+    sequence.delete(call)
+    brakingNow = false
     lastSide = 0
     contact = false
   }
@@ -205,7 +244,9 @@ export function telemetry({ id, notes, samples, roadway, analyse }, settings) {
     // A continuous braking manoeuvre can start on a different surface from
     // the apex. Keep the turn's first braking point across all its surfaces.
     for (const row of rows.values()) {
-      if (row.near && braking[row.call] != null) row.brakeAt = braking[row.call]
+      if (!row.near) continue
+      if (sequence.has(row.call)) row.sequence = true
+      else if (braking[row.call] != null) row.brakeAt = braking[row.call]
     }
     const corners = analyse({ seconds, controls, rows: [...rows.values()] })
     rows.clear()
@@ -274,6 +315,7 @@ function recommendation(c, controls, earlier, distance) {
       ? 'Reduce entry speed and leave more room at the exit.'
       : 'Use smaller steering inputs to hold the centre.'
   }
+  if (c.catches) return 'You applied opposite lock and kept the line. Compare exit speed on your next pass.'
   if (c.corrections >= 3) {
     const action = controls.sensitivity > 0.5 ? 'Try lower sensitivity' : 'Try smaller inputs'
     return `${c.corrections} steering reversals. ${action} and compare your next run.`
@@ -299,9 +341,9 @@ export function report({ seconds, controls, corners }, prior, units) {
   const c = corners[0]
   const distance = (m) => (units === 'mi' ? `${Math.round(m / 0.3048)} ft` : `${Math.round(m)} m`)
   const location = c.near ? `${c.direction} ${c.grade} at ${distance(c.meters)}` : 'straight'
-  const earlier = (prior ?? []).flatMap((run) =>
-    run.corners.filter((p) => p.key === c.key && p.surface === c.surface),
-  )
+  const earlier = (prior ?? [])
+    .filter((run) => controls.livery == null || compatibleSetup(run.controls, controls))
+    .flatMap((run) => run.corners.filter((p) => p.key === c.key && p.surface === c.surface))
   const repeated = earlier.some((p) => Math.abs(p.hitAt - c.hitAt) <= 30)
   const tip = recommendation(c, controls, earlier, distance)
   const advice = `${c.surface} ${location} · ${repeated ? 'Repeated impact. ' : ''}${tip}`

@@ -82,6 +82,20 @@ export async function offlineChecks(browser) {
         check((await count()) === 2, 'shared asset count')
         const first = 'a@' + a.manifest.physics
         await saveRecord({ id: first, seconds: 32 })
+        const active = { handlingV2: true }
+        const current = first + '@handling-2'
+        const setup = { livery: 3, assist: 'off', abs: false, tc: false, counter: false, manual: true, ruleset: 2 }
+        await saveRecord({ id: current, seconds: 27, splits: [8, 17], setup })
+        await saveRecord({ id: current, seconds: 30, setup: { ...setup, livery: 2 } })
+        const c = indexedDB.open('relate-rally-coaching', 1)
+        c.onupgradeneeded = () => c.result.createObjectStore('history')
+        const coaching = await request(c)
+        const seed = coaching.transaction('history', 'readwrite')
+        for (const key of [first, current]) seed.objectStore('history').put([{ seconds: 100 }], key)
+        await done(seed)
+        const saved = await record(current)
+        check(saved.seconds === 27 && saved.setup.livery === 3 && saved.splits[1] === 17, 'V2 provenance')
+        check(Object.values(saved.bySetup).includes(30), 'independent car best')
         const paint = canvas.getContext('2d')
         paint.fillRect(0, 0, 30, 30)
         const repaint = await saveCourse(source)
@@ -90,17 +104,19 @@ export async function offlineChecks(browser) {
             repaint.manifest.appearance !== a.manifest.appearance,
           'cosmetic edit',
         )
-        const best = async (id) => (await listCourses()).find((row) => row.id === id).best
+        const best = async (id, settings) => (await listCourses(settings)).find((row) => row.id === id).best
+        check((await best('a', active)) === 27 && (await best('old', active)) === null, 'V2 scope')
         check((await best('a')) === 32 && (await best('b')) === null, 'compatible record')
         const carry = { id: 'a', copy: 'copy', physics: a.manifest.physics }
         await saveCourse({ ...source, id: 'copy' }, carry)
         check((await best('copy')) === 32, 'copy matching best by request')
+        check((await best('copy', active)) === 27, 'copy matching V2 best by request')
         await deleteCourse('copy')
         await saveCourse({ ...source, id: 'copy', grip: 0.5 }, carry)
         check((await best('copy')) === null && (await best('a')) === 32, 'no carry across physics')
         await deleteCourse('copy')
         const changed = await saveCourse({ ...source, grip: 0.5 })
-        check((await best('a')) === null, 'changed grip')
+        check((await best('a')) === null && (await best('a', active)) === null, 'changed grip')
         const second = 'a@' + changed.manifest.physics
         await saveRecord({ id: second, seconds: 55 })
         await saveCourse(source)
@@ -168,6 +184,10 @@ export async function offlineChecks(browser) {
           !(await record(first)) && !(await record(second)) && (await best('old')) === 41,
           'history cleanup',
         )
+        check(!(await record(current)), 'V2 history cleanup')
+        check((await request(coaching.transaction('history').objectStore('history').count())) === 0,
+          'remove both histories')
+        coaching.close()
         await deleteCourse('b')
         check((await count()) === 0, 'assets reclaimed')
         db.close()

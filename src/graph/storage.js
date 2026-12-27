@@ -4,7 +4,7 @@ import { permitted, removeImagery } from '../geo/releases.js'
 import { validateFacts } from './facts.js'
 import { openDB } from 'idb'
 import { clearTelemetry } from './telemetry.js'
-import { captureLine, comparisonKey, digest, seal, verify } from './revision.js'
+import { captureLine, comparisonKey, digest, rulesetKey, seal, setupKey, verify } from './revision.js'
 
 let dbPromise
 function storage() {
@@ -138,8 +138,10 @@ export async function saveCourse(course, carry = null) {
       const key = comparisonKey(carry.id, manifest)
       if (original?.comparison === key) {
         const records = tx.objectStore('records')
-        const run = await records.get(key)
-        if (run) await records.put({ ...run, id: comparison })
+        for (const handlingV2 of [false, true]) {
+          const run = await records.get(rulesetKey(key, { handlingV2 }))
+          if (run) await records.put({ ...run, id: rulesetKey(comparison, { handlingV2 }) })
+        }
       }
     }
     const histories = [...new Set([...(prior?.histories ?? [id]), comparison])]
@@ -248,13 +250,13 @@ export async function practiceCourses(id) {
   return course
 }
 
-export async function listCourses() {
+export async function listCourses(settings) {
   const catalog = await (await storage()).getAll('catalog')
   catalog.sort((a, b) => b.updatedAt - a.updatedAt)
   return Promise.all(
     catalog.map(async ({ assets, histories, ...row }) => ({
       ...row,
-      best: await getBest(row.comparison ?? row.id),
+      best: await getBest(rulesetKey(row.comparison ?? row.id, settings)),
     })),
   )
 }
@@ -265,7 +267,7 @@ export async function deleteCourse(id) {
     const catalog = tx.objectStore('catalog')
     const rows = await catalog.getAll()
     const prior = rows.find((r) => r.id === id)
-    const keys = prior?.histories ?? [id]
+    const keys = (prior?.histories ?? [id]).flatMap((key) => [key, rulesetKey(key, { handlingV2: true })])
     await release(tx, prior, rows)
     for (const key of keys) await tx.objectStore('records').delete(key)
     await tx.objectStore('courses').delete(id)
@@ -295,19 +297,29 @@ export async function getBest(id) {
   return (await record(id))?.seconds ?? null
 }
 
+function mergeRecord(old, run) {
+  const winner = old && old.seconds <= run.seconds ? old : run
+  const key = setupKey(run.setup)
+  if (!key && !old?.bySetup) return winner
+  const bySetup = { ...old?.bySetup }
+  if (key && !(bySetup[key] <= run.seconds)) bySetup[key] = run.seconds
+  else if (winner === old) return old
+  return { ...winner, bySetup }
+}
+
 export async function saveRecord(run) {
   try {
     // Two tabs can finish the same stage. Compare within the write transaction.
     const tx = (await storage()).transaction('records', 'readwrite')
     const old = await tx.store.get(run.id)
-    if (!old || run.seconds < old.seconds) await tx.store.put(run)
+    const merged = mergeRecord(old, run)
+    if (merged !== old) await tx.store.put(merged)
     await tx.done
     volatileRecords.delete(run.id)
     return old && old.seconds <= run.seconds ? old : run
   } catch {
     const old = volatileRecords.get(run.id)
-    if (old && old.seconds <= run.seconds) return old
-    volatileRecords.set(run.id, run)
-    return run
+    volatileRecords.set(run.id, mergeRecord(old, run))
+    return old && old.seconds <= run.seconds ? old : run
   }
 }

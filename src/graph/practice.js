@@ -5,9 +5,9 @@ import { calibrate } from '../geo/references.js'
 import { drape } from '../geo/index.js'
 import { turiniPresets as presets } from '../geo/presets.js'
 import { measure, paceNotes } from './course.js'
-import { comparisonKey } from './revision.js'
+import { comparisonKey, rulesetKey } from './revision.js'
 import { practiceCourses } from './storage.js'
-import { setupFields, completedRuns } from './telemetry.js'
+import { compatibleSetup, completedRuns } from './telemetry.js'
 
 export function bends(course) {
   if (course.fictional || course.terrain?.fictional) return []
@@ -53,10 +53,9 @@ export function bends(course) {
 }
 
 const incidents = { locks: 'brake lock', impacts: 'impact', off: 'off-road excursion' }
-const compatible = (a, b) => setupFields.every((k) => a?.[k] !== undefined && a[k] === b[k])
 
 export function patterns(course, key, runs, settings) {
-  if (comparisonKey(course.id, course.manifest) !== key || !Array.isArray(runs)) return []
+  if (comparisonKey(course.id, course.manifest, settings) !== key || !Array.isArray(runs)) return []
   const current = runs
     .slice(-8)
     .filter(
@@ -64,7 +63,7 @@ export function patterns(course, key, runs, settings) {
         Number.isFinite(r?.seconds) &&
         r.seconds > 0 &&
         Array.isArray(r.corners) &&
-        compatible(r.controls, settings) &&
+        compatibleSetup(r.controls, settings) &&
         ['touch', 'gamepad', 'keyboard'].includes(r.controls.device),
     )
   if (current.length < 2) return []
@@ -143,14 +142,15 @@ async function localPatterns(settings, active, area) {
   const local = area?.pack ? presets.map((p) => ({ id: p.id, comparison: p.id, preset: p })) : []
   for (const { id, comparison, preset } of [...rows, ...local]) {
     if (!active()) return []
-    const runs = await completedRuns(comparison)
+    const key = rulesetKey(comparison, settings)
+    const runs = await completedRuns(key)
     if (!active()) return []
     if (runs.length < 2) continue
     try {
       const course = preset
         ? { ...preset, route: drape(preset.route, area.terrain) }
         : await practiceCourses(id)
-      if (course && active()) matches.push(...patterns(course, comparison, runs, settings))
+      if (course && active()) matches.push(...patterns(course, key, runs, settings))
     } catch {
       // Missing or damaged history never blocks a route.
     }

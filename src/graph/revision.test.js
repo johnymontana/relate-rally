@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import init from '@relate/relate-wasm'
-import { captureLine, seal, verify, comparisonKey, digest } from './revision.js'
+import { captureLine, seal, verify, comparisonKey, setupKey, digest } from './revision.js'
 import { courseGeo, Road, Drive } from '../drive.js'
 import { openStage } from './stage.js'
 import { courseFacts, reverseFacts } from './facts.js'
@@ -103,4 +103,43 @@ test('replay to the finish uses captured samples, credits and the matching histo
     assert.deepEqual(saved.facts.ledger, course.facts.ledger)
   }
   assert.equal(await record(course.id), undefined)
+})
+
+test('runtime handling isolates records and splits on both presets and frozen courses', async (t) => {
+  const legacy = { livery: 0, assist: 'light', abs: true, tc: false, counter: false, manual: false }
+  const v2 = { ...legacy, handlingV2: true, privateData: 'excluded' }
+  for (const manifest of [undefined, { physics: 'road-1' }]) {
+    const data = { ...fixture(), id: 'records-' + !!manifest, manifest }
+    delete data.facts
+    data.points = courseGeo(data).points
+    const firstKey = comparisonKey(data.id, manifest)
+    const secondKey = comparisonKey(data.id, manifest, v2)
+    assert.equal(secondKey, firstKey + '@handling-2')
+    const first = openStage(data, null, legacy)
+    t.after(first.close)
+    assert.equal(await first.finish(34, [12, 23]), true)
+    const old = await record(firstKey)
+    const second = openStage(data, old, v2)
+    t.after(second.close)
+    assert.equal(second.best, null)
+    assert.equal(second.bestSplits, null)
+    assert.equal(await second.finish(29, [10, 21]), true)
+    assert.equal(second.bestSetup.ruleset, 2)
+    assert.equal('privateData' in second.bestSetup, false)
+    const otherCar = { ...v2, livery: 3, abs: false }
+    assert.equal(await second.finish(30, [10, 23], { settings: otherCar }), false)
+    assert.equal(second.bestSetup.livery, 0)
+    assert.equal(await second.finish(24, [8, 16], { settings: otherCar, mixed: true }), true)
+    assert.equal(second.bestSetup.mixed, true)
+    await assert.rejects(second.finish(16, [6, 10], { settings: legacy }), /Handling changed/)
+    const latest = await record(secondKey)
+    assert.equal(latest.bySetup[setupKey(v2)], 29)
+    assert.equal(latest.bySetup[setupKey(otherCar)], 30)
+    assert.deepEqual(await record(firstKey), old)
+    const replay = openStage(data, latest, v2)
+    t.after(replay.close)
+    assert.equal(replay.best, 24)
+    assert.deepEqual(replay.bestSplits, [8, 16])
+    assert.equal(replay.bestSetup.mixed, true)
+  }
 })

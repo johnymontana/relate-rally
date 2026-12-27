@@ -217,3 +217,61 @@ test('same-stage reports compare the quickest recent setup and locate repeated m
   assert.equal(report(current, []).comparison, '')
   assert.equal(report(current, null).saved, false)
 })
+
+test('brake onset precedes both the normal approach and an intervening surface change', async (t) => {
+  const g = openStage({
+    ...course,
+    id: 'long-approach',
+    points: [
+      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0, z: -200 },
+      { x: 100, y: 0, z: -200 },
+    ],
+  })
+  t.after(g.close)
+  for (const release of [90, 30, 119]) {
+    const coach = g.telemetry(controls)
+    for (let s = 0; s <= 300; s++) {
+      sample(coach, { s }, { brake: s >= 80 && s < 200 - release ? 0.6 : 0 }, 1)
+    }
+    await g.finish(30)
+    const turn = (await coach.finish(30)).corners.find((c) => c.near)
+    assert.equal(turn.brakeAt, 120)
+    assert.equal(turn.surface, 'dirt')
+    assert.ok(!turn.sequence)
+  }
+})
+
+test('stale braking cannot leak through a reset or reverse and linked approaches are marked', async (t) => {
+  const g = openStage({ ...course, id: 'approach-reset' })
+  t.after(g.close)
+  const coach = g.telemetry(controls)
+  sample(coach, { s: 30 }, { brake: 0.5 })
+  coach.reset()
+  sample(coach, { s: 25, u: -4, reverse: true }, { brake: 1 })
+  sample(coach, { s: 50 })
+  sample(coach, { s: 80 }, { brake: 0.5 })
+  sample(coach, { s: 150 }, { brake: 0.5 })
+  sample(coach, { s: 170 })
+  await g.finish(30)
+  const { corners } = await coach.finish(30)
+  assert.equal(corners.find((c) => c.call === 0).brakeAt, 20)
+  assert.equal(corners.find((c) => c.call === 1).sequence, true)
+})
+
+test('opposite lock accompanying rear slip is a catch and explicit hit events match scoring', async (t) => {
+  const g = openStage({ ...course, id: 'catch-test' })
+  t.after(g.close)
+  const coach = g.telemetry(controls)
+  sample(coach, {}, { side: 1 })
+  for (const side of [-1, 1, -1]) {
+    sample(coach, { yaw: -side * 0.5, rear: { angle: -side * 0.2 } }, { side })
+  }
+  coach.sample({ ...car, impact: 0.9 }, input, false)
+  await g.finish(31)
+  const result = await coach.finish(31)
+  assert.equal(result.corners[0].catches, 3)
+  assert.equal(result.corners[0].impacts, 0)
+  assert.equal(result.corners[0].corrections, 0)
+  assert.match(result.advice, /opposite lock/)
+})

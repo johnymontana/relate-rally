@@ -5,7 +5,7 @@ import { comparisonKey } from './revision.js'
 import { record } from './storage.js'
 
 export { clearTelemetry } from './telemetry.js'
-export { saveCourse, loadCourse, listCourses, deleteCourse, getBest, storageEstimate } from './storage.js'
+export { saveCourse, loadCourse, listCourses, deleteCourse, getBest, record, storageEstimate } from './storage.js'
 
 let engine
 export function preloadGraph() {
@@ -17,7 +17,10 @@ export function preloadGraph() {
     }))
 }
 
-export async function buildGraph(course) {
-  const [, previous] = await Promise.all([preloadGraph(), record(comparisonKey(course.id, course.manifest))])
-  return openStage(course, previous)
+export async function buildGraph(course, settings) {
+  const [, previous] = await Promise.all([
+    preloadGraph(),
+    record(comparisonKey(course.id, course.manifest, settings)),
+  ])
+  return openStage(course, previous, settings)
 }
