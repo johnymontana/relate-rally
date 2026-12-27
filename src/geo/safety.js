@@ -38,3 +38,73 @@ export function safetyPlan(road, land) {
   }
   return runs
 }
+
+// Resolve both sides before building the scene. The same surveyed terrain,
+// section tapers and exclusions apply on every graphics setting. A side
+// without a solid rail is still a course limit, marked by the race tape.
+export function boundaryPlan(road, course, land) {
+  const guards = road.geography?.infrastructure?.length ? safetyPlan(road, land) : null
+  const walls = { [-1]: [], 1: [] }
+  const rails = new Set()
+  const key = (m, side) => m * 2 + (side > 0 ? 1 : 0)
+  const structures = road.geography?.structures ?? []
+  for (const side of [-1, 1]) {
+    const runs = walls[side]
+    for (const s of structures)
+      if (s.kind === 'bridge' || s.kind === 'tunnel') runs.push({ start: s.start, end: s.end })
+    if (guards) {
+      for (const g of guards)
+        if (g.side === side) runs.push({ start: g.start, end: g.end })
+    } else {
+      for (let m = -18; m < road.length + 36; m += 3) {
+        if (!railNeeded(road, course, land, m, side)) continue
+        rails.add(key(m, side))
+        runs.push({ start: m, end: m + 3 })
+      }
+    }
+    runs.sort((a, b) => a.start - b.start)
+    const merged = []
+    for (const { start, end } of runs) {
+      const last = merged.at(-1)
+      if (last && start <= last.end) last.end = Math.max(last.end, end)
+      else merged.push({ start, end })
+    }
+    walls[side] = merged
+  }
+  return {
+    guards,
+    rail: (m, side) => rails.has(key(m, side)),
+    at(m, side) {
+      return walls[side].some((s) => s.start <= m && m < s.end) ? 'barrier' : 'limit'
+    },
+    gaps(side) {
+      const gaps = []
+      let start = 0
+      for (const s of walls[side]) {
+        if (s.start > start) gaps.push({ start, end: Math.min(road.length, s.start) })
+        start = Math.max(start, s.end)
+        if (start >= road.length) break
+      }
+      if (start < road.length) gaps.push({ start, end: road.length })
+      return gaps
+    },
+  }
+}
+
+function railNeeded(road, course, land, m, side) {
+  if (course === 'malmo') {
+    if (m > 878 && m < 929) return false
+    return m <= 95 || m >= road.length - 50 || m % 90 < 48 || Math.abs(road.at(m).curvature) > 0.034
+  }
+  const p = road.point(m, road.railAt(m, side))
+  if (course === 'pikes') {
+    const out = road.point(m, side * 12)
+    return m < 55 || m > road.length - 45 ||
+      side * wrap(road.at(m + 12).h - road.at(m - 9).h) < -0.29 ||
+      land.ground(out.x, out.z).y < p.y - 1.25
+  }
+  const q = road.point(m + 3, road.railAt(m + 3, side))
+  if (land.mask.hit(p, 0.14, q)) return false
+  return m < 45 || Math.abs(wrap(road.at(m + 11).h - road.at(m - 9).h)) > 0.17 ||
+    land.ground(p.x + side * Math.cos(p.h) * 7, p.z + side * Math.sin(p.h) * 7).y - p.y < -0.9
+}

@@ -59,7 +59,8 @@ export function lateralPoint(p, d) {
 
 // Arc-length table from the traversed Relate path.
 export class Road {
-  constructor(graph, surface) {
+  constructor(graph, surface, handlingV2 = false) {
+    this.handlingV2 = handlingV2
     this.length = graph.length
     this.surfaceSpans = graph.surfaceSpans?.length ? graph.surfaceSpans : [{ surface, end: 1 }]
     // Keep the shoulder and barrier geometry continuous across material changes.
@@ -152,7 +153,14 @@ export class Road {
     const p = this.crossAt(m)
     return side < 0 ? p.left : side > 0 ? p.right : p.width
   }
-  railAt(m, side) {
+  // Collision distance is measured to the centre of the car. Draw the
+  // obstacle beyond its 1.08 m body envelope on the same side of the road.
+  limitAt(m, side) {
+    const p = this.crossAt(m)
+    return (side < 0 ? p.left : p.right) + p.wall
+  }
+  railAt(m, side, halfDepth = 0.07) {
+    if (this.handlingV2) return side * (this.limitAt(m, side) + 1.08 + halfDepth)
     const p = this.crossAt(m)
     return side * ((side < 0 ? p.left : p.right) + p.rail)
   }
@@ -214,10 +222,24 @@ class Axle {
     this.x = this.y = this.angle = this.lock = this.spin = this.rotation = 0
     this.absActive = this.tcActive = false
   }
+  // Project each axle to the local road frame. The two tyre centres are
+  // 1.74 m apart, with a 24 cm transition across each contact patch.
+  contact(road, s, d, arm, angle, curvature) {
+    const along = arm * Math.cos(angle)
+    const station = s + along / clamp(1 - d * curvature, 0.65, 1.35)
+    const centre = d + arm * Math.sin(angle) - 0.5 * curvature * (station - s) * along
+    const half = 0.87 * Math.abs(Math.cos(angle - curvature * (station - s)))
+    const edge = road.crossAt(station)
+    const left = unit((half - centre - edge.left + 0.12) / 0.24)
+    const right = unit((half + centre - edge.right + 0.12) / 0.24)
+    this.shoulder = (left + right) / 2
+    this.surface = road.surfaceAt(station)
+  }
   roll(turn) {
     this.rotation += turn * (1 - this.lock) * (1 + this.spin * 0.15)
   }
   solve(dt, speed, capacity, angle, demand, hand, settings) {
+    this.capacity = capacity
     // The contact patch builds lateral force over distance. The rear takes
     // longer to settle after a direction change (important for a flick).
     this.angle = blend(this.angle, angle, unit((dt * Math.max(4, speed)) / this.relaxationLength))
@@ -279,6 +301,13 @@ export class Drive {
       roll: 0,
       pitch: 0,
       impact: 0,
+      contactSide: 0,
+      contactEvent: false,
+      contactKind: null,
+      charged: false,
+      shoulder: 0,
+      releaseTime: 0,
+      shiftRejected: false,
       spin: 0,
       off: false,
       front: new Axle(9, 0.45),
@@ -292,11 +321,13 @@ export class Drive {
     })
   }
   gearbox(shift, dt, speed, gas, manual) {
+    this.shiftRejected = Boolean(manual && shift)
     this.shift = Math.max(0, this.shift - dt)
     if (!this.reverse && !this.shift) {
       const change = manual ? Math.sign(shift || 0) : this.rpm > 7350 ? 1 : this.rpm < 3540 ? -1 : 0
       const next = this.gear + change
       if (change && next >= 1 && next <= ratios.length && (change > 0 || wheelRpm(next, speed) < 7900)) {
+        this.shiftRejected = false
         this.gear = next
         this.shift = change > 0 ? 0.12 : 0.08
       }
@@ -338,6 +369,41 @@ export class Drive {
     const rate = angle * this.steer < 0 ? 3.4 : 2.55
     this.steer += clamp(angle - this.steer, -dt * rate, dt * rate)
   }
+  // Reflect only the outward component. A glancing rub keeps tangential
+  // momentum and yaw, but cannot act as free steering along the rail.
+  collide(wall, freeRoll) {
+    const side = Math.sign(this.d)
+    this.contactEvent = false
+    if (this.contactSide !== side || Math.abs(this.d) < wall - 0.18) {
+      this.contactSide = 0
+      this.charged = false
+    }
+    if (Math.abs(this.d) <= wall) return
+    // A narrowing shoulder can meet a straight-running car. Use the local
+    // wall tangent, including the taper, for normal speed and restitution.
+    const p = this.road.at(this.s)
+    const change = this.road.limitAt(this.s + 0.1, side) - this.road.limitAt(this.s - 0.1, side)
+    const taper = Math.atan2(side * change, 0.2 * clamp(1 - this.d * p.curvature, 0.65, 1.35))
+    const delta = this.heading - p.h - taper
+    const sin = Math.sin(delta),
+      cos = Math.cos(delta)
+    const normal = side * (this.u * sin + this.v * cos)
+    const strike = Math.max(0, normal)
+    const tangent = (this.u * cos - this.v * sin) * clamp(1 - strike * 0.026, 0.28, 0.998)
+    const rebound = side * Math.min(normal, -strike * 0.1)
+    this.contactSide = side
+    this.contactKind = this.road.boundaries?.at(this.s, side) ?? 'limit'
+    this.d = side * (wall - 0.005)
+    this.u = clamp(tangent * cos + rebound * sin, -9, 57)
+    if (!freeRoll) this.u = this.reverse ? clamp(this.u, -9, 0) : Math.max(0, this.u)
+    this.v = clamp(-tangent * sin + rebound * cos, -10, 10)
+    this.yaw *= clamp(1 - strike * 0.075, 0.2, 1)
+    this.impact = Math.max(this.impact, unit(strike / 8))
+    if (strike > 0.4 && !this.charged) {
+      this.contactEvent = true
+      this.charged = true
+    }
+  }
   step(input, dt, settings = {}) {
     const { road, front, rear } = this,
       p = road.at(this.s),
@@ -353,17 +419,35 @@ export class Drive {
       this.u = this.v = this.yaw = 0
     }
     const speed = Math.abs(this.u)
-    const drive = this.gearbox(input.reverse ? 0 : input.shift, dt, speed, gas, settings.manual)
-    const direction = this.reverse ? -1 : 1
+    const v2 = settings.handlingV2
+    const freeRoll =
+      v2 && settings.manual && settings.assist === 'off' && !settings.counter && !settings.abs && !settings.tc
+    const gearDirection = this.reverse ? -1 : 1
+    const direction = freeRoll && speed > 0 ? Math.sign(this.u) : gearDirection
+    const drive =
+      this.gearbox(input.reverse ? 0 : input.shift, dt, speed, gas, settings.manual) * gearDirection * direction
     const assist = settings === true ? 'strong' : settings.assist
     this.steering(clamp(input.side || 0, -1, 1), hand, speed, dt, assist, settings.counter)
 
     // Braking loads the front axle. Lagged contact acceleration models
     // pitch, and the extra load on the outside tyres reduces total grip.
-    const mu = materials[p.surface].grip[this.model] * (this.off ? 0.72 : 1)
+    if (v2) {
+      front.contact(road, this.s, this.d, frontArm, delta, p.curvature)
+      rear.contact(road, this.s, this.d, -rearArm, delta, p.curvature)
+      this.shoulder = (front.shoulder + rear.shoulder) / 2
+    } else {
+      front.surface = rear.surface = p.surface
+      front.shoulder = rear.shoulder = this.shoulder = +this.off
+    }
+    const frontGrip = materials[front.surface].grip[this.model] * (1 - 0.28 * front.shoulder)
+    const rearGrip = materials[rear.surface].grip[this.model] * (1 - 0.28 * rear.shoulder)
     const bankAngle = Math.atan(p.bank)
-    const capacity =
-      mu * gravity * Math.cos(p.slope) * Math.cos(bankAngle) * (1 - 0.06 * unit((this.ay / gravity) ** 2))
+    // Preserve the original order of operations for legacy replays.
+    const load = 1 - 0.06 * unit((this.ay / gravity) ** 2)
+    const cosSlope = Math.cos(p.slope)
+    const cosBank = Math.cos(bankAngle)
+    const capacity = frontGrip * gravity * cosSlope * cosBank * load
+    const rearCapacity = rearGrip * gravity * cosSlope * cosBank * load
     this.frontLoad = rearArm / wheelbase - clamp(this.ax * 0.017, -0.17, 0.17)
     const rolling = Math.max(4, speed)
     const frontAngle = (this.u / rolling) * this.steer - Math.atan2(this.v + frontArm * this.yaw, rolling)
@@ -376,7 +460,7 @@ export class Drive {
     const frontDemand = drive * frontDrive - (service * 0.66 + engine * 0.5)
     const rearDemand = drive * (1 - frontDrive) * (1 - hand) - (service * 0.34 + engine * 0.5)
     front.solve(dt, speed, capacity * this.frontLoad, frontAngle, frontDemand, 0, settings)
-    rear.solve(dt, speed, capacity * (1 - this.frontLoad), rearAngle, rearDemand, 6.6 * hand, settings)
+    rear.solve(dt, speed, rearCapacity * (1 - this.frontLoad), rearAngle, rearDemand, 6.6 * hand, settings)
     this.absActive = front.absActive || rear.absActive
     this.tcActive = front.tcActive || rear.tcActive
     this.lock = Math.max(front.lock, rear.lock)
@@ -389,24 +473,45 @@ export class Drive {
     const cos = Math.cos(this.steer)
     const lateral = front.y * cos + direction * front.x * sin
     const longitudinal = direction * (front.x * cos + rear.x)
-    const resistance = this.u * (0.017 + speed * 0.00045 + (this.off ? 0.32 : 0))
+    const resistance = this.u * (0.017 + speed * 0.00045 + 0.32 * this.shoulder)
     const across = -gravity * Math.sin(bankAngle)
-    const a =
-      longitudinal - resistance - gravity * Math.sin(p.slope) * Math.cos(delta) + across * Math.sin(delta)
-    // At walking pace and in reverse, relax towards rolling geometry.
+    const grade = gravity * Math.sin(p.slope) * Math.cos(delta)
+    const bank = across * Math.sin(delta)
+    const a = longitudinal - resistance - grade + bank
+    // At walking pace, relax towards rolling geometry.
     // Blend the body-frame rotation terms with the lateral forces so an
     // imposed kinematic turn cannot feed energy into forward motion.
-    const kinematic = (this.u * Math.tan(this.steer)) / wheelbase
-    const dynamic = unit((this.u - 3) / 5)
+    let kinematic = (this.u * Math.tan(this.steer)) / wheelbase
+    // Reverse stays near the low-speed blend: a long backing manoeuvre
+    // otherwise winds up the tail in this axle model without a steering rack.
+    const dynamic = v2 && this.u < 0 ? 0.35 * unit((speed - 3) / 5) : unit((this.u - 3) / 5)
+    let yawLimit = 1.65
+    if (v2 && (dynamic < 1 || this.u < 0)) {
+      const reserve =
+        Math.sqrt(Math.max(0, front.capacity ** 2 - front.x ** 2)) +
+        Math.sqrt(Math.max(0, rear.capacity ** 2 - rear.x ** 2))
+      const rollingLimit = reserve / Math.max(0.5, speed)
+      kinematic = clamp(kinematic, -rollingLimit, rollingLimit)
+      if (this.u < 0) yawLimit = Math.min(yawLimit, (front.capacity + rear.capacity) / Math.max(0.5, speed))
+    }
     const settle = (1 - dynamic) * dt * 18
     const yawRate = (frontArm * lateral - rearArm * rear.y) / 1.52 - this.yaw * 0.38
     const fy = lateral + rear.y + across * Math.cos(delta)
     const next = this.u + (a + dynamic * (this.yaw * this.v - front.y * sin)) * dt
     const side = this.v + (fy - this.yaw * this.u) * dt * dynamic
-    this.yaw = blend(clamp(this.yaw + yawRate * dt * dynamic, -1.65, 1.65), kinematic, settle)
+    this.yaw = blend(clamp(this.yaw + yawRate * dt * dynamic, -yawLimit, yawLimit), kinematic, settle)
     this.v = blend(clamp(side, -10, 10), kinematic * rearArm, settle)
-    this.u = this.reverse ? clamp(next, -9, 0) : clamp(next, 0, 57)
-    if (!gas && speed < 0.055) this.u = 0
+    if (freeRoll) {
+      // In unassisted manual, release the hill hold after lifting the brake.
+      // Brake force can stop a rolling car but cannot drive it through zero.
+      this.releaseTime = brake || hand || gas ? 0 : Math.min(0.4, this.releaseTime + dt)
+      this.u = clamp(next, -9, this.reverse ? 9 : 57)
+      const held = speed < 0.055 && (this.releaseTime < 0.4 || Math.abs(bank - grade) < 0.02)
+      if (!gas && (held || ((brake || hand) && this.u * direction < 0))) this.u = 0
+    } else {
+      this.u = this.reverse ? clamp(next, -9, 0) : clamp(next, 0, 57)
+      if (!gas && speed < 0.055) this.u = 0
+    }
     if (!this.u) this.yaw = this.v = 0
     this.ax = blend(this.ax, this.u ? longitudinal - dynamic * front.y * sin : 0, dt * 8)
     this.ay = blend(this.ay, this.u ? fy : 0, dt * 8)
@@ -417,11 +522,11 @@ export class Drive {
     this.s = clamp(this.s + (dt * along) / clamp(1 - this.d * p.curvature, 0.65, 1.35), 0, road.length)
     this.d += dt * (this.u * Math.sin(delta) + this.v * Math.cos(delta))
     this.impact = Math.max(0, this.impact - dt * 3)
-    const section = road.crossAt(this.s)
-    const width = this.d < 0 ? section.left : section.right
-    this.off = Math.abs(this.d) > width - 0.87
-    const wall = width + section.wall
-    if (Math.abs(this.d) > wall) {
+    this.off = v2 ? this.shoulder > 0.125 : Math.abs(this.d) > road.widthAt(this.s, Math.sign(this.d)) - 0.87
+    const wall = road.limitAt(this.s, Math.sign(this.d))
+    if (v2) {
+      this.collide(wall, freeRoll)
+    } else if (Math.abs(this.d) > wall) {
       const side = Math.sign(this.d)
       const hit = Math.abs(this.u * Math.sin(delta) + this.v * Math.cos(delta))
       this.d = side * (wall - 0.04)
