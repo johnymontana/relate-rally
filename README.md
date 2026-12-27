@@ -94,14 +94,16 @@ The clock starts on throttle after the countdown. A pace call gives direction, d
 
 Hold reset for 0.45 s to recover at the current distance (+3 s). Classic barrier impacts add two seconds with a one-second cooldown. In Revised handling, rail strikes and marked course limit hits add two seconds once per qualifying contact. Timing gates at one third and two thirds compare cumulative times including penalties. The finish lists three unpenalised sector durations and a breakdown of charges.
 
-### Try the new driving options
+### Driving defaults
+
+**Precision touch, Revised handling, Early calls and Tyre feedback** start on. The game keeps each saved setting, including Off. To apply all four to an existing setup, open **Settings → Game → Use driving defaults** before a race. The button appears when any of the four is off. Your car, aids, gearbox, layout and other preferences stay as they are.
 
 - **Controls → Precision touch** keeps small steering corrections symmetric near the edge. Slide across the gap to coast between split pedals. Moving a pedal finger onto the upper row releases pressure. Lift and tap the disc to use the handbrake. Independent fingers can still overlap gas and brake. Switch off for the classic response.
 - **Controls → Shift with a flick** appears with the manual gearbox and thumb pad. Slide up or down while steering to issue one shift. Lift before shifting again. The buttons remain available. Practise with the live input, filtered steering, wheel angle and gear readouts.
 - **Handling → Revised handling** is available before starting a race. Front and rear axles cross materials separately, shoulder drag builds progressively and reverse steering depends on grip. In unaided manual the car can roll on a slope after 0.4 s without pedals. Hold the brake to stay still. Each handling model keeps its own personal best, split times and coaching history. Open stage information to compare records. Changing controls during a timed run marks the setup as mixed.
 - **Game → Early calls** anticipates braking for speed, slope, grip and linked bends. **Spoken calls** requires master sound and an installed local English speech voice. Visual calls remain available without speech. **Tyre feedback** identifies FRONT, REAR or BOTH alongside intervention indicators. Front scrub sounds higher and rear scrub lower. Voice and tyre levels are adjustable.
 
-These options start off. See [proposed ADR 0055](docs/adr/ADR/0055.md), the [replay instructions](tests/fixtures/driving/README.md) and the [phone study](docs/phone-study.md).
+Shift with a flick and Spoken calls start off. See the proposed decisions on [handling and records](docs/adr/ADR/0055.md) and [driving defaults](docs/adr/ADR/0057.md), the [replay instructions](tests/fixtures/driving/README.md) and the [phone study](docs/phone-study.md).
 
 ### Practise rally techniques
 

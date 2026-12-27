@@ -1,5 +1,5 @@
 import { button, icon, prefs, save } from './ui.js'
-import { profiles, profileFor, ranges, preferences } from './controls.js'
+import { drivingDefaults, profiles, profileFor, ranges, preferences } from './controls.js'
 import { practice } from './controls-practice.js'
 import { mountPads } from './pads.js'
 import { motionSteering, requestTilt } from './motion.js'
@@ -65,8 +65,11 @@ const tips = {
 const layoutKeys = ['leftHanded', 'lift', 'inset', 'size', 'opacity']
 
 function page(tab, inRace) {
-  if (tab === 'Game')
+  if (tab === 'Game') {
+    const offerDefaults = !inRace && Object.keys(drivingDefaults).some((key) => prefs[key] !== drivingDefaults[key])
     return `
+    ${offerDefaults ? `<button class="setup-action" id="driving-defaults" aria-describedby="default-options">Use driving defaults</button>
+    <p id="default-options">Turn on Precision touch, Revised handling, Early calls and Tyre feedback. All other settings stay the same.</p>` : ''}
     ${choice('units')}${choice('camera')}${slider('motion', 'Camera motion')}
     ${inRace ? '' : choice('quality')}${choice('sound')}
     ${choice('tyreFeedback')}
@@ -85,10 +88,11 @@ function page(tab, inRace) {
     <div class="legend"><b>WASD / Arrows</b>Steer, throttle, brake<b>Space / V</b>Handbrake / Reverse<b>Q / E</b>Shift down / up<b>C / R</b>Camera / Reset<b>Esc / P</b>Pause</div>
     <p>Standard gamepad · Left stick to steer, triggers for brake and gas, A for handbrake, B for reverse, bumpers to shift and Start to pause.</p>
     <p><a href="/geo/credits.html" target="_blank" rel="noopener">Map credits</a> · <a href="/malmo/credits.html" target="_blank" rel="noopener">Malmö credits</a> · <a href="/pikes/credits.html" target="_blank" rel="noopener">Pikes Peak credits</a> · <a href="/licenses.txt" target="_blank" rel="noopener">Third-party licenses</a></p>`
+  }
   if (tab === 'Handling')
     return `
     ${choice('handlingV2', inRace)}
-    <p>${inRace ? 'Change handling in the main menu.' : 'Try axle-specific grip, softer shoulder transitions and revised recovery. Times are kept separately.'}</p>
+    <p>${inRace ? 'Change handling in the main menu.' : 'Each axle responds to grip changes separately. Shoulder drag builds gradually. Switch off for Classic handling. Each model keeps its own times.'}</p>
     ${choice('profile')}
     <p>Beginner helps catch slides. Sport leaves you in charge of wheelspin. Simulation gives you manual shifts with all aids off.</p>
     ${choice('assist')}${choice('counter')}${choice('abs')}${choice('tc')}${choice('manual')}
@@ -107,7 +111,7 @@ function page(tab, inRace) {
   return `${choice('mode')}${practice}
     ${tilt ? '<button class="setup-action" id="zero">Centre tilt</button>' : ''}
     <p>${tips[prefs.mode]} RAW shows your input, SET shows steering after filtering and ° shows wheel angle. Try holding 25% brake.</p>
-    ${prefs.mode === 'pad' || (!tilt && prefs.pedals === 'split') ? choice('precision') + '<p>Turn on for even steering near the edge and a coasting gap between split pedals. Lift, tap the disc and release to use the handbrake.</p>' : ''}
+    ${prefs.mode === 'pad' || (!tilt && prefs.pedals === 'split') ? choice('precision') + '<p>Precision touch keeps steering even near the edge and lets you coast between split pedals. Lift and tap the disc to use the handbrake.</p>' : ''}
     ${prefs.mode === 'pad' && prefs.manual ? choice('flickShift') + '<p>Slide up or down on the thumb pad to shift once while steering. Lift to re-arm. The + and − buttons always work.</p>' : ''}
     ${choice('pedals')}
     <p>${tilt ? 'Tilt puts one pedal under each thumb. ' + (prefs.pedals === 'buttons' ? tips.buttons : 'Press higher for more pressure.') : tips[prefs.pedals]}</p>
@@ -216,6 +220,11 @@ export function openSettings(done, inRace = false) {
       for (const key of layoutKeys) prefs[key] = defaults[key]
       save()
       render()
+    } else if (b.id === 'driving-defaults' && !inRace) {
+      Object.assign(prefs, drivingDefaults)
+      save()
+      render('Driving defaults applied.')
+      find('[data-tab=Game]').focus()
     } else if (b.id === 'forget') {
       if (!b.dataset.confirm) {
         b.dataset.confirm = 'yes'

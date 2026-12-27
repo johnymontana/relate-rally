@@ -13,7 +13,7 @@ import { legacyCourse } from './legacy.mjs'
 import { basicInspector, driverInspector, inspectSaved } from './inspector.mjs'
 // Run after npm run build. Optional CHROMIUM_PATH picks a system browser.
 import { chromium } from 'playwright'
-import { settingsChecks, drivingChecks, selectHandling } from './phone.mjs'
+import { settingsChecks, drivingChecks, drivingDefaultsChecks } from './phone.mjs'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
 const server = await preview({ preview: { host: '127.0.0.1', port: 4173, open: false } })
@@ -33,6 +33,7 @@ try {
   })
   page.setDefaultTimeout(60000)
   const url = server.resolvedUrls.local[0]
+  const perPage = process.argv.includes('--portable') ? 0 : 1
   let engineLoads = 0,
     localLoads = 0,
     spatialLoads = 0
@@ -54,11 +55,16 @@ try {
   await page.click('#detail')
   await page.waitForSelector(".diagram image")
   assert.match(await page.innerText('#modal'), /Malmö Centralstation.*Neo4j.*Turning Torso/)
+  assert.match(await page.innerText('[data-bests]'), /Personal best · Revised/)
   await page.click('#infoRace')
   await page.waitForFunction(() => document.querySelector('.signal')?.textContent === 'GO')
   await malmoDisplay(page)
   await page.tap('#pause')
   await page.tap('#exit')
+  // Settings checks reload the page once to exercise saved classic choices.
+  assert.equal(engineLoads, perPage)
+  engineLoads = 0
+  await drivingDefaultsChecks(page)
   await page.click('#next')
   assert.equal(await page.locator('h1').textContent(), 'Pikes Peak')
   await page.setViewportSize({ width: 320, height: 568 })
@@ -71,11 +77,11 @@ try {
     await page.getByRole('img', { name: new RegExp(livery) }).waitFor()
   }
   await page.click('#choose')
-  await selectHandling(page, true)
   assert.match(await page.innerText('.focus'), /snow & ice/i)
   await page.click('#detail')
   await page.waitForSelector('#fit-arctic')
   assert.ok(await page.isDisabled('#fit-arctic'))
+  assert.match(await page.innerText('[data-bests]'), /Personal best · Revised/)
   assert.match(await page.innerText('#modal'), /Glen Cove.*Devil’s Playground/)
   await page.click('#infoRace')
   await page.waitForFunction(() => document.querySelector('.signal')?.textContent === 'GO')
@@ -85,8 +91,7 @@ try {
   assert.match(await page.textContent('#remaining'), /19[.]75 km left.*2863 m/)
   await page.tap('#pause')
   await page.tap('#exit')
-  await selectHandling(page, false)
-  console.log('Pikes Peak Hill Climb, Arctic setup and switching revised handling on and off passed.')
+  console.log('Pikes Peak Hill Climb, Arctic setup, driving defaults and saved overrides passed.')
   await page.click('#next')
   assert.equal(await page.locator('h1').textContent(), 'Col de Turini')
   await page.click('#next')
@@ -187,7 +192,7 @@ try {
   assert.equal(await stats.nth(1).textContent(), 'uphill')
   // Interception disables HTTP caching. Four plans and the main graph
   // must reuse one engine even when the browser cannot cache the binary.
-  assert.equal(engineLoads, process.argv.includes('--portable') ? 0 : 1)
+  assert.equal(engineLoads, perPage)
   await page.fill('[aria-label="Course name"]', 'Smoke run')
   await page.locator('[data-save]').press('Enter')
   await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Smoke run')
@@ -270,7 +275,6 @@ try {
   assert.match(await page.innerText('[data-cover]'), /forest opening/)
   assert.match(await page.innerText('[data-proximity]'), /7 mapped buildings within 100 m/)
   assert.match(await page.innerText('[data-provenance]'), /12 m from centreline/)
-  const perPage = process.argv.includes('--portable') ? 0 : 1
   assert.equal(engineLoads, 2 * perPage)
   assert.equal(spatialLoads, perPage)
   assert.equal(localLoads, perPage)

@@ -23,7 +23,7 @@ export const setupFields = [
   'handlingV2',
 ]
 
-// Pre-upgrade history lacks the three opt-in switches, which default to off.
+// Runs recorded before these switches existed used classic controls and handling.
 export function compatibleSetup(previous, current) {
   const saved = { precision: false, flickShift: false, handlingV2: false, ...previous }
   return setupFields.every((key) => saved[key] !== undefined && saved[key] === current[key])

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { patterns, recommend, bends, practise } from './practice.js'
 import { preferences } from '../controls.js'
 
-const settings = preferences({ telemetry: true })
+const settings = preferences({ telemetry: true, handlingV2: false, precision: false })
 const setup = { ...settings, device: 'keyboard' }
 const course = {
   id: 'saved',
@@ -118,9 +118,10 @@ test('practice histories stay within the current ruleset on the same saved cours
   const legacy = { ...setup }
   for (const field of ['precision', 'flickShift', 'handlingV2']) delete legacy[field]
   assert.equal(history(Array(2).fill({ ...run, controls: legacy })).length, 1)
-  const next = { ...settings, handlingV2: true }
-  const pair = Array(2).fill({ ...run, controls: { ...setup, handlingV2: true } })
+  const next = preferences({ telemetry: true })
+  const pair = Array(2).fill({ ...run, controls: { ...next, device: 'keyboard' } })
   assert.equal(patterns(course, 'saved@g1@handling-2', pair, next).length, 1)
+  assert.deepEqual(patterns(course, 'saved@g1@handling-2', Array(2).fill({ ...run, controls: legacy }), next), [])
   assert.deepEqual(patterns(course, 'saved@g1', pair, next), [])
   assert.deepEqual(patterns(course, 'saved@g1@handling-2', pair, settings), [])
 })

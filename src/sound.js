@@ -38,7 +38,7 @@ export async function motor() {
   }
 }
 
-// Band-limited scrub. Allocate only when a driver opts in and actually slips.
+// Allocate the scrub sound only when audible feedback is needed.
 export function tyreAudio() {
   let noise, filter, volume
   function update(axle, loose) {

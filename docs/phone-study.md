@@ -1,6 +1,6 @@
 # Physical phone driving study
 
-Keep new controls and handling optional until the study and regression checks are reviewed. This is a formative, local trial. The kit supplies assignments and a blank sheet. Browser emulation cannot establish grip comfort, sensor reliability, thermal behaviour or touch latency.
+Use this local trial to evaluate the [driving defaults in proposed ADR 0057](adr/ADR/0057.md). The kit supplies assignments and a blank sheet. Browser emulation cannot establish grip comfort, sensor reliability, thermal behaviour or touch latency.
 
 ## Prepare the trial
 
@@ -17,7 +17,7 @@ Recruit 12 willing drivers, including left-handed players. Assign one person to 
 Use the same candidate revision for both conditions. Run the assigned web build or standalone HTML through a secure local origin on device. Before measuring, check cold start, saved stages after reload, offline stage play, a mixed-surface route and returning to classic handling with the original best time. Use a disposable profile. Confirm prior data remains intact after switching. Stop if any check fails.
 
 - **Baseline** has Precision touch, Revised handling, Early calls and Tyre feedback off.
-- **Opt-in** has all four on. This measures the package. Repeat with one setting changed at a time before attributing a difference to a single feature.
+- **Opt-in** is the original CSV label for the current default, with all four on. Keep that label for compatibility. Check the switches before each period because the game remembers saved choices. Repeat with one setting changed at a time before attributing a difference to a single feature.
 - Use Sport, thumb steering, split pedals and Chase in landscape. Match car, layout, display settings and audio. Keep optional voice, coaching and shift gestures off during the comparison. Allow one equal-length practice run per condition. Restore the same starting temperature and rest between periods.
 
 ## Collect three matched attempts in each period
@@ -32,7 +32,7 @@ Each CSV row covers the same short tasks. Restart the stage before each task. Us
 
 ## Review the evidence
 
-A missing row or measurement keeps the features optional. Duplicate slots, malformed values and mismatched assignments are rejected. A complete sheet reports each device separately, including median latency, nearest-rank p95 across 60 touches per condition, median line error and correction totals.
+A missing row or measurement leaves the comparison incomplete. The original summary labels `keep optional` and `review for rollout` describe the study recommendation only. The tool cannot change game settings. Duplicate slots, malformed values and mismatched assignments are rejected. A complete sheet reports each device separately, including median latency, nearest-rank p95 across 60 touches per condition, median line error and correction totals.
 
 Check for at least 50% fewer pedal mistakes where the baseline is positive, otherwise zero. Require no worse median line error, at least 90% call recognition, zero stuck commands or paused travel and p95 latency below 80 ms. Apply the same ceiling on faster displays. Investigate any increase in median stint frame p95, thermal warnings or median fatigue. These are proposed screening thresholds. Inspect individual outliers, order effects and separate build results before deciding. A passing summary requests human review and never enables any setting.
 

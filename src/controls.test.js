@@ -267,8 +267,19 @@ test('vibration is optional, debounced and interrupted by barrier contact or pau
     hapticFeedback(device).update(car, 'asphalt', 1200, true)
 })
 
-test('phone trial options are opt-in and saved volumes are clamped', () => {
-  for (const key of ['precision', 'flickShift', 'handlingV2', 'earlyCalls', 'voice', 'tyreFeedback']) {
+test('new and partial profiles get driving defaults while saved choices survive reload', () => {
+  for (const key of ['precision', 'handlingV2', 'earlyCalls', 'tyreFeedback']) {
+    assert.equal(preferences()[key], true)
+    assert.equal(preferences({ sound: false, livery: 2 })[key], true)
+    assert.equal(preferences({ [key]: 'false' })[key], true)
+    const saved = preferences({ [key]: false })
+    assert.equal(saved[key], false)
+    assert.deepEqual(preferences(JSON.parse(JSON.stringify(saved))), saved)
+  }
+})
+
+test('flick shifts, speech, coaching and vibration stay opt-in and saved volumes are clamped', () => {
+  for (const key of ['flickShift', 'voice', 'telemetry', 'haptics']) {
     assert.equal(preferences()[key], false)
     assert.equal(preferences({ [key]: true })[key], true)
     assert.equal(preferences({ [key]: 'yes' })[key], false)
