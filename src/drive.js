@@ -503,11 +503,11 @@ export class Drive {
     this.v = blend(clamp(side, -10, 10), kinematic * rearArm, settle)
     if (freeRoll) {
       // In unassisted manual, release the hill hold after lifting the brake.
-      // Brake force can stop a rolling car but cannot drive it through zero.
+      // Brake force cannot drive through zero, even with overlapping throttle.
       this.releaseTime = brake || hand || gas ? 0 : Math.min(0.4, this.releaseTime + dt)
       this.u = clamp(next, -9, this.reverse ? 9 : 57)
       const held = speed < 0.055 && (this.releaseTime < 0.4 || Math.abs(bank - grade) < 0.02)
-      if (!gas && (held || ((brake || hand) && this.u * direction < 0))) this.u = 0
+      if ((!gas && held) || ((brake || hand) && this.u * direction < 0)) this.u = 0
     } else {
       this.u = this.reverse ? clamp(next, -9, 0) : clamp(next, 0, 57)
       if (!gas && speed < 0.055) this.u = 0

@@ -610,6 +610,30 @@ test('V2 releases hill hold in Simulation only, with deliberate gear changes and
   }
 })
 
+test('V2 Simulation stops and holds under overlapping throttle and brakes in either gear direction', () => {
+  const settings = { ...profiles.simulation, handlingV2: true }
+  for (const reverse of [false, true]) {
+    for (const input of [{ gas: 0.5, brake: 1 }, { gas: 0.1, hand: 1 }]) {
+      const car = new Drive(straight())
+      car.reset(100)
+      if (reverse) car.step({ reverse: true }, dt, settings)
+      const direction = reverse ? -1 : 1
+      car.u = direction * 2
+      for (let i = 0; i < hz && car.u; i++) {
+        car.step(input, dt, settings)
+        assert.ok(car.u * direction >= 0)
+      }
+      assert.equal(car.u, 0)
+      const stop = car.s
+      driveFor(car, 5, input, settings)
+      assert.equal(car.s, stop)
+      assert.equal(car.u, 0)
+      driveFor(car, 0.5, { gas: 0.5, brake: 0.05 }, settings)
+      assert.ok(car.u * direction > 0)
+    }
+  }
+})
+
 test('manual shift rejection is a single tick notification', () => {
   const c = new Drive(straight())
   c.step({ shift: -1 }, dt, revised)
