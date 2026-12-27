@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { bends } from '../src/graph/practice.js'
+import { rulesetKey } from '../src/graph/revision.js'
 import { preferences } from '../src/controls.js'
 import { drape, presets } from '../src/geo/index.js'
 import { decodeTurini } from '../src/geo/terrain.js'
@@ -29,7 +30,7 @@ export async function practiceChecks(page, shot = async () => {}) {
   const settings = preferences({ quality: 'low', telemetry: true })
   const entry = { controls: { ...settings, device: 'keyboard' }, seconds: 160, corners }
   await page.evaluate(
-    ({ settings, entry }) =>
+    ({ settings, entry, key }) =>
       new Promise((resolve, reject) => {
         localStorage.setItem('rally.settings', JSON.stringify(settings))
         const request = indexedDB.open('relate-rally-coaching', 1)
@@ -37,7 +38,7 @@ export async function practiceChecks(page, shot = async () => {}) {
         request.onerror = () => reject(request.error)
         request.onsuccess = () => {
           const tx = request.result.transaction('history', 'readwrite')
-          tx.objectStore('history').put([entry, { ...entry, seconds: 168 }], 'turini')
+          tx.objectStore('history').put([entry, { ...entry, seconds: 168 }], key)
           tx.oncomplete = () => {
             request.result.close()
             resolve()
@@ -45,7 +46,7 @@ export async function practiceChecks(page, shot = async () => {}) {
           tx.onabort = () => reject(tx.error)
         }
       }),
-    { settings, entry },
+    { settings, entry, key: rulesetKey(stage.id, settings) },
   )
   await page.reload()
   await page.setViewportSize({ width: 390, height: 844 })

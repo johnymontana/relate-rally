@@ -14,13 +14,36 @@ function gestures(page, cdp, root) {
   return { key, point, touch, value }
 }
 
-export async function selectHandling(page, enabled) {
+export async function drivingDefaultsChecks(page) {
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('rally.settings')))
   await page.tap('#settings')
+  assert.equal(await page.locator('#driving-defaults').count(), 0)
+  await page.tap('[data-val=mi]')
+  for (const name of ['earlyCalls', 'tyreFeedback']) {
+    assert.equal(await page.getAttribute('[data-key=' + name + '][data-val=true]', 'aria-pressed'), 'true')
+    await page.tap('[data-key=' + name + '][data-val=false]')
+  }
+  await page.tap('[data-tab=Controls]')
+  assert.equal(await page.getAttribute('[data-key=precision][data-val=true]', 'aria-pressed'), 'true')
+  await page.tap('[data-key=precision][data-val=false]')
   await page.tap('[data-tab=Handling]')
-  const toggle = page.locator('[data-key=handlingV2][data-val=' + enabled + ']')
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
-  await toggle.tap()
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.getAttribute('[data-key=handlingV2][data-val=true]', 'aria-pressed'), 'true')
+  await page.tap('[data-key=handlingV2][data-val=false]')
+  await page.tap('#dismiss')
+  const classic = await saved()
+  assert.equal(classic.units, 'mi')
+  for (const key of ['precision', 'handlingV2', 'earlyCalls', 'tyreFeedback']) assert.equal(classic[key], false)
+  await page.reload()
+  await page.tap('#detail')
+  assert.match(await page.innerText('[data-bests]'), /Personal best · Classic/)
+  await page.tap('#dismiss')
+  await page.tap('#settings')
+  await page.tap('#driving-defaults')
+  assert.deepEqual(await saved(), {
+    ...classic, precision: true, handlingV2: true, earlyCalls: true, tyreFeedback: true,
+  })
+  assert.equal(await page.locator('#driving-defaults').count(), 0)
+  await page.tap('[data-val=km]')
   await page.tap('#dismiss')
 }
 
@@ -45,12 +68,11 @@ export async function settingsChecks(page) {
   await key('rocker').waitFor()
   await page.tap('[data-val=pad]')
   await page.tap('[data-val=split]')
-  for (const name of ['precision', 'flickShift']) {
-    const toggle = page.locator('[data-key=' + name + '][data-val=true]')
-    assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
-    await toggle.tap()
-    assert.equal(await toggle.getAttribute('aria-pressed'), 'true')
-  }
+  assert.equal(await page.getAttribute('[data-key=precision][data-val=true]', 'aria-pressed'), 'true')
+  const flick = page.locator('[data-key=flickShift][data-val=true]')
+  assert.equal(await flick.getAttribute('aria-pressed'), 'false')
+  await flick.tap()
+  assert.equal(await flick.getAttribute('aria-pressed'), 'true')
   await page.locator(root).scrollIntoViewIfNeeded()
   const gas = await point('gas', 1, 0.5, 0.23)
   const pad = await point('pad', 2)
@@ -110,11 +132,13 @@ export async function drivingChecks(page) {
   await page.waitForFunction(() => document.querySelector('#gear')?.textContent === '2')
   await page.keyboard.down('s')
   await page.waitForFunction(() => document.querySelector('#kmh')?.textContent === '0')
-  await page.keyboard.up('s')
+  // This stage starts uphill. Keep the brake held across both shifts because
+  // unaided manual releases hill hold after 0.4 s without pedal input.
   await key('reverse').tap()
   await page.waitForFunction(() => document.querySelector('#gear')?.textContent === 'R')
   await page.keyboard.press('v')
   await page.waitForFunction(() => document.querySelector('#gear')?.textContent === '1')
+  await page.keyboard.up('s')
   await touch('touchStart', await point('brake', 1), await point('pad', 2))
   await page.waitForSelector(root + ' [data-control=brake].held')
   await page.setViewportSize({ width: 667, height: 375 })

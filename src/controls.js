@@ -20,16 +20,21 @@ export const ranges = {
   voiceVolume: [0, 1, 0.05],
 }
 
+// Also used to restore only these four options on an existing profile.
+export const drivingDefaults = {
+  precision: true,
+  handlingV2: true,
+  earlyCalls: true,
+  tyreFeedback: true,
+}
+
 const defaults = {
   ...profiles.sport,
+  ...drivingDefaults,
   mode: 'pad',
   pedals: 'split',
-  precision: false,
   flickShift: false,
-  handlingV2: false,
-  earlyCalls: false,
   voice: false,
-  tyreFeedback: false,
   tyreVolume: 0.6,
   voiceVolume: 0.9,
   leftHanded: false,

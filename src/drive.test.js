@@ -605,6 +605,10 @@ test('V2 releases hill hold in Simulation only, with deliberate gear changes and
         driveFor(c, 2, { brake: 0.55 }, settings)
         assert.equal(c.s, stop)
         assert.equal(c.reverse, reverse)
+        c.step({ brake: 0.55, reverse: true }, dt, settings)
+        driveFor(c, 1, { brake: 0.55 }, settings)
+        assert.equal(c.reverse, !reverse)
+        assert.equal(c.s, stop)
       }
     }
   }
