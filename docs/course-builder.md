@@ -6,7 +6,7 @@
 
 [The M70 pilot](m70.md) uses an editable selection and the regular OpenStreetMap planner. It adds mapped road widths, an estimated forest opening, IGN buildings and a reviewed Overture Places landmark. Summit detail is opt-in. Outside the reviewed ways, the normal course builder still works.
 
-The first [spatially-relate integration](https://github.com/johnymontana/relate-rally/issues/5) uses npm 0.4.0 after route selection. The worker measures complete footprints against ordered road sections. The frozen control has 61 sections and the calibrated ascent has 64. Both have seven nearby buildings and 152 associations, compared with 144 from the original corner check on the control. Les Chamois comes within about 12 m of the driving line. [Proposed ADR 0021](adr/ADR/0021.md) covers saving, fallback and cancellation.
+The [footprint join](https://github.com/johnymontana/relate-rally/issues/5) now uses spatially-relate 0.5.0 after route selection. The worker measures complete footprints against ordered road sections. The frozen control has 61 sections and the calibrated ascent has 64. Both have seven nearby buildings and 152 associations, compared with 144 from the original corner check on the control. Les Chamois comes within about 12 m of the driving line. [Proposed ADR 0021](adr/ADR/0021.md) covers saving, fallback and cancellation.
 
 One local comparison using the same sections and bounding box with Overture Buildings GeoParquet through `overture-to-graph` gave nine nearby buildings and 194 associations. Independent GEOS checks matched the pairs for each source. Different source counts do not establish which dataset is more accurate. The game still uses the eight reviewed IGN outlines as candidates. It does not download Overture at runtime.
 
@@ -51,13 +51,24 @@ Keep the temporary planner separate from the saved geographic layer. For each se
 
 At build time, aggregate known metres per visit for route comparisons. At preview time, traverse the chosen section to show evidence and map features. At race setup, compile road intervals, scenery instances and directional call windows. Keep provider requests and geographical joins outside the 120 Hz simulation. Preserve the independent driving Point chain described in [the graph guide](../src/graph/README.md).
 
+## Spatially-relate 0.5.0
+
+The [browser release](https://github.com/johnymontana/spatially-relate/tree/browser-v0.5.0/browser) keeps Relate WASM 1.7.0. The [module loader](../src/graph/modules.js) shares compiled code across disposable workers under [proposed ADR 0038](adr/ADR/0038.md). Ordinary route planning still needs only the database engine. Both distributions include the local geometry, spatial and raster modules for optional work.
+
+| Builder step | What changed |
+| --- | --- |
+| [Private recording](../src/geo/README.md#private-recordings) | `readTrackParts` reads GPX and GeoJSON without a graph. Only matching needs a road database. Trimming stays on Rally’s distance scale. |
+| [Pins and route comparison](../src/graph/README.md#route-pins) | `projectionVisits` separates nearby passes. `diverseRoutes` measures shared road and `analyzeProfile` groups sustained climbs. The existing Cypher search, scoring, bend calls and pairwise shortlist thresholds still apply. |
+| [Landmark inspection](section-inspector.md#package-integration-and-workarounds) | `join`, `partition` and `proximity` handle complete footprints, wings and separate passes. `measureAxis` maps them to driving metres. `exclusionIndex` filters canopy samples against roofs. `resolveObservations` applies the surface priorities within each visit. |
+| [Aerial detail](terrain-color.md) and [terrain](regional-comparison.md) | `planWindows` selects corridor tiles, `registration` checks reference points and `cropGrid` verifies the displayed crop. `terrariumReader` decodes numeric terrain tiles with validity masks. Visibility joins use exact observer indices and stations. |
+
+The release also adds graph import diagnostics, OSM XML, source correspondence, network access and transit features. The builder consumes reviewed regional packs and the existing OSM road graph. Changes to preparation tools, source policy and public transit routing are outside this integration.
+
 ## Upstream follow-up
 
-- [spatially-relate #43](https://github.com/johnymontana/spatially-relate/issues/43) covers totals and diagnostics across processing windows. Validate small single-batch inputs until whole-operation completeness is available.
-- [#44](https://github.com/johnymontana/spatially-relate/issues/44) requests a lightweight local build for portable use.
-- [#45](https://github.com/johnymontana/spatially-relate/issues/45) requests distinct proximity intervals and nearest wall positions for repeated approaches.
-- [#46](https://github.com/johnymontana/spatially-relate/issues/46) and [#47](https://github.com/johnymontana/spatially-relate/issues/47) track distinct route visits and calibrated driving distances. The [inspector guide](section-inspector.md#package-integration-and-workarounds) records both local adapters.
-- [#50](https://github.com/johnymontana/spatially-relate/issues/50) covers reusable clearance checks. [#82](https://github.com/johnymontana/spatially-relate/issues/82) records a station precision problem in visibility joins. Rally currently groups stations to micrometre precision.
-- [#163](https://github.com/johnymontana/spatially-relate/issues/163) and [#164](https://github.com/johnymontana/spatially-relate/issues/164) cover overlap for ranked alternatives, bend grouping and grade windows. Rally uses package interval lengths and keeps its driving policy local.
-- [#165](https://github.com/johnymontana/spatially-relate/issues/165) covers constrained routing with pins. [#167](https://github.com/johnymontana/spatially-relate/issues/167) requests a direct, bounded recording reader to replace the temporary import graph.
-- [#169](https://github.com/johnymontana/spatially-relate/issues/169) asks for an example and regression coverage for sharing compiled modules. Rally uses the existing package inputs under [proposed ADR 0038](adr/ADR/0038.md). The [preview benchmark](turini-benchmark.md#preview-cost) measures the effect.
+- [#250](https://github.com/johnymontana/spatially-relate/issues/250) reports conflicting track coordinates. Rally checks CRS and frame declarations before preview.
+- [#251](https://github.com/johnymontana/spatially-relate/issues/251) reproduces a lost block at exact edge contact. The tile planner converts each axis separately.
+- [#252](https://github.com/johnymontana/spatially-relate/issues/252) requests vertex checks during edit transfers. [Corrections](corrections.md) retain calibrated positions and interior drift checks.
+- [#253](https://github.com/johnymontana/spatially-relate/issues/253) requests a single-route shortest-path option. The current itinerary search can exhaust its budget with 15 pairs of parallel links.
+- [#254](https://github.com/johnymontana/spatially-relate/issues/254) requests coordinate arrays for proximity and partition so the worker can avoid WKT conversion.
+- [#255](https://github.com/johnymontana/spatially-relate/issues/255) requests one pick per smooth bend. Pins and the inspector share a [local filter](../src/geo/picks.js) for consecutive interior projections.

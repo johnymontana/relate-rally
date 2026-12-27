@@ -1,3 +1,5 @@
+import { resolveObservations } from '@johnymontana/spatially-relate/analysis'
+
 // Grip follows garage order (Works, Alpine, Tarmac, Arctic). Rendering
 // quality can change the cosmetic response but never these coefficients.
 export const mappedMaterials = {
@@ -46,12 +48,14 @@ export const evidenceWeight = (e) => (e.surfaceEvidence === 'unsupported' ? 0 : 
 const rank = { edited: 3, reviewed: 2, imported: 1 }
 export function compileMaterials(linear, claims = [], fictional = false) {
   const ids = new Set()
+  const byVisit = new Map()
   for (const c of claims) {
     const v = linear.visits[c.visit]
     if (
       !v ||
+      v.visit !== c.visit ||
       typeof c.id !== 'string' ||
-      !c.id ||
+      !c.id.trim() ||
       ids.has(c.id) ||
       !Object.hasOwn(rank, c.quality) ||
       !Object.hasOwn(mappedMaterials, c.surface) ||
@@ -63,40 +67,61 @@ export function compileMaterials(linear, claims = [], fictional = false) {
     )
       throw new Error('Invalid surface claim ' + c.id)
     ids.add(c.id)
+    if (!byVisit.has(c.visit)) byVisit.set(c.visit, [])
+    byVisit.get(c.visit).push(c)
   }
   const rows = [],
     spans = []
+  function add(v, start, end, piece) {
+    const evidence = fictional
+      ? 'practice'
+      : piece?.state === 'conflict'
+        ? 'conflict'
+        : piece?.selected
+          ? 'material/' + piece.selected
+          : (v.surfaceEvidence ?? (v.inferred ? 'inferred' : 'mapped'))
+    const surface = fictional ? v.surface : (piece?.value ?? v.surface)
+    const active = piece?.observations
+    rows.push({
+      start,
+      end,
+      surface,
+      evidence,
+      way: v.way,
+      ...(active?.length && { claims: active.map((c) => 'material/' + c.id) }),
+    })
+    if (spans.at(-1)?.surface === surface) spans.at(-1).end = end
+    else spans.push({ surface, end })
+  }
   for (const v of linear.visits) {
-    const local = claims
-      .filter((c) => c.visit === v.visit)
-      .sort((a, b) => rank[b.quality] - rank[a.quality] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    const ends = [...new Set([v.end, ...local.flatMap((c) => [c.start, c.end])])].sort((a, b) => a - b)
-    let start = v.start
-    for (const end of ends) {
-      if (end <= start) continue
-      const active = local.filter((c) => c.start < end && c.end > start)
-      const winner = active[0]
-      const conflict = active.some((c) => c.quality === winner.quality && c.surface !== winner.surface)
-      const evidence = fictional
-        ? 'practice'
-        : conflict
-          ? 'conflict'
-          : winner
-            ? 'material/' + winner.id
-            : (v.surfaceEvidence ?? (v.inferred ? 'inferred' : 'mapped'))
-      const surface = conflict || fictional || !winner ? v.surface : winner.surface
-      rows.push({
-        start,
-        end,
-        surface,
-        evidence,
-        way: v.way,
-        ...(active.length && { claims: active.map((c) => 'material/' + c.id) }),
-      })
-      if (spans.at(-1)?.surface === surface) spans.at(-1).end = end
-      else spans.push({ surface, end })
-      start = end
+    const local = byVisit.get(v.visit)
+    if (!local) {
+      add(v, v.start, v.end)
+      continue
     }
+    // Resolve in visit-local metres. Keep each original fraction exactly
+    // for the race, including tiny patches and boundaries shared by visits.
+    const length = linear.anchors?.at(-1)?.[1] ?? 1
+    const fractions = new Map([[0, v.start]])
+    function metres(fraction) {
+      const m = (fraction - v.start) * length
+      fractions.set(m, fraction)
+      return m
+    }
+    const visit = String(v.visit)
+    const [{ pieces }] = resolveObservations(
+      [{ id: visit, lengthM: metres(v.end) }],
+      local.map((c) => ({
+        id: c.id,
+        visit,
+        field: 'surface',
+        startM: metres(c.start),
+        endM: metres(c.end),
+        value: c.surface,
+        priority: rank[c.quality],
+      })),
+    )
+    for (const piece of pieces) add(v, fractions.get(piece.startM), fractions.get(piece.endM), piece)
   }
   return { rows, spans }
 }

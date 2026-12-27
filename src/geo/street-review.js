@@ -1,4 +1,5 @@
 // Offline evidence review only. Never store the source record in the graph.
+import { projectionVisits } from '@johnymontana/spatially-relate/analysis'
 import { importEvidence } from './correspondence.js'
 import { lineReference } from './encounters.js'
 
@@ -61,13 +62,10 @@ export async function candidates(db, geo, target, item, today, review) {
   const margin = p.errorDeg + (Math.asin(p.errorM / distance) * 180) / Math.PI
   if (angle > p.fov / 2 + margin) return []
   const line = lineReference(geo)
-  const [result] = db.project(
-    { frame: 'rally', geometry: { type: 'LineString', coordinates: line.coordinates } },
-    [{ at }],
-    p.errorM + 2,
-  )
+  const [result] = db.project(line.route, [{ at }], p.errorM + 2)
+  const { visits: candidates } = projectionVisits(line.route, at, result.candidates)
   const visits = []
-  for (const c of result.candidates.sort((a, b) => a.residualM - b.residualM || a.edge - b.edge)) {
+  for (const c of candidates.sort((a, b) => a.residualM - b.residualM || a.edge - b.edge)) {
     const start = line.coordinates[c.edge],
       end = line.coordinates[c.edge + 1]
     const dir = end.map((x, i) => x - start[i])

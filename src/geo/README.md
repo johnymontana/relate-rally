@@ -42,7 +42,9 @@ Run `node src/geo/geo.test.js` to exercise the pack, clipping, route selection, 
 
 **Import GPX or GeoJSON** opens a local file. Choose one part, enter start and end distances in metres, then select **Preview trim**. The amber line shows the trim. Check the request area before choosing to load roads. In Turini choose **Match offline**. The suggested road appears in mint. Red markers indicate uncertain positions. Review the pins, adjust the route if needed and apply your choices before generating. Cancel an import to keep your prior draft.
 
-[Proposed ADR 0037](../../docs/adr/ADR/0037.md) keeps input inside a temporary worker. The reader accepts GPX tracks or routes and WGS84 GeoJSON lines, with a 4 MiB file limit, 64 parts, 50,000 coordinates and latitude within ±85°. Select a continuous 300–8,000 m slice. Date-line crossings are unsupported. The initial GeoJSON pass strips properties and heights. We use spatially-relate 0.4.0 `geo-inspect` and `geo-import`, then read line coordinates from WKT in a temporary Relate graph. That import can contain GPX attributes. Close it after reading. [Upstream #167](https://github.com/johnymontana/spatially-relate/issues/167) proposes a direct metadata-free reader.
+[Proposed ADR 0037](../../docs/adr/ADR/0037.md) keeps input inside a temporary worker. The reader accepts GPX tracks or routes and WGS84 GeoJSON lines, with a 4 MiB file limit, 64 parts, 50,000 coordinates and latitude within ±85°. Select a continuous 300–8,000 m slice. Date-line crossings are unsupported.
+
+The worker uses spatially-relate 0.5.0 `readTrackParts` to read each part without creating a database or retaining names, times or heights. Rally checks for [conflicting GeoJSON coordinate systems](https://github.com/johnymontana/spatially-relate/issues/250) before reading and uses the road network's distance calculation for the trim. The editor requests the Relate engine only when the player chooses to match roads.
 
 The recording preview suspends remote street tiles. An outside-pack request uses the rounded trim rectangle with a 180 m road margin. Generating a remote course later uses the usual 350 m terrain and imagery margin. Provider tile footprints can extend beyond that area. No GPX, timestamps, filenames or discarded endpoints go into service requests. Raw recording coordinates stay out of the saved stage. Matched roads and the selected region can still identify the journey.
 
@@ -52,7 +54,7 @@ Use synthetic recordings in tests. The browser check previews a remote section a
 
 ### Roadside imagery
 
-Under [proposed ADR 0039](../../docs/adr/ADR/0039.md), the M70 worker uses `store.corridor` to plan detail for the chosen road. Rally currently [enumerates raster cells](https://github.com/johnymontana/spatially-relate/issues/196) and [owns the short-lived cache](https://github.com/johnymontana/spatially-relate/issues/171). See [pack preparation, budgets and fallback](../../docs/regional-packs.md#roadside-imagery).
+Under [proposed ADR 0039](../../docs/adr/ADR/0039.md), the M70 worker uses `store.corridor` and `planWindows` to select unique image tiles along the chosen road. The page caches verified JPEG tiles by digest and byte range. See [pack preparation, budgets and fallback](../../docs/regional-packs.md#roadside-imagery).
 
 ### Road providers
 
@@ -66,4 +68,4 @@ Under [proposed ADR 0039](../../docs/adr/ADR/0039.md), the M70 worker uses `stor
 
 [Proposed ADR 0042](../../docs/adr/ADR/0042.md) optionally samples fine Turini ground in a separate worker after routing. The [measurement protocol](../../docs/terrain-fit.md) covers datum compatibility, sample limits, gaps and fitting errors.
 
-[Proposed ADR 0050](../../docs/adr/ADR/0050.md) chooses one complete ground product per live generation. The [five-region comparison](../../docs/regional-comparison.md) lists fallback order, product limits, disable switches and delivery measurements. Treat Terrarium PNGs as numeric inputs. Photo screening on a height tile can discard valid flat terrain.
+[Proposed ADR 0050](../../docs/adr/ADR/0050.md) chooses one complete ground product per live generation. The [five-region comparison](../../docs/regional-comparison.md) lists fallback order, product limits, disable switches and delivery measurements. The spatially-relate `terrariumReader` decodes numeric RGBA tiles into a single height grid. Reject any masked or implausible height before resampling the Web Mercator rows. Photo screening on a height tile can discard valid flat terrain.

@@ -95,6 +95,21 @@ test('40 m changes one visit in grip, track rows and evidence, undo and reverse 
   assert.equal(road(reverse(right)).surfaceAt(160), 'gravel')
 })
 
+test('refresh samples the interior of short edits even when both endpoints still agree', async () => {
+  function bend(z) {
+    const course = fixture()
+    // Two 5 m legs preserve the original 10 m interval and all later stations.
+    course.frozen.points[0].x = 2
+    course.frozen.points.splice(1, 0, { x: 6, y: 0, z })
+    return course
+  }
+  const original = bend(3)
+  const surface = rangeEdit(original, { kind: 'surface', value: 'gravel', start: 0, end: 10 })
+  const saved = await corrected(original, [surface])
+  assert.deepEqual(rebaseEdits(saved, bend(3)), [surface])
+  assert.throws(() => rebaseEdits(saved, bend(-3)), /Review/)
+})
+
 test('overlapping edits are bounded and recompiled, locks and ambiguous splits fail closed', async () => {
   const c = fixture()
   const width = rangeEdit(c, { kind: 'width', start: 30, end: 90, value: 5.1 })

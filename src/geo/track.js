@@ -1,9 +1,11 @@
-import { openSpatial } from '@johnymontana/spatially-relate'
+import { openSpatial, readTrackParts } from '@johnymontana/spatially-relate'
 import { distance, turiniBounds } from './presets.js'
 import { prepareNetwork } from './network.js'
 import { reference, validateRecipe } from './pins.js'
 
 export const TRACK_BYTES = 4 * 1024 * 1024
+const TRACK_POINTS = 50000
+const TRACK_PARTS = 64
 export class TrackError extends Error {}
 const fail = (message) => {
   throw new TrackError(message)
@@ -25,79 +27,50 @@ function check(points) {
     fail('Choose a line on one side of the date line.')
 }
 
-// Strip GeoJSON metadata before import. Each track gets its own in-memory
-// store so the GPX attributes and run record cannot reach the stage graph.
-function cleanJSON(text) {
-  const value = JSON.parse(text)
-  const entries = value.type === 'FeatureCollection' ? value.features : [value]
-  if (value.crs || !Array.isArray(entries) || !entries.length || entries.length > 64)
-    fail('Choose up to 64 WGS84 line features.')
-  let partCount = 0,
-    pointCount = 0
-  const features = entries.map((f, index) => {
-    const g = f.type === 'Feature' ? f.geometry : f
-    if (!['LineString', 'MultiLineString'].includes(g?.type))
-      fail('Choose a GeoJSON LineString or MultiLineString.')
-    const clean = (points) => {
-      if (++partCount > 64 || (pointCount += points.length) > 50000)
-        fail('Choose a recording with up to 64 parts and 50,000 points.')
-      check(points)
-      return points.map(([x, y]) => [x, y])
-    }
-    return {
-      type: 'Feature',
-      properties: { part: index },
-      geometry: {
-        type: g.type,
-        coordinates: g.type === 'MultiLineString' ? g.coordinates.map(clean) : clean(g.coordinates),
-      },
-    }
-  })
-  return JSON.stringify({ type: 'FeatureCollection', features })
-}
-
-export async function readTrack(file, wasm) {
-  if (!file?.size || file.size > TRACK_BYTES) fail('Select a nonempty GPX or GeoJSON file up to 4 MiB.')
-  let text = (await file.text()).trim()
-  const xml = text.startsWith('<')
-  if (xml && (/<!DOCTYPE|<!ENTITY/i.test(text) || !/<gpx[\s>]/i.test(text)))
-    fail('Choose a standard GPX track without external declarations.')
-  if (xml) {
+// The private reader takes an explicit format. Check the content, not the
+// filename. Its point limit excludes standalone GPX waypoints and it ignores
+// legacy GeoJSON CRS declarations, so enforce the builder's policy here.
+function trackFormat(text) {
+  if (text.trimStart().startsWith('<')) {
+    if (/<!DOCTYPE|<!ENTITY/i.test(text) || !/<gpx[\s>]/i.test(text))
+      fail('Choose a standard GPX track without external declarations.')
     let count = 0
     for (const _ of text.matchAll(/<(?:[\w-]+:)?(?:trkpt|rtept|wpt)\b/gi))
-      if (++count > 50000) fail('Choose a recording with up to 50,000 points.')
-  } else text = cleanJSON(text)
-  const input = new File([text], xml ? 'local.gpx' : 'local.geojson')
-  const db = await openSpatial({ ...wasm, ontology: false })
-  try {
-    await db.run('geo-inspect', {}, input)
-    const result = await db.run('geo-import', { label: 'Recording' }, input)
-    if (result.status !== 'complete') fail('The recording could not be read completely.')
-    const { rows } = await db.query(
-      "MATCH (n:Recording) WHERE n.geomType IN ['LineString','MultiLineString'] RETURN n.geom AS line",
-    )
-    const parts = []
-    let count = 0
-    for (const { line } of rows) {
-      // Read only line coordinates in the package's normalized WKT output.
-      for (const [_, part] of line.matchAll(/\(([^()]+)\)/g)) {
-        const points = part.split(',').map((pair) => pair.trim().split(/\s+/).slice(0, 2).map(Number))
-        check(points)
-        count += points.length
-        if (count > 50000 || parts.length >= 64)
-          fail('Choose a recording with up to 64 parts and 50,000 points.')
-        const stations = [0]
-        for (let i = 1; i < points.length; i++)
-          stations.push(stations.at(-1) + distance(points[i - 1], points[i]))
-        parts.push({ points, stations, length: stations.at(-1) })
-      }
-    }
-    if (!parts.some((p) => p.length >= 300))
-      fail('Choose a recording with a continuous part of at least 300 m.')
-    return parts
-  } finally {
-    await db.close()
+      if (++count > TRACK_POINTS) fail('Choose a recording with up to 50,000 points.')
+    return 'gpx'
   }
+  const input = JSON.parse(text)
+  const features = input.type === 'FeatureCollection' ? input.features : [input]
+  if (!Array.isArray(features) || features.length > TRACK_PARTS)
+    fail('Choose up to 64 WGS84 line features.')
+  const incompatible = (item) => item?.crs || (item?.frame != null && item.frame !== 'WGS84')
+  if (incompatible(input) || features.some((f) => incompatible(f) || incompatible(f?.geometry)))
+    fail('Choose WGS84 longitude and latitude coordinates without a CRS override.')
+  return 'geojson'
+}
+
+export async function readTrack(file, { spatialWasm } = {}) {
+  if (!file?.size || file.size > TRACK_BYTES) fail('Select a nonempty GPX or GeoJSON file up to 4 MiB.')
+  const recording = await readTrackParts(file, {
+    format: trackFormat(await file.text()),
+    spatialWasm,
+    maxBytes: TRACK_BYTES,
+    maxTracks: TRACK_PARTS,
+    maxParts: TRACK_PARTS,
+    maxPoints: TRACK_POINTS,
+  })
+  const parts = recording.map(({ coordinates: points }) => {
+    check(points)
+    // Keep trims on the same metre axis as the clipped network. The reader
+    // measures offsets on the WGS84 ellipsoid, which can move the endpoints.
+    const stations = [0]
+    for (let i = 1; i < points.length; i++)
+      stations.push(stations.at(-1) + distance(points[i - 1], points[i]))
+    return { points, stations, length: stations.at(-1) }
+  })
+  if (!parts.some((p) => p.length >= 300))
+    fail('Choose a recording with a continuous part of at least 300 m.')
+  return parts
 }
 
 export function trimTrack({ points, stations, length }, start, end) {

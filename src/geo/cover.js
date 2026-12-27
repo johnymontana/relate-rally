@@ -1,4 +1,5 @@
-import { occupied } from './buildings.js'
+import { exclusionIndex } from '@johnymontana/spatially-relate/local'
+import { occupied, rings } from './buildings.js'
 import { inside } from './roads.js'
 
 // Paved forecourt digitized from IGN BD ORTHO, including the parking
@@ -48,9 +49,50 @@ function zoneAt(pack, x, y) {
   }
   return forest ? 'forest' : null
 }
-export function coverSample(pack, x, y, margin = 0) {
+
+const directRoof = (buildings) => (x, y, margin) => occupied(buildings, x, y, margin)
+
+// Build once for both passes over the summit probes. Use the fixed
+// metres per degree of nearWall in buildings.js, including courtyard walls.
+export function roofMask({ buildings }, geo) {
+  const exact = directRoof(buildings)
+  if (!buildings?.length) return exact
+  const frame = 'M70'
+  const xy = (x, y) => [(x - geo.lon) * 80100, (y - geo.lat) * 111132]
+  let index
+  try {
+    const roofs = buildings.map((b) => ({
+      frame,
+      id: b.id,
+      kind: 'roof',
+      source: 'M70',
+      priority: 0,
+      geometry: {
+        type: 'Polygon',
+        coordinates: rings(b).map((r) => [...r, r[0]].map(([x, y]) => xy(x, y))),
+      },
+    }))
+    index = exclusionIndex(roofs, { frame, tileSizeM: 12 })
+  } catch {
+    return exact
+  }
+  return (x, y, margin = 0) => {
+    if (index) {
+      // Allow a micrometre for projection roundoff in the filter only.
+      const probe = { frame, start: xy(x, y), radiusM: margin + 1e-6 }
+      try {
+        if (!index.query([probe]).blocked[0]) return false
+      } catch {
+        index = null // Continue with the original check if a query exceeds its budget.
+      }
+    }
+    return exact(x, y, margin)
+  }
+}
+
+export function coverSample(pack, x, y, margin = 0, roof = directRoof(pack.buildings)) {
   const zone = zoneAt(pack, x, y)
-  if (occupied(pack.buildings, x, y, margin)) return { kind: 'roof' }
+  if (roof(x, y, margin)) return { kind: 'roof' }
   if (zone && zone !== 'forest') return { kind: zone }
   const h = gridHeight(pack, x, y)
   if (zone === 'forest') return { kind: 'forest', h: h >= 5 ? h : null, mapped: true }
@@ -67,7 +109,7 @@ export function coverSample(pack, x, y, margin = 0) {
     [x, y + dy],
     [x, y - dy],
   ]) {
-    if (gridHeight(pack, u, v) >= 5 && !occupied(pack.buildings, u, v, 1) && !zoneAt(pack, u, v))
+    if (gridHeight(pack, u, v) >= 5 && !roof(u, v, 1) && !zoneAt(pack, u, v))
       return { kind: 'forest', h }
   }
   return { kind: 'unknown', isolated: true }
@@ -89,7 +131,7 @@ export function blocked(pack, x, y, margin) {
 const percentile = (sorted, q) => sorted[Math.ceil(sorted.length * q) - 1] ?? null
 // Keep the section boundaries used for the building join. Reduce all the
 // side-band measurements on each visit rather than sampling its midpoint.
-export function measureCover(pack, geo, samples, sections) {
+export function measureCover(pack, geo, samples, sections, roof = roofMask(pack, geo)) {
   const length = samples.at(-1).meters
   let i = 0
   for (const s of sections) {
@@ -107,7 +149,7 @@ export function measureCover(pack, geo, samples, sections) {
       for (const d of [-18, -12, -8, 8, 12, 18]) {
         const lon = geo.lon + (p.x + d * Math.cos(heading)) / geo.sx
         const lat = geo.lat - (p.z + d * Math.sin(heading)) / geo.sz
-        const sample = coverSample(pack, lon, lat, 3)
+        const sample = coverSample(pack, lon, lat, 3, roof)
         total++
         if (sample.isolated) isolated++
         if (sample.kind === 'unknown') continue

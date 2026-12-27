@@ -1,3 +1,4 @@
+import { pickVisits } from './picks.js'
 import { distance } from './presets.js'
 import { sampleHeight } from './terrain.js'
 import { drape } from './index.js'
@@ -48,15 +49,10 @@ export function nearby(store, edges, at, radius = 45) {
   for (const edge of edges) {
     if (distance(at, edge.line[0]) > edge.meters + radius + 1) continue
     const { line, local } = frame(edge)
-    const [result] = store.project(line, [{ at: local(at) }], radius)
-    // project() includes clamped endpoints of adjacent segments. Offer the
-    // nearest local minima on each occurrence, retaining stacked levels.
-    const hits = result.candidates.sort((a, b) => a.residualM - b.residualM)
-    const kept = []
-    for (const hit of hits) {
-      if (kept.some((k) => Math.abs(k.distanceM - hit.distanceM) < 12 || Math.abs(k.edge - hit.edge) <= 1))
-        continue
-      kept.push(hit)
+    const point = local(at)
+    const [{ candidates }] = store.project(line, [{ at: point }], radius)
+    // Keep each approach to a tight bend, even on the same clipped link.
+    for (const hit of pickVisits(line, point, candidates)) {
       choices.push({ edge, fraction: Math.max(0, Math.min(1, hit.fraction)), metres: hit.residualM })
     }
   }

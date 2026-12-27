@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { Scene, Raycaster, Mesh, MeshBasicMaterial, DoubleSide, Vector3 } from 'three'
 import { heightOf, occupied, prepareBuildings, rings } from './buildings.js'
+import { openLocal } from '@johnymontana/spatially-relate/local'
 import { partitionBuilding } from './volumes.js'
 import { joinFootprints, sectionLines } from './footprints.js'
 import { refineBuildings } from './proximity.js'
@@ -14,6 +15,7 @@ import init from '@relate/relate-wasm'
 const bytes = (id) => readFile(new URL(import.meta.resolve(id)))
 const wasm = {
   relateWasm: await bytes('@relate/relate-wasm/relate_bg.wasm'),
+  localWasm: await bytes('@johnymontana/spatially-relate/local.wasm'),
   spatialWasm: await bytes('@johnymontana/spatially-relate/spatial.wasm'),
 }
 await init({ module_or_path: wasm.relateWasm })
@@ -69,6 +71,7 @@ test('neither the fallback nor the full spatial join links an exterior, boundary
     assert.equal('phone' in b.places[0], false)
   }
   assert.equal(full.spatial.stations.length, 2)
+  assert.equal(full.buildings[0].approaches.length, 1, 'both POIs share one physical approach')
   const course = {
     id: 'lodges',
     name: 'Lodges',
@@ -99,10 +102,13 @@ test('neither the fallback nor the full spatial join links an exterior, boundary
     assert.equal(g.geography.cues.length, 0)
     assert.deepEqual(g.geography.buildings[0].faces, full.buildings[0].faces)
   }
+  facts.buildings[0].approaches[0].closest = 1.2
+  assert.throws(() => openStage({ ...course, facts }), /Invalid geographic revision/)
 })
-test('partitioned wings and parent have one roof per occupied point and no courtyard roof', () => {
-  const faces = partitionBuilding(inn)
-  assert.deepEqual(faces, partitionBuilding({ ...inn, parts: inn.parts.toReversed() }))
+test('partitioned wings and parent have one roof per occupied point and no courtyard roof', async () => {
+  const local = await openLocal(wasm)
+  const faces = partitionBuilding(local, geo, inn)
+  assert.deepEqual(faces, partitionBuilding(local, geo, { ...inn, parts: inn.parts.toReversed() }))
   const roofs = []
   let area = 0
   for (const f of faces) {
@@ -137,6 +143,22 @@ test('partitioned wings and parent have one roof per occupied point and no court
     assert.equal(roofs.filter((r) => ray.intersectObject(r).length).length, count)
   }
 })
+test('a transverse wing leaves disconnected parent faces and preserves a hole in one half', async () => {
+  const local = await openLocal(wasm)
+  const faces = partitionBuilding(local, geo, {
+    id: 'inn',
+    ring: box(0, 0, 20, 20),
+    holes: [box(2, 2, 4, 4)],
+    parts: [{ ...wing('strip', 9, 6), ring: box(9, -1, 2, 22) }],
+  })
+  const parents = faces.filter((f) => !f.part)
+  assert.equal(parents.length, 2)
+  assert.equal(parents.flatMap((f) => f.holes).length, 1)
+  assert.equal(occupied(faces, ...pos(4, 4)), false)
+  assert.equal(occupied(parents, ...pos(10, 15)), false)
+  assert.equal(occupied(faces, ...pos(10, 15)), true)
+})
+
 test('height evidence rejects incompatible grids, voids and vegetation and labels fallbacks', () => {
   const cells = [8, 9, 8, 7, 8, 39, 29].map((h, i) => ({
     roof: true,

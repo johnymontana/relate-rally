@@ -2,12 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { joinFootprints, sectionLines } from './footprints.js'
+import { reverseBuildings } from '../graph/facts.js'
 import { associate, refineBuildings } from './proximity.js'
 
 const bytes = (id) => readFile(new URL(import.meta.resolve(id)))
 const wasm = {
-  relateWasm: await bytes('@relate/relate-wasm/relate_bg.wasm'),
-  spatialWasm: await bytes('@johnymontana/spatially-relate/spatial.wasm'),
+  localWasm: await bytes('@johnymontana/spatially-relate/local.wasm'),
 }
 
 test('section lines preserve bends and use shared vertices at 3D distance boundaries', () => {
@@ -69,4 +69,34 @@ test('an invalid or failed join falls back atomically, but a cancelled join neve
   await assert.rejects(pending, { name: 'AbortError' })
   await assert.rejects(run(() => assert.fail('should not start')), { name: 'AbortError' })
   assert.deepEqual(pilot.buildings, [])
+})
+
+test('a graph-free recheck keeps separate wall approaches on a sloping out-and-back', async () => {
+  const geo = {
+    lon: 0, lat: 0, sx: 111320, sz: 111132,
+    points: [
+      { x: 0, y: 0, z: 0 },
+      { x: 300, y: 400, z: 0 },
+      { x: 0, y: 400, z: 0 },
+    ],
+  }
+  const xy = (x, y) => [x / geo.sx, y / geo.sz]
+  const hut = {
+    id: 'hut',
+    ring: [xy(120, 60), xy(130, 60), xy(130, 70), xy(120, 70)],
+    place: { id: 'cafe', name: 'Cafe', category: 'cafe', point: xy(125, 65) },
+  }
+  const lines = sectionLines(geo, [{ end: 5 / 8 }, { end: 1 }])
+  const { rows, prepared } = await joinFootprints(lines, [hut], wasm, geo)
+  const [b] = associate(prepared, 2, rows)
+  assert.deepEqual(b.near, [0, 1])
+  // The wall is within 100 m from x=40 through x=210. The first 300
+  // horizontal metres take 500 driven metres, the return is level.
+  const positions = (b) => b.approaches.map(({ start, closest, end }) =>
+    [start, closest, end].map((f) => Math.round(f * 800)),
+  )
+  assert.deepEqual(positions(b), [[67, 200, 350], [590, 680, 760]])
+  const [back] = reverseBuildings(JSON.parse(JSON.stringify([b])), 2)
+  assert.deepEqual(positions(back), [[40, 120, 210], [450, 600, 733]])
+  assert.deepEqual(positions(reverseBuildings([back], 2)[0]), positions(b))
 })

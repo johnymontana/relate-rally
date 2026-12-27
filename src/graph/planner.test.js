@@ -300,9 +300,10 @@ test('comparison uses the physical interval union for reverse cuts, split spans 
   const b = coverage({ links: [0], vertices: [9, 7] }, edges, 75)
   assert.equal(sharedMetres(a, b), 50)
   assert.equal(sharedMetres(b, a), 50)
-  a.get(0).push([25, 45], [35, 48])
+  a.push({ ...a[0], start: 0.25, end: 0.45 }, { ...a[0], start: 0.35, end: 0.48 })
   assert.equal(sharedMetres(a, b), 50)
-  assert.equal(sharedMetres(a, new Map([[1, [[0, 75]]]])), 0)
+  assert.equal(sharedMetres(a, [{ ...a[0], key: '1' }]), 0)
+  assert.equal(sharedMetres(a, [{ ...a[0], level: 1 }]), 0)
 })
 test('short spurs and opposite directions do not fill the shortlist in a valley', () => {
   const road = way([

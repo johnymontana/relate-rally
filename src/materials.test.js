@@ -159,6 +159,30 @@ test('overlapping surveys flag conflicts and edits explicitly resolve only the c
   assert.throws(() => stage('asphalt', [a, a]), /Invalid surface/)
 })
 
+test('a claim on a second visit keeps exact driven fractions, priority and competing evidence', () => {
+  const linear = {
+    anchors: [[0, 0], [3400, 3482.183]],
+    visits: [
+      { visit: 0, way: 42, start: 0, end: 0.31, surface: 'asphalt' },
+      { visit: 1, way: 42, start: 0.31, end: 1, surface: 'asphalt', inferred: true },
+    ],
+  }
+  const imported = { ...patch, visit: 1, start: 0.76249, end: 0.9283 }
+  const survey = { ...imported, id: 'survey', quality: 'reviewed', surface: 'dirt', end: 0.8314 }
+  const { rows, spans } = compileMaterials(linear, [imported, survey])
+  assert.deepEqual(rows.map((r) => r.evidence), ['mapped', 'inferred', 'material/survey', 'material/patch', 'inferred'])
+  assert.deepEqual(rows[2].claims, ['material/survey', 'material/patch'])
+  assert.deepEqual(spans, [
+    { surface: 'asphalt', end: imported.start },
+    { surface: 'dirt', end: survey.end },
+    { surface: 'gravel', end: imported.end },
+    { surface: 'asphalt', end: 1 },
+  ])
+  const practice = compileMaterials(linear, [imported, survey], true)
+  assert.ok(practice.rows.every((r) => r.evidence === 'practice'))
+  assert.deepEqual(practice.spans, [{ surface: 'asphalt', end: 1 }])
+})
+
 test('fixed-step braking and cornering are repeatable across rendering configurations and presets', (t) => {
   const outcomes = new Set()
   for (const tag of ['asphalt', 'gravel', 'dirt']) {

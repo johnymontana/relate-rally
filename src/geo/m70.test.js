@@ -207,6 +207,7 @@ test('spatially-relate enriches the M70 graph without changing the road or requi
     pack.buildings,
     {
       relateWasm: await readFile(wasm),
+      localWasm: await readFile(new URL(import.meta.resolve('@johnymontana/spatially-relate/local.wasm'))),
       spatialWasm: await readFile(
         new URL(import.meta.resolve('@johnymontana/spatially-relate/spatial.wasm')),
       ),
@@ -298,11 +299,12 @@ test('calibrated summit sections share the frozen driving line and agree with GE
   const { groundZones } = await import('./cover.js')
   const { openingLayers } = await import('./encounters.js')
   const { occupancy } = await import('./occupancy.js')
-  const { rows, stations, openings } = await joinFootprints(
+  const { rows, stations, openings, prepared } = await joinFootprints(
     lines,
     pack.buildings,
     {
       relateWasm: await readFile(wasm),
+      localWasm: await readFile(new URL(import.meta.resolve('@johnymontana/spatially-relate/local.wasm'))),
       spatialWasm: await readFile(
         new URL(import.meta.resolve('@johnymontana/spatially-relate/spatial.wasm')),
       ),
@@ -317,7 +319,12 @@ test('calibrated summit sections share the frozen driving line and agree with GE
   assert.equal(lines.length, 64)
   assert.equal(actual.size, geos.pairs.length)
   for (const [i, id, m] of geos.pairs) assert.ok(Math.abs(actual.get(i + '/' + id) - m) < 0.02)
-  pilot.buildings = associate(pack.buildings, lines.length, rows)
+  pilot.buildings = associate(prepared, lines.length, rows)
+  const passes = pilot.buildings.find((b) => b.id === hotel).approaches
+  assert.equal(passes.length, 1)
+  const { start, closest, end } = passes[0]
+  const length = draft.linear.anchors.at(-1)[1]
+  assert.deepEqual([start, closest, end].map((f) => Math.round(f * length)), [845, 974, 1238])
   assert.ok(openings.some((o) => o.id === 'ign/turini/forecourt' && o.end > o.start))
   pilot.spatial = { stations, openings }
   const facts = courseFacts(draft, geo, pilot)

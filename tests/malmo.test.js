@@ -85,8 +85,7 @@ test('spatially-relate reproduces landmark distances from the final line', async
       holes: b.holes.map(gps),
     })),
     {
-      relateWasm: await bytes(import.meta.resolve('@relate/relate-wasm/relate_bg.wasm')),
-      spatialWasm: await bytes(import.meta.resolve('@johnymontana/spatially-relate/spatial.wasm')),
+      localWasm: await bytes(import.meta.resolve('@johnymontana/spatially-relate/local.wasm')),
     },
   )
   assert.equal(buildings.length, 7)

@@ -48,13 +48,42 @@ test('private reader keeps GPX segments and GeoJSON parts separate, retaining no
     geometry: { type: 'MultiLineString', coordinates: [line, other] },
   }
   for (const input of [gpx, geo]) {
-    const parts = await readTrack(file(input), wasm)
+    // No Relate database module is needed until the player requests a match.
+    const parts = await readTrack(file(input), { spatialWasm: wasm.spatialWasm })
     assert.deepEqual(
       parts.map((p) => p.points),
       [line, other],
     )
     assert.doesNotMatch(JSON.stringify(parts), /secret|sensitive-name/)
   }
+})
+
+test('GPX routes and repeated GeoJSON parts retain only horizontal coordinates', async () => {
+  const gpx =
+    '<gpx version="1.1" creator="synthetic" xmlns="http://www.topografix.com/GPX/1/1"><rte>' +
+    line.map(([lon, lat]) => `<rtept lon="${lon}" lat="${lat}"/>`).join('') +
+    '</rte></gpx>'
+  const feature = {
+    type: 'Feature',
+    properties: { name: 'private' },
+    geometry: { type: 'LineString', coordinates: line.map((p) => [...p, 999]) },
+  }
+  const [route] = await readTrack(file(gpx), wasm)
+  assert.deepEqual(route.points, line)
+  const parts = await readTrack(file({ type: 'FeatureCollection', features: [feature, feature] }), wasm)
+  assert.deepEqual(parts, [route, route])
+  await assert.rejects(readTrack(file(gpx + 'trailing garbage'), wasm))
+})
+
+test('an explicit local frame or CRS override cannot be silently interpreted as degrees', async () => {
+  const geometry = { type: 'LineString', coordinates: line }
+  const crs = { type: 'name', properties: { name: 'urn:ogc:def:crs:EPSG::3857' } }
+  for (const input of [
+    { ...geometry, crs },
+    { type: 'Feature', geometry: { ...geometry, frame: 'local' } },
+    { type: 'FeatureCollection', features: [{ type: 'Feature', geometry, crs }] },
+  ])
+    await assert.rejects(readTrack(file(input), wasm), /WGS84/)
 })
 
 test('a long drive can be cut at exact interior endpoints before computing provider bounds', async () => {
@@ -90,6 +119,9 @@ test('oversize, corrupt, out of range and excessive parts fail before route plan
     '<gpx><!DOCTYPE abc>',
     '',
     { type: 'Point', coordinates: [7, 44] },
+    { type: 'LineString', coordinates: [[7, 86], [8, 86]] },
+    { type: 'LineString', coordinates: [[179.99, 0], [-179.99, 0]] },
+    { type: 'LineString', coordinates: Array.from({ length: 50001 }, (_, i) => line[i % 3]) },
     {
       type: 'LineString',
       coordinates: [

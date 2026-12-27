@@ -1,3 +1,4 @@
+import { terrariumReader } from '@johnymontana/spatially-relate/raster'
 import { permitted } from './releases.js'
 import { download, resolveProviders, sentinel, mapzen } from './providers.js'
 import { raster } from './index.js'
@@ -159,12 +160,6 @@ export async function imagery(bounds, signal, read = raster, plan) {
   return null
 }
 
-export function terrariumHeight(pixels, k) {
-  const m = pixels[k] * 256 + pixels[k + 1] + pixels[k + 2] / 256 - 32768
-  if (pixels[k + 3] !== 255 || !(m >= -12000 && m <= 9000)) throw Error('Incomplete terrain tile')
-  return m
-}
-
 // Raw RGB encodes heights down to 1/256 m. Colour management and
 // photographic brightness checks can both corrupt valid, flat terrain.
 async function tilePixels(blob) {
@@ -187,8 +182,10 @@ export async function terrarium(
   area,
   signal,
   product = resolveProviders(area).terrain.find((p) => p.id === mapzen),
+  decode = tilePixels,
 ) {
   if (!product) return null
+  signal?.throwIfAborted()
   const [w, s, e, n] = area
   const merc = (lat) => (1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2
   const latitude = (y) => (Math.atan(Math.sinh((1 - y * 2) * Math.PI)) * 180) / Math.PI
@@ -204,23 +201,41 @@ export async function terrarium(
   const north = latitude(top / count),
     south = latitude(bottom / count)
   const bounds = [(left * 360) / count - 180, south, (right * 360) / count - 180, north]
-  const data = new Float32Array(width * height)
-  const tiles = []
-  async function load(x, y) {
-    const url = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + [zoom, x, y].join('/') + '.png'
-    const pixels = await tilePixels(await download(url, signal, product))
-    for (let row = 0; row < 256; row++) {
-      const i = ((y - top) * 256 + row) * width + (x - left) * 256
-      for (let col = 0; col < 256; col++) {
-        const k = (row * 256 + col) * 4
-        data[i + col] = terrariumHeight(pixels, k)
-      }
+  // Fetch up to 3 × 3 PNGs concurrently under one provider budget. Decode
+  // one at a time into a continuous window, retaining the provider's mask.
+  const requests = []
+  for (let y = top; y < bottom; y++)
+    for (let x = left; x < right; x++) {
+      const url = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + [zoom, x, y].join('/') + '.png'
+      requests.push(download(url, signal, product))
     }
+  const tiles = await Promise.all(requests)
+  const span = (2 * Math.PI * 6378137) / count,
+    pitch = span / 256
+  const band = {
+    source: mapzen,
+    layer: 'terrarium',
+    kind: 'ground',
+    frame: 'EPSG:3857',
+    datum: 'Mapzen Terrain Tiles (unknown)',
+    units: 'm',
+    pixel: 'corner',
+    affine: [pitch, 0, (left - count / 2) * span, 0, -pitch, (count / 2 - top) * span],
+    width,
+    height,
   }
-  for (let x = left; x < right; x++) {
-    for (let y = top; y < bottom; y++) tiles.push(load(x, y))
-  }
-  await Promise.all(tiles)
+  const reader = terrariumReader(band, {
+    encoding: 'terrarium',
+    stride: 4,
+    tileSize: 256,
+    async read(window) {
+      const i = (window.y / 256) * (right - left) + window.x / 256
+      return { ...window, datum: band.datum, bytes: await decode(tiles[i]) }
+    },
+  })
+  const { data, valid } = await reader.readWindow({ x: 0, y: 0, width, height, signal })
+  if (valid.includes(0) || data.some((m) => !(m >= -12000 && m <= 9000)))
+    throw Error('Incomplete terrain tile')
   const regular = new Float32Array(width * height)
   for (let j = 0; j < height; j++) {
     const v = merc(north + ((south - north) * (j + 0.5)) / height)
@@ -232,7 +247,7 @@ export async function terrarium(
     }
   }
   const resolution = Math.round(((north - south) * 111132) / height)
-  return { bounds, width, height, data: regular, resolution, source: 'Mapzen Terrain Tiles' }
+  return { bounds, width, height, data: regular, resolution, source: mapzen }
 }
 
 export function simulated(bounds) {

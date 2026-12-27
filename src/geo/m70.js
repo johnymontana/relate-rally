@@ -1,9 +1,9 @@
 import { widthSupport } from './support.js'
-import { gridHeight, measureCover } from './cover.js'
+import { gridHeight, measureCover, roofMask } from './cover.js'
 export { gridHeight } from './cover.js'
 import { reverseBuildings } from '../graph/facts.js'
 import { partition, flipSection } from './references.js'
-import { occupied, prepareBuildings, rings, validRing } from './buildings.js'
+import { prepareBuildings, rings, validRing } from './buildings.js'
 export { occupied } from './buildings.js'
 import { distance } from './presets.js'
 import { measure } from '../graph/course.js'
@@ -13,7 +13,7 @@ export const approach = [7.384, 43.97725, 7.392, 43.981]
 
 // Keep the original 6-probe cuts stable for saved comparisons and GEOS
 // controls. Classify the final visits independently with the full masks.
-function coverAt(pack, samples, i, geo) {
+function coverAt(pack, samples, i, geo, roof) {
   const p = samples[i],
     q = samples[i + 1]
   const heading = Math.atan2(q.x - p.x, p.z - q.z)
@@ -23,7 +23,7 @@ function coverAt(pack, samples, i, geo) {
     const lat = geo.lat - (p.z + d * Math.sin(heading)) / geo.sz
     const h = gridHeight(pack, lon, lat)
     if (h === null) return 'unknown'
-    if (h >= 5 && !occupied(pack.buildings, lon, lat, 3)) tall++
+    if (h >= 5 && !roof(lon, lat, 3)) tall++
   }
   return tall >= 2 ? 'forest' : 'open'
 }
@@ -61,6 +61,7 @@ export function compilePilot(course, geo, pack) {
   }
   const ways = wayEnds(course.route, course.ways)
   const samples = measure(geo.points)
+  const roof = roofMask(pack, geo)
   const length = samples.at(-1).meters
   const sections = []
   let index = 0
@@ -69,7 +70,7 @@ export function compilePilot(course, geo, pack) {
       end = samples[i + 1].meters / length
     while (index + 1 < ways.length && (start + end) / 2 >= ways[index].end) index++
     const id = ways[index].id
-    const cover = coverAt(pack, samples, i, geo)
+    const cover = coverAt(pack, samples, i, geo, roof)
     const prior = sections.at(-1)
     if (prior && prior.way === id && prior.cover === cover && (end - prior.start) * length <= 40) {
       prior.end = end
@@ -90,7 +91,7 @@ export function compilePilot(course, geo, pack) {
     }
     sections.splice(0, sections.length, ...calibrated)
   }
-  if (pack.heights?.length || pack.coverZones?.length) measureCover(pack, geo, samples, sections)
+  if (pack.heights?.length || pack.coverZones?.length) measureCover(pack, geo, samples, sections, roof)
   // Retain a local fallback for browsers that cannot load the spatial worker.
   // The full join considers the original pack, never just these candidates.
   const buildings = []

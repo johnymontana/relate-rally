@@ -1,7 +1,8 @@
 // This module and the spatial WASM bridge only run inside the enrichment worker.
+import { openLocal } from '@johnymontana/spatially-relate/local'
 import { openSpatial } from '@johnymontana/spatially-relate'
 import { corridorTiles } from './corridor.js'
-import { encounters } from './encounters.js'
+import { encounters, lineReference, localPolygon } from './encounters.js'
 import { measure } from '../graph/course.js'
 import { rings, placesIn, prepareBuildings } from './buildings.js'
 import { partitionBuilding } from './volumes.js'
@@ -26,86 +27,88 @@ export function sectionLines(geo, sections) {
   })
 }
 
-function check(report) {
-  if (report.status !== 'complete' || report.skipped || report.warnings.length || report.ontologyWarning)
-    throw new Error('Incomplete spatial operation: ' + report.tool)
+function collection(type, rows) {
+  return {
+    type: 'FeatureCollection',
+    features: rows.map(({ id, coordinates }) => ({
+      type: 'Feature',
+      id,
+      geometry: { type, coordinates },
+    })),
+  }
 }
 
-async function importLayer(store, label, type, rows) {
-  const features = rows.map(({ id, coordinates }) => ({
-    type: 'Feature',
-    properties: { sourceKey: id },
-    geometry: { type, coordinates },
-  }))
-  const source = new File([JSON.stringify({ type: 'FeatureCollection', features })], label + '.geojson')
-  const report = await store.run('geo-import', { label, key: 'sourceKey', strict: true }, source, {
-    limits: { maxFeatures: rows.length, maxTransferBytes: 1024 * 1024 },
+// Check prepared POIs against every footprint. prepareBuildings already
+// excludes points in courtyards, near either wall or claimed more than once.
+function verifyPlaces(local, prepared, polygons) {
+  const places = prepared.flatMap((b) => placesIn(b).map((p) => ({ id: p.id, coordinates: p.point })))
+  if (!places.length) return
+  const matches = local.join({ left: collection('Point', places), right: polygons, radiusM: 0 })
+  for (const b of prepared) {
+    for (const place of placesIn(b)) {
+      const parents = matches.filter((r) => r.from === place.id)
+      if (parents.length === 1 && parents[0].to === b.id) continue
+      ;(b.excluded ??= []).push({ id: place.id, reason: 'unresolved' })
+      if (b.places) b.places = b.places.filter((p) => p !== place)
+      else delete b.place
+    }
+  }
+}
+
+// Keep wall approaches separate from POI projections and sight estimates.
+// Only named buildings have a Locate control. Limit the finer pass to those.
+function locateLandmarks(local, geo, line, prepared, rows) {
+  const nearby = new Set(rows.map((r) => r.building))
+  const named = prepared.filter((b) => nearby.has(b.id) && placesIn(b).length)
+  if (!named.length) return
+  const frame = line.route.frame
+  const approaches = local.proximity({
+    route: { id: 'road', frame, geom: line.asWkt() },
+    targets: named.map((b) => ({ id: b.id, frame, geom: localPolygon(geo, b) })),
+    radiusM: 100,
+    toleranceM: 1e-7,
+    maxCandidates: 1000000,
   })
-  check(report)
-  if (report.nodesCreated !== rows.length) throw new Error('Incomplete ' + label + ' layer')
+  for (const hit of approaches) {
+    const building = named.find((b) => b.id === hit.target)
+    ;(building.approaches ??= []).push({
+      start: line.at(hit.startM),
+      end: line.at(hit.endM),
+      closest: line.at(hit.closestM),
+    })
+  }
 }
 
 export async function joinFootprints(lines, buildings, wasm, geo, layers) {
+  const local = await openLocal({ localWasm: wasm.localWasm })
+  const polygons = collection(
+    'Polygon',
+    buildings.map((b) => ({ id: b.id, coordinates: rings(b).map((r) => [...r, r[0]]) })),
+  )
+  const rows = local
+    .join({ left: collection('LineString', lines), right: polygons, radiusM: 100 })
+    .map(({ from, to, distanceM }) => ({ section: from, building: to, distanceM }))
+  if (!geo) return rows
+
+  const prepared = prepareBuildings(buildings)
+  verifyPlaces(local, prepared, polygons)
+  const parents = new Map(buildings.map((b) => [b.id, b]))
+  for (const b of prepared) {
+    const faces = partitionBuilding(local, geo, parents.get(b.id))
+    if (faces) b.faces = faces
+  }
+  const line = lineReference(geo)
+  locateLandmarks(local, geo, line, prepared, rows)
+  // Edits only refresh saved geometry. The full worker also needs overlay,
+  // point projection and a corridor buffer for the optional aerial layer.
+  if (!wasm.spatialWasm) return { rows, prepared }
   const store = await openSpatial({ ...wasm, ontology: false })
   try {
-    await importLayer(store, 'Section', 'LineString', lines)
-    const polygons = buildings.map((b) => ({ id: b.id, coordinates: rings(b).map((r) => [...r, r[0]]) }))
-    await importLayer(store, 'Building', 'Polygon', polygons)
-    const report = await store.run('geo-enrich', {
-      from: 'Section',
-      to: 'Building',
-      predicate: 'dwithin',
-      geometry: true,
-      'distance-m': 100,
-      props: ['distanceM'],
-    })
-    check(report)
-    const { rows } = await store.query(`MATCH (s:Section)-[r:NEAR]->(b:Building)
-      RETURN s.key AS section, b.key AS building, r.distanceM AS distanceM`)
-    if (rows.length !== report.details.pairs) throw new Error('Incomplete building associations')
-    if (!geo) return rows
-    const prepared = prepareBuildings(buildings)
-    const places = prepared.flatMap((b) =>
-      placesIn(b)
-        .filter((p) => p.point)
-        .map((place) => ({ id: b.id, place })),
-    )
-    if (places.length) {
-      await importLayer(
-        store,
-        'Place',
-        'Point',
-        places.map((b) => ({ id: b.place.id, coordinates: b.place.point })),
-      )
-      check(
-        await store.run('geo-enrich', {
-          from: 'Place',
-          to: 'Building',
-          predicate: 'within',
-        }),
-      )
-      const matches = await store.query(`MATCH (p:Place)-[:WITHIN]->(b:Building)
-        RETURN p.key AS place, b.key AS building`)
-      for (const b of places) {
-        const parents = matches.rows.filter((r) => r.place === b.place.id)
-        if (parents.length === 1 && parents[0].building === b.id) continue
-        const feature = prepared.find((f) => f.id === b.id)
-        ;(feature.excluded ??= []).push({ id: b.place.id, reason: 'unresolved' })
-        if (feature.places) feature.places = feature.places.filter((p) => p.id !== b.place.id)
-        else delete feature.place
-      }
-    }
-    const parents = new Map(buildings.map((b) => [b.id, b]))
-    for (const b of prepared) {
-      const faces = partitionBuilding(parents.get(b.id))
-      if (faces) b.faces = faces
-    }
-    // Failure of an optional raster plan cannot invalidate the building join.
     let aerialTiles = []
     try {
       aerialTiles = corridorTiles(store, geo)
     } catch {}
-    return { rows, prepared, aerialTiles, ...encounters(store, geo, prepared, layers) }
+    return { rows, prepared, aerialTiles, ...encounters(store, geo, prepared, layers, line) }
   } finally {
     await store.close()
   }

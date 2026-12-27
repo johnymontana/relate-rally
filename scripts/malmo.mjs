@@ -23,8 +23,7 @@ const footprints = data.buildings.map(({ id, ring, holes }) => ({
   holes: holes.map(gps),
 }))
 const rows = await joinFootprints(sections, footprints, {
-  relateWasm: await bytes('@relate/relate-wasm/relate_bg.wasm'),
-  spatialWasm: await bytes('@johnymontana/spatially-relate/spatial.wasm'),
+  localWasm: await bytes('@johnymontana/spatially-relate/local.wasm'),
 })
 const index = new Map(data.buildings.map((b) => [b.id, b]))
 for (const { building, distanceM } of rows) {

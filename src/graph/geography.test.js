@@ -118,6 +118,7 @@ test('the worker joins two points inside a single footprint and projects them in
     [building],
     {
       relateWasm: bytes('@relate/relate-wasm/relate_bg.wasm'),
+      localWasm: bytes('@johnymontana/spatially-relate/local.wasm'),
       spatialWasm: bytes('@johnymontana/spatially-relate/spatial.wasm'),
     },
     local,

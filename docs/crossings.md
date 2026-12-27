@@ -19,9 +19,9 @@ The [road study](transportation.md) also found bridge and tunnel intervals in Ov
 
 Use the [IGN road extract](m70.md#refreshing-the-extract) and the same [Géoplateforme WFS](https://data.geopf.fr/wfs/ows) query with type name BDTOPO_V3:troncon_hydrographique, CRS:84, GeoJSON and bounding box 7.35,43.944,7.44,44.014. The hydrographic response used on 2026-12-26 has SHA-256 `06c54b154b1b755a12f413ed1fdd049de948a9788b6d2ae1bb4f2cd97403dc60`. IGN BD TOPO and LiDAR HD are under [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/). Road attribution belongs to [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
-Run `node scripts/review-crossings.mjs /path/to/roads.geojson /path/to/hydro.geojson`. The local audit checks the source identifiers, the packaged way endpoints and four terrain heights. It calls spatially-relate 0.4.0 overlay and assessCrossing with the natural channel as local level zero. It reports independent topology and order and injects a contradictory ford observation to test rejection.
+Run `node scripts/review-crossings.mjs /path/to/roads.geojson /path/to/hydro.geojson`. The local audit checks the source identifiers, the packaged way endpoints and four terrain heights. It calls the pinned spatially-relate `overlay` and `assessCrossing` methods with the natural channel as local level zero. It reports independent topology and order and injects a contradictory ford observation to test rejection.
 
-TRON_EAU0000000073963746 intersects the IGN road 32.95 m along its 33.33 m length. This point lies beyond the shorter OSM deck. Keep the relationship at structure scale. Avoid snapping it to the last road vertex or rendering a made-up water surface. [Upstream #207](https://github.com/johnymontana/spatially-relate/issues/207) requests diagnostics for this mismatch.
+TRON_EAU0000000073963746 intersects the IGN road 32.95 m along its 33.33 m length. This point lies beyond the shorter OSM deck. Keep the relationship at structure scale. Avoid snapping it to the last road vertex or rendering a made-up water surface. The 0.5.0 [crossing transfer helper](https://github.com/johnymontana/spatially-relate/issues/207) requires matched spans. This control still has no reviewed transfer onto the shorter deck.
 
 ## Runtime checks
 

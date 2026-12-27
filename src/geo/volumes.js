@@ -1,9 +1,25 @@
-// Worker only. Replace this small pack adapter when spatially-relate #49
-// exposes polygon partitions. The game chooses the vertical precedence.
-import clip from 'polygon-clipping'
+import { localPolygon } from './encounters.js'
 import { rings, validRing } from './buildings.js'
 
-export function partitionBuilding(parent) {
+// The partition API emits closed MULTIPOLYGON WKT in east/north metres.
+// The renderer stores open geographic rings, one face per connected piece.
+function polygons(geom, geo) {
+  const match = /^MULTIPOLYGON\s*\(\(\((.*)\)\)\)$/.exec(geom)
+  if (!match) throw Error('Invalid partition geometry')
+  return match[1].split(/\)\)\s*,\s*\(\(/).map((polygon) =>
+    polygon.split(/\)\s*,\s*\(/).map((ring) => {
+      const points = ring.split(',').map((pair) => {
+        const [x, y] = pair.trim().split(/\s+/).map(Number)
+        return [geo.lon + x / geo.sx, geo.lat + y / geo.sz]
+      })
+      points.pop()
+      if (!validRing(points)) throw Error('Invalid partition ring')
+      return points
+    }),
+  )
+}
+
+export function partitionBuilding(local, geo, parent) {
   const parts = (parent.parts ?? []).filter(
     (p) =>
       p.confirmed &&
@@ -22,27 +38,20 @@ export function partitionBuilding(parent) {
       (p.minHeight ?? 0) < p.height,
   )
   if (!parts.length || parts.length > 64 || new Set(parts.map((p) => p.id)).size !== parts.length) return
+  const feature = (b) => ({ id: b.id, frame: 'rally', geom: localPolygon(geo, b) })
+  // Integer rank preserves arbitrary fractional heights and stable ID ties.
   parts.sort((a, b) => b.height - a.height || (a.id < b.id ? -1 : 1))
-  let remaining = [rings(parent)]
-  const faces = []
-  function emit(polygons, part) {
-    for (const polygon of polygons) {
-      const [ring, ...holes] = polygon.map((r) => r.slice(0, -1))
-      faces.push({
-        ring,
-        holes,
-        ...(part && { part: part.id, height: part.height, minHeight: part.minHeight ?? 0 }),
-      })
-    }
-  }
-  for (const part of parts) {
-    if (!remaining.length) break
-    const covered = clip.intersection(remaining, rings(part))
-    if (!covered.length) continue
-    emit(covered, part)
-    remaining = clip.difference(remaining, covered)
-  }
-  if (!faces.length) return
-  emit(remaining)
-  return faces
+  const { faces } = local.partition({
+    parent: feature(parent),
+    parts: parts.map((p, i) => ({ ...feature(p), priority: parts.length - i })),
+  })
+  if (!faces.some((f) => f.owner !== parent.id)) return
+  return faces.flatMap(({ owner, geom }) => {
+    const part = parts.find((p) => p.id === owner)
+    return polygons(geom, geo).map(([ring, ...holes]) => ({
+      ring,
+      holes,
+      ...(part && { part: part.id, height: part.height, minHeight: part.minHeight ?? 0 }),
+    }))
+  })
 }

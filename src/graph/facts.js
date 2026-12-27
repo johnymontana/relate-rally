@@ -313,6 +313,13 @@ export function reverseBuildings(buildings, count) {
     ...b,
     near: b.near.map((i) => count - 1 - i).reverse(),
     ...(b.distances && { distances: b.distances.slice().reverse() }),
+    ...(b.approaches && {
+      approaches: b.approaches.toReversed().map(({ start, end, closest }) => ({
+        start: 1 - end,
+        end: 1 - start,
+        closest: 1 - closest,
+      })),
+    }),
   }))
 }
 
@@ -498,6 +505,18 @@ export function validateFacts(facts, id, length, spans) {
           face.height > face.minHeight &&
           face.height <= 60,
       )
+    }
+    if (b.approaches) {
+      require(Array.isArray(b.approaches) && b.distances && placesIn(b).length)
+      let prior = -1
+      for (const { start, closest, end } of b.approaches) {
+        // Tangency may be a single station.
+        require(
+          [start, closest, end].every(Number.isFinite) &&
+            start > prior && 0 <= start && start <= closest && closest <= end && end <= 1,
+        )
+        prior = end
+      }
     }
     require(!b.distances || b.distances.length === b.near.length)
     b.near.forEach((seq, j) => {
