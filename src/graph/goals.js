@@ -1,4 +1,5 @@
 import { interiorMetres } from '@johnymontana/spatially-relate'
+import { analyzeProfile } from '@johnymontana/spatially-relate/analysis'
 import { coverSample } from '../geo/cover.js'
 import { inside } from '../geo/roads.js'
 import { distance } from '../geo/presets.js'
@@ -40,22 +41,30 @@ function extend(ranges, a, b) {
 }
 
 export function longestClimb(samples) {
+  if (samples.length < 2) return []
+  // Integrate the centred 30 m grade onto a distance/elevation profile.
+  // The package's smoothM averages endpoint heights, a different filter.
+  const origin = samples[0].meters
+  const profile = [{ m: origin, x: origin, y: 0, z: 0 }]
   let left = 0,
     right = 0,
-    start = null,
-    end = 0
-  let best = []
+    height = 0
   for (let i = 0; i < samples.length - 1; i++) {
-    const at = samples[i].meters
+    const at = samples[i].meters,
+      m = samples[i + 1].meters
+    if (m === at) continue
     while (left < i && samples[left + 1].meters <= at - 15) left++
     while (right < samples.length - 1 && samples[right].meters < at + 15) right++
     const slope = (samples[right].y - samples[left].y) / (samples[right].meters - samples[left].meters)
-    if (slope < 0.02) continue
-    if (start === null || at - end > 20) start = at
-    end = samples[i + 1].meters
-    if (end - start >= 60 && (!best.length || end - start > best[0][1] - best[0][0])) best = [[start, end]]
+    height += slope * (m - at)
+    profile.push({ m, x: m, y: 0, z: height })
   }
-  return best
+  if (profile.length < 2) return []
+  const { runs } = analyzeProfile(profile, { grade: 0.02, bridgeM: 20, minimumM: 60 })
+  let best
+  for (const run of runs)
+    if (run.direction === 1 && (!best || run.endM - run.startM > best.endM - best.startM)) best = run
+  return best ? [[best.startM, best.endM]] : []
 }
 
 export function drivingGoals(keys, samples, calls, realHeight = true) {

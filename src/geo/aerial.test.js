@@ -97,6 +97,16 @@ test('a narrow corridor skips unrelated tiles and a folded hairpin selects each 
   assert.deepEqual(corridorTiles(db, geo, grid, 5), [12, 13, 14, 15])
 })
 
+test('a buffer touching a tile boundary selects both tiles even with unequal pixel pitches', async (t) => {
+  const db = await open()
+  t.after(() => db.close())
+  const grid = { cols: 10, rows: 1, tile: 256, bounds: [0, 24.4, 640, 50] }
+  const road = (x) => ({ lon: 0, lat: 0, sx: 1, sz: 1, points: [{ x, z: -33 }, { x, z: -37 }] })
+  // The 2 m buffer reaches the west edge of column 3 at exactly 192 m.
+  assert.deepEqual(corridorTiles(db, road(194), grid, 2), [2, 3])
+  assert.deepEqual(corridorTiles(db, road(194 + 1e-9), grid, 2), [3])
+})
+
 test('budget rejection and cancellation stop further requests, retry reuses only completed ranges', async (t) => {
   const ids = [0, 1, 6, 10]
   const cache = rangeStore()

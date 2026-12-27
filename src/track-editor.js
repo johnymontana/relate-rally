@@ -1,4 +1,4 @@
-import { spatialModules } from './graph/modules.js'
+import { engineModule, spatialModule } from './graph/modules.js'
 import L from 'leaflet'
 import { pinsNetwork, extent } from './geo/build.js'
 import { TRACK_BYTES } from './geo/track.js'
@@ -141,8 +141,9 @@ export async function trackEditor({ root, map, overlay, fit, signal, file, show,
     match.disabled = true
     note.textContent = 'Matching road positions and checking gaps…'
     try {
+      const relateWasm = await engineModule(signal)
       ways = await pinsNetwork(area.polygon, signal)
-      if (!signal.aborted) worker.postMessage({ ways })
+      if (!signal.aborted) worker.postMessage({ ways, relateWasm })
     } catch {
       if (!signal.aborted) error('Could not load roads for this area. Adjust the trim or retry.')
     }
@@ -173,7 +174,14 @@ export async function trackEditor({ root, map, overlay, fit, signal, file, show,
   }
   el('cancel-drive').onclick = () => cancel()
   show('track-editor')
-  const wasm = await spatialModules(signal)
+  let spatialWasm = await spatialModule(signal)
+  // The private reader accepts local modules or bytes only. Resolve the
+  // loader's URL fallback here so the recording worker stays offline.
+  if (typeof spatialWasm === 'string') {
+    const response = await fetch(spatialWasm, { signal })
+    if (!response.ok) throw Error('Could not load the local track reader.')
+    spatialWasm = await response.arrayBuffer()
+  }
   signal.throwIfAborted()
-  worker.postMessage({ file, wasm })
+  worker.postMessage({ file, spatialWasm })
 }

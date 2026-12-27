@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { drivingGoals, landscapeGoals, outlookGoal } from './goals.js'
+import { drivingGoals, landscapeGoals, longestClimb, outlookGoal } from './goals.js'
 import { landscapeZones } from '../geo/landscape.js'
 
 test('sustained climb rewards continuity, bridges brief flats and does not credit simulated height', () => {
@@ -20,6 +20,15 @@ test('sustained climb rewards continuity, bridges brief flats and does not credi
     1000,
   )
   assert.equal(drivingGoals(['climb'], samples, [], false).climb.known, 0)
+})
+
+test('centred grades join stepped heights and require sixty metres of ascent', () => {
+  const stairs = Array.from({ length: 25 }, (_, i) => ({ meters: 5 * i, y: Math.floor(i / 6) }))
+  assert.deepEqual(longestClimb(stairs), [[15, 120]])
+  const slope = stairs.map(({ meters }) => ({ meters, y: meters * 0.02 }))
+  assert.deepEqual(longestClimb(slope.slice(0, 12)), [])
+  assert.deepEqual(longestClimb(slope.slice(0, 13)), [[0, 60]])
+  assert.deepEqual(longestClimb([slope[0], ...slope]), [[0, 120]])
 })
 
 test('repeated forest outlines, named villages and multiple businesses are counted by traversed metres', () => {

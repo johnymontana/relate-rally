@@ -67,6 +67,26 @@ test('stacked roads remain separate and snapping enumerates both levels for revi
     /Stop 1/,
   )
 })
+test('pin choices distinguish close visits on one bend and remove clamped ends on a straight', () => {
+  const bend = { ...edge, line: [at(0), at(10), at(10, 2), at(0, 2)], meters: 22 }
+  const snaps = nearby(store, [bend], at(6, 1), 2)
+  assert.deepEqual(snaps.map((s) => Math.round(s.fraction * bend.meters)), [6, 16])
+  assert.deepEqual(snaps.map((s) => s.metres), [1, 1])
+  const straight = { ...edge, line: [0, 10, 20, 30, 40, 50].map((x) => at(x)), meters: 50 }
+  const hits = nearby(store, [straight], at(20, 1))
+  assert.deepEqual(hits.map((s) => s.fraction), [0.4])
+})
+test('a dense curve offers a single snap while a folded link keeps both directions', () => {
+  const line = Array.from({ length: 64 }, (_, i) => {
+    const angle = (i * Math.PI) / 63
+    return at(20 * Math.cos(angle), 20 * Math.sin(angle))
+  })
+  const snaps = nearby(store, [{ ...edge, line, meters: 20 * Math.PI }], at(0, 1), 25)
+  assert.equal(snaps.length, 1)
+  assert.ok(Math.abs(snaps[0].fraction - 0.5) < 1e-7)
+  const fold = { ...edge, line: [at(0), at(10), at(0, 2)], meters: 20.2 }
+  assert.equal(nearby(store, [fold], at(5, 0), 2).length, 2)
+})
 const roads = [
   [1, at(0), at(300)],
   [2, at(300), at(700)],

@@ -1,4 +1,4 @@
-import { rasterModule, spatialModules } from '../graph/modules.js'
+import { localModule, rasterModule, spatialModules } from '../graph/modules.js'
 import { prepareBuildings } from './buildings.js'
 import { sightGrid } from './sight.js'
 // Keep one footprint per physical building and one distance per directed
@@ -34,12 +34,16 @@ async function runJoin(geo, sections, buildings, signal, terrain, layers, pack) 
   let worker
   try {
     const grid = sightGrid(geo, terrain, prepareBuildings(buildings))
-    const [{ default: WorkerClass }, wasm, rasterWasm] = await Promise.all([
+    const [{ default: WorkerClass }, localWasm, spatial, rasterWasm] = await Promise.all([
       import('./footprints.worker.js?worker&inline'),
-      spatialModules(deadline.signal),
+      localModule(deadline.signal),
+      // Correction rechecks need only geometry. Full previews also project
+      // places, overlay land cover and plan imagery against the route.
+      pack && spatialModules(deadline.signal),
       grid && rasterModule(deadline.signal).catch(() => null),
     ])
     deadline.signal.throwIfAborted()
+    const wasm = { localWasm, ...spatial }
     worker = new WorkerClass()
     return await new Promise((resolve, reject) => {
       deadline.signal.addEventListener('abort', () => reject(deadline.signal.reason), { once: true })
@@ -93,7 +97,12 @@ export async function refreshDistances(geo, sections, buildings, signal) {
   const current = buildings.map((b) => {
     const p = prepared.find((x) => x.id === b.id)
     if (!p) throw Error('Could not verify the edited footprint.')
-    return b.edited ? { ...b, place: p.place, places: p.places } : b
+    const { approaches, ...prior } = b
+    return {
+      ...prior,
+      ...(p.approaches && { approaches: p.approaches }),
+      ...(b.edited && { place: p.place, places: p.places }),
+    }
   })
   const next = associate(current, sections.length, rows)
   if (next.length !== buildings.length) throw Error('A building is outside the reviewed road corridor.')

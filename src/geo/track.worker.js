@@ -2,15 +2,18 @@ import { readTrack, trimTrack, trackArea, matchRecording, TrackError } from './t
 
 // This worker has no provider API. Only the clipped request area, stripped
 // trim and matched public road positions can leave the worker.
-let parts, wasm, line, area
+let parts, spatialWasm, line, area
 self.onmessage = async ({ data }) => {
   try {
     if (data.file) {
-      wasm = data.wasm
-      parts = await readTrack(data.file, wasm)
+      spatialWasm = data.spatialWasm
+      parts = await readTrack(data.file, { spatialWasm })
       self.postMessage({ lengths: parts.map((p) => p.length) })
     } else if (data.ways) {
-      const match = await matchRecording(line, data.ways, area.polygon, wasm)
+      const match = await matchRecording(line, data.ways, area.polygon, {
+        spatialWasm,
+        relateWasm: data.relateWasm,
+      })
       self.postMessage({ match })
     } else {
       line = trimTrack(parts[data.index], data.start, data.end)

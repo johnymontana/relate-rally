@@ -14,7 +14,7 @@ The [city extract](../public/malmo/city.json.gz) includes the route, 674 buildin
 
 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The map API extract retrieved 26 December 2026 had SHA-256 `626960b27674482785dbb50adffff0505a89d97964e0e93540ba4d1d846bf600`. The live response can change. The game ships the derived geometry and a download in [Malmö credits](../public/malmo/credits.html). The web and standalone builds run without an OSM request.
 
-Run from the repository root with Python 3.12, Shapely 2.2 and the locked npm dependencies. These are offline preparation steps after downloading the map. The XML adapter handles the local API format, pending [spatially-relate #244](https://github.com/johnymontana/spatially-relate/issues/244).
+Run from the repository root with Python 3.12, Shapely 2.2 and the locked npm dependencies. These are offline preparation steps after downloading the map. The Python step still reads OSM XML to build scene geometry. The 0.5.0 [XML importer](https://github.com/johnymontana/spatially-relate/issues/244) targets graph imports. The Node step uses the local geometry module for building distances.
 
 ```sh
 curl --fail 'https://api.openstreetmap.org/api/0.6/map?bbox=12.972,55.601,13.008,55.623' -o malmo.osm

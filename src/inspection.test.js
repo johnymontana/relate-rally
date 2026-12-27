@@ -31,6 +31,16 @@ test('a map pick preserves a return visit and the profile uses cumulative metres
   assert.equal(line.at(45, 1) * line.length, 65)
 })
 
+test('a tap inside a smooth bend selects the nearest metre once', () => {
+  const samples = Array.from({ length: 64 }, (_, i) => {
+    const angle = (i * Math.PI) / 63
+    return { x: 20 * Math.cos(angle), z: 20 * Math.sin(angle), d: 20 * angle }
+  })
+  const visits = mapVisits(samples, 0, 1, 25, 0)
+  assert.equal(visits.length, 1)
+  assert.ok(Math.abs(visits[0] - 10 * Math.PI) < 1e-7)
+})
+
 test('inspection agrees with race geometry on a steep surface and taper boundary, even after reversing', (t) => {
   const course = {
     id: 'steep',

@@ -1,5 +1,5 @@
 // Cache compiled code only. Each worker instantiates fresh memory and owns
-// its database. At most three entries live for the lifetime of this page.
+// its database. At most four entries live for the lifetime of this page.
 export function moduleLoader(compile) {
   let current
   return async function load(signal) {
@@ -61,7 +61,8 @@ function asset(resolve) {
 }
 
 export const engineModule = asset(() => import('@relate/relate-wasm/relate_bg.wasm?url'))
-const spatialModule = asset(() => import('@johnymontana/spatially-relate/spatial.wasm?url'))
+export const spatialModule = asset(() => import('@johnymontana/spatially-relate/spatial.wasm?url'))
+export const localModule = asset(() => import('@johnymontana/spatially-relate/local.wasm?url'))
 export const rasterModule = asset(() => import('@johnymontana/spatially-relate/raster.wasm?url'))
 
 export async function spatialModules(signal) {

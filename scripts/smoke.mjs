@@ -34,9 +34,11 @@ try {
   page.setDefaultTimeout(60000)
   const url = server.resolvedUrls.local[0]
   let engineLoads = 0,
+    localLoads = 0,
     spatialLoads = 0
   page.on('request', (request) => {
     if (/\/relate_bg-[^/]+\.wasm$/.test(request.url())) engineLoads++
+    if (/\/relate_geo_local_bg-[^/]+\.wasm$/.test(request.url())) localLoads++
     if (/\/relate_geo_web_bg-[^/]+\.wasm$/.test(request.url())) spatialLoads++
   })
   await page.route('**/*', (r) => {
@@ -255,6 +257,7 @@ try {
   await basicInspector(page)
   const controlLength = await stats.first().textContent()
   assert.equal(spatialLoads, 0)
+  assert.equal(localLoads, 0)
   await page.tap('[data-back]')
   await page.tap('[data-compare]')
   await page.tap('[data-pilot]')
@@ -270,11 +273,13 @@ try {
   const perPage = process.argv.includes('--portable') ? 0 : 1
   assert.equal(engineLoads, 2 * perPage)
   assert.equal(spatialLoads, perPage)
+  assert.equal(localLoads, perPage)
   await page.tap('[data-back]')
   await generate()
   assert.match(await page.innerText('[data-proximity]'), /7 mapped buildings within 100 m/)
   assert.equal(engineLoads, 2 * perPage)
   assert.equal(spatialLoads, perPage)
+  assert.equal(localLoads, perPage)
   const joins = spatialLoads
   await checkAerial(page)
   await page.tap('[data-pace-hint]')
@@ -292,6 +297,8 @@ try {
     .first()
     .waitFor()
   const range = await page.innerText('[data-landmark]')
+  assert.match(range, /0.85 km–1.24 km/)
+  assert.equal(Math.round(Number(await page.getAttribute('[data-inspector]', 'data-metre'))), 974)
   if (process.argv.includes('--benchmark')) {
     const { sampleFrames } = await import('./sample-frames.mjs')
     const frames = await sampleFrames(page)
@@ -340,6 +347,7 @@ try {
   console.log('Narrow-road remedy, shoulder, neutral bank and reverse passed.')
   console.log('Legacy stage, personal best, reverse inspection and race passed.')
   assert.equal(spatialLoads, joins)
+  assert.equal(localLoads, perPage)
   await page.reload()
   await pinChecks(page)
   await page.reload()

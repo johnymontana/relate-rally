@@ -1,38 +1,30 @@
-import { interiorMetres } from '@johnymontana/spatially-relate'
+import { diverseRoutes } from '@johnymontana/spatially-relate/analysis'
 
 // A physical link is already clipped to the selected polygon and unique in
-// the planner graph. Express both directions on that link's own metre axis.
+// the planner graph. Use fractions of that link, including a trimmed finish.
 export function coverage(path, edges, length) {
-  const spans = new Map()
+  const spans = []
   let remaining = length
   for (const [i, id] of path.links.entries()) {
     const edge = edges[id]
     const used = Math.min(remaining, edge.meters)
     if (used <= 0) break
-    const forward = path.vertices[i] === edge.a
-    const range = forward ? [0, used] : [edge.meters - used, edge.meters]
-    if (!spans.has(id)) spans.set(id, [])
-    spans.get(id).push(range)
+    const start = path.vertices[i] === edge.a ? 0 : 1
+    const end = start ? 1 - used / edge.meters : used / edge.meters
+    if (start !== end) spans.push({ key: String(id), level: edge.level, start, end, lengthM: edge.meters })
     remaining -= used
   }
   return spans
 }
 
 export function sharedMetres(a, b) {
-  let shared = 0
-  for (const [id, left] of a) {
-    const right = b.get(id)
-    if (!right) continue
-    const overlaps = []
-    for (const [u, v] of left)
-      for (const [x, y] of right) {
-        const startM = Math.max(u, x),
-          endM = Math.min(v, y)
-        if (endM > startM) overlaps.push({ route: String(id), part: 0, kind: 'inside', startM, endM })
-      }
-    if (overlaps.length) shared += interiorMetres(overlaps)
-  }
-  return shared
+  // Only compare with earlier choices. A full pool matrix is quadratic.
+  // Rally requires distinct metres on the shorter route of each pair.
+  const { matrix } = diverseRoutes([
+    { id: 'a', score: 1, spans: a },
+    { id: 'b', score: 0, spans: b },
+  ])
+  return matrix[0][1].sharedM
 }
 
 // Preserve the default winner. A shortened subroute or a different start

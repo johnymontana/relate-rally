@@ -132,7 +132,9 @@ export async function pinEditor(root, map, overlay, polygon, previous, signal, r
     choices = hits
     select.replaceChildren(new Option('Choose road span', '-1'))
     for (const [i, c] of choices.entries()) {
-      const prefix = c.metres == null ? '' : c.metres.toFixed(1) + ' m away · '
+      const prefix = c.metres == null
+        ? ''
+        : c.metres.toFixed(1) + ' m away · ' + (c.fraction * 100).toFixed(1) + '% · '
       select.add(new Option(prefix + roadName(c.edge), String(i)))
     }
     if (choose) select.value = '0'

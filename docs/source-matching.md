@@ -23,7 +23,7 @@ Under [proposed ADR 0041](adr/ADR/0041.md), the new links corroborate the existi
 }]
 ```
 
-The local review uses spatially-relate 0.4.0. It pages through all match proposals, rejects duplicate or missing pages, reconciles approved assertions in an isolated graph and attaches the evidence to a GeoJSON export. A stale or duplicate decision, unsupported geometry or missing measurement stays unresolved. A correction replaces the review decision in that run only. No review writes to a saved course.
+The local review uses the pinned spatially-relate package. The measurements below were collected with 0.4.0. It pages through all match proposals, rejects duplicate or missing pages, reconciles approved assertions in an isolated graph and attaches the evidence to a GeoJSON export. A stale or duplicate decision, unsupported geometry or missing measurement stays unresolved. A correction replaces the review decision in that run only. No review writes to a saved course.
 
 Only the default reviewed M70 run can emit usable `width-support.json`. Inspect the diff against `src/geo/width-support.json` before replacing that file and running `node scripts/region.mjs --write`. The build checks the OSM digest, survey date, approved ways, non-overlapping spans and width. Other source changes and custom reviews require a new pack review.
 

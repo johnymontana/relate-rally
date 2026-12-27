@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { resolveProviders, services, mapzen, sentinel, receipt, download, report } from './providers.js'
 import { liveTerrain } from './build.js'
-import { terrariumHeight } from './sources.js'
+import { terrarium } from './sources.js'
 
 const town = [7.442, 43.873, 7.455, 43.882]
 const forest = [-121.791, 45.289, -121.743, 45.31]
@@ -87,10 +87,36 @@ test('missing elevations reject the entire product without stitching or counting
   assert.equal(result.roads, 'Practice road')
 })
 
-test('Terrarium heights preserve negative and fractional samples and reject alpha gaps', () => {
-  assert.equal(terrariumHeight([127, 250, 128, 255], 0), -5.5)
-  assert.equal(terrariumHeight([128, 0, 0, 255], 0), 0)
-  assert.equal(terrariumHeight([128, 1, 1, 255], 0), 1 + 1 / 256)
-  assert.throws(() => terrariumHeight([128, 0, 0, 0], 0))
-  assert.throws(() => terrariumHeight([0, 0, 0, 255], 0))
+test('Terrarium joins four tiles and rejects a single masked or implausible height', async (t) => {
+  const area = [-0.01, -0.01, 0.01, 0.01]
+  const product = resolveProviders(area).terrain.at(-1)
+  const tiles = [
+    [127, 250, 128, 255],
+    [128, 0, 0, 255],
+    [128, 1, 1, 255],
+    [128, 5, 0, 255],
+  ].map((pixel) => {
+    const bytes = new Uint8ClampedArray(256 * 256 * 4)
+    for (let i = 0; i < bytes.length; i += 4) bytes.set(pixel, i)
+    return bytes
+  })
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const [, x, y] = url.match(/\/12\/(\d+)\/(\d+)\.png$/)
+    return new Response(String((y - 2047) * 2 + (x - 2047)))
+  })
+  const load = (signal) => terrarium(area, signal, product, async (blob) => tiles[await blob.text()])
+  const { width, height, data } = await load()
+  assert.equal(product.requests, 4)
+  assert.equal(width, 512)
+  assert.equal(height, 512)
+  assert.equal(data[255], -5.5)
+  assert.equal(data[256], 0)
+  assert.equal(data.at(-257), 1 + 1 / 256)
+  assert.equal(data.at(-256), 5)
+  tiles[3][3] = 0
+  await assert.rejects(load(), /Incomplete terrain tile/)
+  tiles[3].set([0, 0, 0, 255])
+  await assert.rejects(load(), /Incomplete terrain tile/)
+  await assert.rejects(load(AbortSignal.abort()), { name: 'AbortError' })
+  assert.equal(product.requests, 12)
 })

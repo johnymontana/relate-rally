@@ -50,6 +50,15 @@ test('a ridge or uncertain wall changes the approach on a full rebuild and never
   assert.deepEqual(await evaluateViews(geo, [wall, hotel], grid, binary), uncertain)
 })
 
+test('a section cut within one micrometre of another observer preserves both sight samples', async () => {
+  const points = geo.points.slice()
+  points.splice(11, 0, { ...points[10], x: points[10].x + 1e-7 })
+  const { views } = await evaluateViews({ ...geo, points }, [hotel], grid, binary)
+  assert.equal(views.length, 1)
+  assert.equal(views[0].state, 'visible')
+  assert.ok(views[0].end - views[0].start > 0.8)
+})
+
 test('a broad downhill sector can be seen without a named place, an occluded or flat sector cannot', async () => {
   const slope = grid.data.slice()
   for (let i = 0; i < slope.length; i++) slope[i] = -((i % 129) - 64) * 0.4

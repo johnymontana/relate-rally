@@ -1094,17 +1094,30 @@ export function mountBuilder(root, onSelect) {
         .map((p) => esc(p.name))
         .join(' · '),
     )
-    el('landmark').hidden = false
-    el('landmark').textContent =
-      'Locate ' +
-      (place.id === 'BATIMENT0000000328055978' ? 'Les Chamois' : place.name) +
-      ' · ' +
-      formatLength(place.start) +
-      '–' +
-      formatLength(place.end)
-    el('landmark').onclick = () => {
-      const station = draft.facts.stations.find((s) => s.building === feature.id && s.place === place.place)
-      inspector.seek(station ? station.at * draft.length : (place.start + place.end) / 2)
+    const button = el('landmark')
+    const name = place.id === 'BATIMENT0000000328055978' ? 'Les Chamois' : place.name
+    const approaches = feature.approaches ?? []
+    let next = 0
+    function label() {
+      const pass = approaches[next]
+      const start = pass ? pass.start * draft.facts.length : place.start
+      const end = pass ? pass.end * draft.facts.length : place.end
+      const count = approaches.length > 1 ? ' · pass ' + (next + 1) + '/' + approaches.length : ''
+      button.textContent = 'Locate ' + name + count + ' · ' + formatLength(start) + '–' + formatLength(end)
+    }
+    button.hidden = false
+    label()
+    button.onclick = () => {
+      const pass = approaches[next]
+      if (pass) {
+        inspector.seek(pass.closest * draft.facts.length)
+        next = (next + 1) % approaches.length
+        label()
+      } else {
+        // Older saves locate the business by its point or nearby sections.
+        const station = draft.facts.stations.find((s) => s.building === feature.id && s.place === place.place)
+        inspector.seek(station ? station.at * draft.facts.length : (place.start + place.end) / 2)
+      }
       fit(marker.getBounds())
     }
     el('provenance').textContent =

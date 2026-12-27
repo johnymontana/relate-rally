@@ -212,17 +212,18 @@ export async function evaluateViews(geo, buildings, grid, rasterWasm, pack) {
         maxRays: observers.length * probes.length,
       })
       if (!result.complete || result.rows.length !== observers.length * probes.length) continue
-      // 0.4.0 may change the last bit of stationM at the WASM boundary.
-      // Join within a micrometre bin and reject ambiguous bins. Preserve
-      // original station values on the driving axis.
-      const key = (m) => Math.round(m * 1e6)
-      const byStation = new Map(observers.map((o) => [key(o.stationM), []]))
-      if (byStation.size !== observers.length) continue
+      // Keep close stations distinct and require exactly one ray per observer and target.
+      const rays = observers.map(() => new Map())
       const byId = new Map(probes.map((p) => [p.id, p]))
-      for (const row of result.rows)
-        byStation.get(key(row.stationM))?.push({ ...row, probe: byId.get(row.target) })
-      const states = observers.map(({ stationM, deck: [a, b, h], eyeHeightM }) =>
-        classify(byStation.get(key(stationM)), [a, b, h + eyeHeightM], geo, pack, ground, valley),
+      for (const row of result.rows) {
+        const { observerIndex, stationM, target } = row
+        const probe = byId.get(target)
+        if (probe && observers[observerIndex]?.stationM === stationM)
+          rays[observerIndex].set(target, { ...row, probe })
+      }
+      if (rays.some((group) => group.size !== probes.length)) continue
+      const states = observers.map(({ deck: [a, b, h], eyeHeightM }, i) =>
+        classify(rays[i].values(), [a, b, h + eyeHeightM], geo, pack, ground, valley),
       )
       const windows = runs(
         observers,

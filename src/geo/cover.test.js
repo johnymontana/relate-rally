@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coverSample, gridHeight, measureCover, blocked } from './cover.js'
+import { coverSample, gridHeight, measureCover, blocked, roofMask } from './cover.js'
+import { occupied } from './buildings.js'
 import { flipSection } from './references.js'
 import { forestTrees } from '../summit.js'
 
@@ -32,6 +33,25 @@ test('estimate forest from a stand, exclude roofs, and distinguish open, masked 
     assert.equal(blocked(area, ...point(-14, 0), 2), true)
   }
 })
+test('the summit roof filter retains courtyard openings and exact wall clearances on both passes', () => {
+  const block = { id: 'block', ring: ring(0, 0, 12), holes: [ring(0, 0, 6)] }
+  const area = { ...pack, buildings: [block] }
+  const roof = roofMask(area, geo)
+  for (const margin of [0, 1, 3])
+    for (const x of [0, 6 - margin, 9, 12 + margin])
+      for (const delta of [-5e-7, 0, 5e-7]) {
+        const p = point(x + delta, 0)
+        assert.equal(roof(...p, margin), occupied(area.buildings, ...p, margin))
+      }
+  const rows = [{ start: 0, end: 1 }]
+  const fallback = structuredClone(rows)
+  measureCover(area, geo, samples, rows, roof)
+  // A duplicate key rejects indexing. Both passes must still see the roof.
+  measureCover({ ...area, buildings: [block, block] }, geo, samples, fallback)
+  assert.deepEqual(fallback, rows)
+  assert.equal(rows[0].cover, 'open')
+})
+
 test('the two passes of a hairpin carry opposite tree sides and separate windows', () => {
   const rows = [
     { start: 0, end: 0.5 },

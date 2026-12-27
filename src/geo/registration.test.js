@@ -11,6 +11,7 @@ test('six summit checks report metre and pixel residuals, a shift rejects the op
   const rows = controls()
   assert.equal(rows.length, 6)
   assert.ok(rows.every((r) => r.metres < 2 && r.pixels < 4))
+  assert.deepEqual(rows.map((r) => r.pixels.toFixed(2)), ['1.32', '1.79', '0.13', '3.45', '3.58', '1.25'])
   const shifted = index.bounds.map((x, i) => (i % 2 ? x : x + 0.00012))
   assert.ok(controls(shifted).every((r) => r.metres > 6))
   const ids = [22, 23, 32]
@@ -23,6 +24,7 @@ test('six summit checks report metre and pixel residuals, a shift rejects the op
     { cloudy: true },
     { missing: true },
     { canvas: null },
+    { canvas: { width: width - 1, height } },
     { ids: [999] },
   ])
     assert.equal(registered({ ...detail, ...override }), false)

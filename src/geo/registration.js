@@ -1,3 +1,4 @@
+import { cropGrid, registration } from '@johnymontana/spatially-relate/raster'
 import index from './aerial-index.json' with { type: 'json' }
 import summit from './m70.json' with { type: 'json' }
 
@@ -12,22 +13,36 @@ const picks = [
   ['BATIMENT0000002008995970', 10, 1766, 920],
 ]
 const release = 'aa329d7a437c48b56b4d8b03b3197feb010be57fa749f72ee95b8e374fa1851a'
+function mosaic([w, s, e, n]) {
+  const width = index.cols * index.tile,
+    height = index.rows * index.tile
+  return {
+    frame: 'WGS84',
+    pixel: 'corner',
+    width,
+    height,
+    affine: [(e - w) / width, 0, w, 0, (s - n) / height, n],
+  }
+}
+
 export function controls(bounds = index.bounds) {
-  const [w, s, e, n] = bounds
-  return picks.map(([id, vertex, col, row]) => {
-    const [lon, lat] = summit.buildings.find((b) => b.id === id).ring[vertex]
-    const x = col + 0.5 - ((lon - w) * 2560) / (e - w),
-      y = row + 0.5 - ((n - lat) * 1536) / (n - s)
+  const grid = mosaic(bounds)
+  const checks = picks.map(([id, vertex, col, row]) => ({
+    id,
+    observed: [col, row],
+    reference: summit.buildings.find((b) => b.id === id).ring[vertex],
+  }))
+  const { rows } = registration(grid, { frame: grid.frame, controls: checks })
+  return rows.map(({ id, pixels, dx, dy }, i) => {
+    const [, vertex, col, row] = picks[i]
+    const lat = checks[i].reference[1]
     return {
       id,
       vertex,
       col,
       row,
-      pixels: Math.hypot(x, y),
-      metres: Math.hypot(
-        (x * (e - w) * 111320 * Math.cos((lat * Math.PI) / 180)) / 2560,
-        (y * (n - s) * 111132) / 1536,
-      ),
+      pixels,
+      metres: Math.hypot(dx * 111320 * Math.cos((lat * Math.PI) / 180), dy * 111132),
     }
   })
 }
@@ -48,18 +63,19 @@ export function registered(detail) {
     detail.ids.some((id) => !Number.isInteger(id) || !index.tiles[id])
   )
     return false
-  const [w, s, e, n] = index.bounds
   const left = Math.min(...detail.ids.map((id) => id % index.cols))
   const top = Math.min(...detail.ids.map((id) => Math.floor(id / index.cols)))
   const width = 1 + Math.max(...detail.ids.map((id) => id % index.cols)) - left
   const height = 1 + Math.max(...detail.ids.map((id) => Math.floor(id / index.cols))) - top
-  if (detail.canvas.width !== width * index.tile || detail.canvas.height !== height * index.tile) return false
-  const expected = [
-    w + ((e - w) * left) / index.cols,
-    n - ((n - s) * (top + height)) / index.rows,
-    w + ((e - w) * (left + width)) / index.cols,
-    n - ((n - s) * top) / index.rows,
-  ]
+  const crop = cropGrid(mosaic(index.bounds), {
+    x: left * index.tile,
+    y: top * index.tile,
+    width: width * index.tile,
+    height: height * index.tile,
+  })
+  if (detail.canvas.width !== crop.width || detail.canvas.height !== crop.height) return false
+  const [dx, , west, , dy, north] = crop.affine
+  const expected = [west, north + dy * crop.height, west + dx * crop.width, north]
   return (
     expected.every((x, i) => Math.abs(x - detail.bounds?.[i]) < 1e-9) &&
     controls().every((c) => c.metres <= 3)

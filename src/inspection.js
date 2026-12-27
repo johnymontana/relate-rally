@@ -1,3 +1,5 @@
+import { pickVisits } from './geo/picks.js'
+
 // All views use the same driven metre, including repeated positions on the
 // map. Keep this module free of DOM, provider and database access.
 export function inspectAt(profile, metres) {
@@ -32,6 +34,10 @@ export function inspectAt(profile, metres) {
 }
 
 export function mapVisits(samples, x, z, radius, current) {
+  // Picking still works after the spatial worker closes. Only project
+  // edges within the tap radius and group them with the same visit policy.
+  const coordinates = samples.map((p) => [p.x, p.z])
+  const line = { frame: 'rally-xz', geometry: { type: 'LineString', coordinates } }
   const candidates = []
   for (let i = 1; i < samples.length; i++) {
     const a = samples[i - 1],
@@ -40,20 +46,20 @@ export function mapVisits(samples, x, z, radius, current) {
       dz = b.z - a.z
     const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)))
     const gap = Math.hypot(x - a.x - t * dx, z - a.z - t * dz)
-    candidates.push({ gap, m: a.d + (b.d - a.d) * t })
+    if (gap <= radius)
+      candidates.push({
+        component: 0,
+        level: null,
+        edge: i - 1,
+        edgeFraction: t,
+        distanceM: a.d + (b.d - a.d) * t,
+        residualM: gap,
+      })
   }
-  // Retain local minima. Adjacent edges clamped at a shared endpoint are
-  // one visit, while the same coordinate later in the stage is another.
-  const visits = []
-  for (let i = 0; i < candidates.length; i++) {
-    const c = candidates[i]
-    if (c.gap > radius || c.gap > candidates[i - 1]?.gap || c.gap > candidates[i + 1]?.gap) continue
-    if (!visits.length || c.m - visits.at(-1).m > 0.01) visits.push(c)
-  }
-  if (!visits.length) return []
-  const closest = Math.min(...visits.map((c) => c.gap))
+  const visits = pickVisits(line, [x, z], candidates)
+  const closest = visits.reduce((m, hit) => Math.min(m, hit.residualM), Infinity)
   return visits
-    .filter((c) => c.gap <= closest + radius / 3)
-    .sort((a, b) => Math.abs(a.m - current) - Math.abs(b.m - current))
-    .map((c) => c.m)
+    .filter((c) => c.residualM <= closest + radius / 3)
+    .map((c) => c.distanceM)
+    .sort((a, b) => Math.abs(a - current) - Math.abs(b - current))
 }

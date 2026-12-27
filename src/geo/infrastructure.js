@@ -1,3 +1,4 @@
+import { projectionVisits } from '@johnymontana/spatially-relate/analysis'
 // Keep map geometry separate from roadside safety estimates.
 import { lineReference } from './encounters.js'
 
@@ -12,7 +13,7 @@ export function projectInfrastructure(store, geo, features) {
       return { id, osm, kind, points: (point ? [coordinates] : coordinates).map(local) }
     })
   const rows = store.project(
-    { frame: 'rally', geometry: { type: 'LineString', coordinates: line.coordinates } },
+    line.route,
     items.flatMap((f) => f.points.map(([x, z]) => ({ at: [x, -z] }))),
     120,
   )
@@ -20,19 +21,12 @@ export function projectInfrastructure(store, geo, features) {
   for (const item of items) {
     item.locations = []
     for (let vertex = 0; vertex < item.points.length; vertex++) {
-      const candidates = rows[next++].candidates.sort((a, b) => a.residualM - b.residualM || a.edge - b.edge)
-      // Neighbouring edges often describe one visit. Keep equally plausible
-      // alternatives near a second bend. Never average across the switchback.
-      const nearby = new Map(
-        candidates.filter((c) => c.residualM <= candidates[0].residualM + 2).map((c) => [c.edge, c]),
-      )
-      for (const c of candidates) {
-        if (c.residualM > candidates[0].residualM + 2) break
-        if (
-          nearby.get(c.edge - 1)?.residualM < c.residualM ||
-          nearby.get(c.edge + 1)?.residualM < c.residualM
-        )
-          continue
+      const [x, z] = item.points[vertex]
+      const { visits } = projectionVisits(line.route, [x, -z], rows[next++].candidates)
+      // Apply the survey's uncertainty and minimum spacing to distinct visits.
+      visits.sort((a, b) => a.residualM - b.residualM || a.edge - b.edge)
+      for (const c of visits) {
+        if (c.residualM > visits[0].residualM + 2) break
         const fraction = line.fraction(c.edge, c.edgeFraction)
         if (item.locations.some((v) => v.vertex === vertex && Math.abs(v.at - fraction) * line.length < 15))
           continue
