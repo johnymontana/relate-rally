@@ -1,5 +1,5 @@
 import { icon } from './ui.js'
-import { padLayout, touchInput } from './pad-model.js'
+import { displaced, padLayout, touchInput } from './pad-model.js'
 import './pads.css'
 
 const controls = {
@@ -43,22 +43,33 @@ const controls = {
   ],
 }
 
-export function mountPads(root, settings, onChange = () => {}) {
+export function mountPads(root, settings, onChange = () => {}, onInterrupt) {
   const keys = {}
   const captures = new Map()
+  const anchors = new Map()
   const events = new AbortController()
   const { signal } = events
-  let input, bounds, width, height
+  let input, bounds, width, height, boxes
   root.style.setProperty('--pad-opacity', settings.opacity ?? 0.8)
+  root.classList.toggle('pad-precision', !!settings.precision)
   root.classList.toggle('pad-digital', settings.pedals === 'buttons')
 
   function layout() {
-    if (width === root.clientWidth && height === root.clientHeight) return
-    clear()
-    width = root.clientWidth
-    height = root.clientHeight
-    if (!width || !height) return
-    const boxes = padLayout(width, height, settings, root.hasAttribute('data-preview'))
+    const w = root.clientWidth,
+      h = root.clientHeight
+    if (width === w && height === h) return
+    const next = w && h ? padLayout(w, h, settings, root.hasAttribute('data-preview')) : null
+    if (captures.size) {
+      const rect = root.getBoundingClientRect()
+      const held = [...captures.values()].map((button) => button.dataset.control)
+      if (!displaced(boxes, next, held, rect.left - bounds.left, rect.top - bounds.top)) return
+      clear()
+      onInterrupt?.('Controls moved. Re-grip to continue.')
+    }
+    width = w
+    height = h
+    if (!next) return
+    boxes = next
     input = touchInput(boxes, settings, width)
     for (const [control, { x, y, w, h }] of Object.entries(boxes)) {
       if (!keys[control]) {
@@ -120,6 +131,8 @@ export function mountPads(root, settings, onChange = () => {}) {
   function release(id) {
     const button = captures.get(id)
     captures.delete(id)
+    if (anchors.delete(id) && anchors.size)
+      button.style.setProperty('--anchor', [...anchors.values()].at(-1))
     if (button.hasPointerCapture(id)) button.releasePointerCapture(id)
     if (![...captures.values()].includes(button)) button.classList.remove('held')
   }
@@ -127,6 +140,11 @@ export function mountPads(root, settings, onChange = () => {}) {
     if (!captures.has(event.pointerId)) return
     release(event.pointerId)
     publish(input.end(event.pointerId), event.timeStamp)
+    if (onInterrupt && event.type !== 'pointerup') {
+      clear()
+      onInterrupt('Touch lost. Re-grip to continue.')
+    }
+    if (!captures.size) layout()
   }
   function clear() {
     if (!captures.size) return
@@ -143,7 +161,13 @@ export function mountPads(root, settings, onChange = () => {}) {
       button.setPointerCapture(event.pointerId)
       captures.set(event.pointerId, button)
       button.classList.add('held')
-      publish(input.start(event.pointerId, button.dataset.control, ...point(event)), event.timeStamp)
+      const [x, y] = point(event)
+      if (button.dataset.control === 'pad' && settings.precision) {
+        const anchor = x - boxes.pad.x + 'px'
+        anchors.set(event.pointerId, anchor)
+        button.style.setProperty('--anchor', anchor)
+      }
+      publish(input.start(event.pointerId, button.dataset.control, x, y), event.timeStamp)
     },
     { signal },
   )

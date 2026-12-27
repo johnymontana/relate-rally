@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { cars } from './cars.js'
 import { profiles } from './controls.js'
 import { Drive, project, Road } from './drive.js'
+import { boundaryPlan } from './geo/safety.js'
 import { driver } from '../scripts/driver.js'
 import { measure } from './graph/course.js'
 import { defaultStage, drape, presets } from './geo/index.js'
@@ -407,6 +408,8 @@ test('a controller can finish every real-world stage without resets on every han
     const road = makeRoad(project(stage.route).points, stage.surface, stage.surfaceSpans)
     assert.ok(Math.abs(road.length - preset.length) / preset.length < 0.03)
     const setups = { legacy: index % 2 === 1, ...profiles }
+    for (const [name, profile] of Object.entries(profiles))
+      setups['V2 ' + name] = { ...profile, handlingV2: true }
     for (const [name, settings] of Object.entries(setups)) {
       await t.test(preset.name + ' · ' + name, () => {
         const car = new Drive(road, preset.id === 'pikes' ? 3 : index % cars.length)
@@ -432,4 +435,211 @@ test('a controller can finish every real-world stage without resets on every han
       })
     }
   }
+})
+
+const revised = { ...profiles.simulation, handlingV2: true }
+
+test('V2 grip changes at the leading axle first in each direction on a mixed asphalt and ice stage', () => {
+  const road = straight()
+  road.surfaceSpans = [{ end: 0.5, surface: 'asphalt' }, { end: 1, surface: 'ice' }]
+  for (const reverse of [false, true]) {
+    const car = new Drive(road)
+    car.reset(reverse ? 504 : 496)
+    car.reverse = reverse
+    car.u = reverse ? -8 : 20
+    const lead = reverse ? car.rear : car.front
+    const follow = reverse ? car.front : car.rear
+    const next = reverse ? 'asphalt' : 'ice'
+    let stagger = 0
+    for (let i = 0; i < 120; i++) {
+      car.step({}, dt, revised)
+      if (follow.surface === next) break
+      if (lead.surface === next) {
+        stagger++
+        assert.ok(car.front.capacity < car.rear.capacity)
+      }
+    }
+    assert.equal(lead.surface, next)
+    assert.equal(follow.surface, next)
+    assert.ok(reverse ? stagger >= 37 && stagger <= 42 : stagger >= 15 && stagger <= 16)
+  }
+})
+
+test('V2 brushes a shoulder progressively on both edges and leaves uniform straight braking unchanged', () => {
+  const road = straight()
+  function coast(d) {
+    const c = new Drive(road)
+    c.u = 20
+    c.d = d
+    c.gear = 2
+    c.step({}, dt, revised)
+    const before = c.u
+    c.step({}, dt, revised)
+    return { a: (c.u - before) / dt, coverage: c.shoulder }
+  }
+  for (const sign of [-1, 1]) {
+    const a = coast(2.72 * sign), b = coast(2.74 * sign)
+    assert.ok(a.coverage > 0 && b.coverage > a.coverage)
+    assert.ok(a.a - b.a > 0 && a.a - b.a < 1)
+    assert.ok(coast(3 * sign).a < coast(0).a - 2)
+  }
+  for (const surface of ['asphalt', 'dirt', 'gravel', 'snow', 'ice']) {
+    for (const model of cars.keys()) {
+      const stop = (handlingV2) => {
+        const car = new Drive(straight(surface), model)
+        car.gear = 3
+        car.u = 100 / 3.6
+        return driveFor(car, 16, { brake: 1 }, { ...profiles.sport, handlingV2 }).s
+      }
+      assert.equal(stop(true), stop(false))
+    }
+  }
+})
+
+test('Malmö V2 distinguishes marked limits and solid rails and charges each contact once', async () => {
+  const stage = await defaultStage('malmo')
+  const points = project(stage.route).points
+  const road = new Road({ points, length: measure(points).at(-1).meters }, stage.surface, true)
+  const plan = boundaryPlan(road, 'malmo')
+  road.boundaries = plan
+  for (const side of [-1, 1]) {
+    assert.ok(plan.gaps(side).some((gap) => gap.start <= 510 && gap.end > 510))
+    for (const [m, kind] of [[510, 'limit'], [465, 'barrier']]) {
+      assert.equal(plan.rail(m, side), kind === 'barrier')
+      const c = new Drive(road)
+      c.reset(m)
+      const strike = (offset) => {
+        c.heading = road.at(c.s).h + side * offset
+        c.u = 12
+        c.v = 0
+        c.d = side * (road.limitAt(c.s, side) - 0.001)
+        c.step({}, dt, revised)
+        assert.ok(Math.abs(c.d) < road.limitAt(c.s, side))
+        assert.equal(c.contactKind, kind)
+        return c.contactEvent
+      }
+      assert.equal(strike(0.02), false, 'light scrape')
+      const glance = c.u
+      assert.equal(strike(0.08), true)
+      assert.ok(c.u < glance)
+      assert.equal(strike(0.1), false)
+      c.d = 0
+      c.step({}, dt, revised)
+      assert.equal(strike(0.09), true)
+      c.reset(m)
+      assert.equal(c.contactSide, 0)
+      assert.equal(c.contactEvent, false)
+    }
+  }
+})
+
+test('V2 uses per-side rails and never gains time by leaning against the outside of a bend', () => {
+  const points = Array.from({ length: 101 }, (_, i) => ({
+    x: 100 * (1 - Math.cos(i / 100)), y: 0, z: -100 * Math.sin(i / 100),
+  }))
+  const road = makeRoad(points, 'asphalt')
+  const land = { ground: (x) => ({ y: x < 0 ? -4 : 0 }) }
+  const plan = boundaryPlan(road, 'pikes', land)
+  assert.equal(plan.at(60, -1), 'barrier')
+  // Use a longer straight to separate cliff protection from start and finish rails.
+  const flat = boundaryPlan(straight(), 'pikes', land)
+  assert.equal(flat.at(100, -1), 'barrier')
+  assert.equal(flat.at(100, 1), 'limit')
+  const run = (scrape) => {
+    const c = new Drive(road)
+    c.reset(10)
+    c.u = 16
+    c.gear = 2
+    if (scrape) c.d = -road.limitAt(c.s, -1)
+    let touches = 0
+    for (let i = 0; i < 240; i++) {
+      c.step({ side: scrape ? 0 : 0.09, gas: 0.15 }, dt, revised)
+      if (c.contactSide) touches++
+      assert.ok(Math.abs(c.d) <= road.limitAt(c.s, Math.sign(c.d)))
+    }
+    assert.equal(touches > 0, scrape)
+    return c.s
+  }
+  assert.ok(run(false) > run(true))
+})
+
+test('V2 reverse respects grip at speed and coasts down without gaining energy', () => {
+  const turning = (surface) => {
+    const road = straight(surface)
+    road.width = 100
+    const c = new Drive(road)
+    c.reset(500)
+    c.step({ reverse: true }, dt, revised)
+    driveFor(c, 6, { gas: 1, side: 1 }, revised)
+    assert.equal(c.u, -9)
+    const yaw = Math.abs(c.yaw)
+    assert.ok(yaw * -c.u <= c.front.capacity + c.rear.capacity + 0.001)
+    for (let i = 0; i < 3000 && c.u; i++) {
+      const before = Math.hypot(c.u, c.v)
+      c.step({ side: 1 }, dt, revised)
+      assert.ok(Math.hypot(c.u, c.v) <= before)
+    }
+    assert.equal(c.u, 0)
+    assert.equal(c.reverse, true)
+    return yaw
+  }
+  assert.ok(turning('ice') < turning('asphalt'))
+})
+
+test('V2 releases hill hold in Simulation only, with deliberate gear changes and stable brake hold', () => {
+  for (const rise of [-220, 220]) {
+    for (const reverse of [false, true]) {
+      for (const [name, profile] of Object.entries(profiles)) {
+        const c = new Drive(straight('asphalt', rise))
+        const settings = { ...profile, handlingV2: true }
+        c.reset(500)
+        if (reverse) c.step({ reverse: true }, dt, settings)
+        driveFor(c, 0.3, {}, settings)
+        assert.equal(c.s, 500)
+        driveFor(c, 2, {}, settings)
+        if (name === 'simulation') assert.ok(c.u * rise < 0)
+        else assert.equal(c.s, 500)
+        driveFor(c, 2, { brake: 0.55 }, settings)
+        assert.equal(c.u, 0)
+        const stop = c.s
+        driveFor(c, 2, { brake: 0.55 }, settings)
+        assert.equal(c.s, stop)
+        assert.equal(c.reverse, reverse)
+      }
+    }
+  }
+})
+
+test('V2 Simulation stops and holds under overlapping throttle and brakes in either gear direction', () => {
+  const settings = { ...profiles.simulation, handlingV2: true }
+  for (const reverse of [false, true]) {
+    for (const input of [{ gas: 0.5, brake: 1 }, { gas: 0.1, hand: 1 }]) {
+      const car = new Drive(straight())
+      car.reset(100)
+      if (reverse) car.step({ reverse: true }, dt, settings)
+      const direction = reverse ? -1 : 1
+      car.u = direction * 2
+      for (let i = 0; i < hz && car.u; i++) {
+        car.step(input, dt, settings)
+        assert.ok(car.u * direction >= 0)
+      }
+      assert.equal(car.u, 0)
+      const stop = car.s
+      driveFor(car, 5, input, settings)
+      assert.equal(car.s, stop)
+      assert.equal(car.u, 0)
+      driveFor(car, 0.5, { gas: 0.5, brake: 0.05 }, settings)
+      assert.ok(car.u * direction > 0)
+    }
+  }
+})
+
+test('manual shift rejection is a single tick notification', () => {
+  const c = new Drive(straight())
+  c.step({ shift: -1 }, dt, revised)
+  assert.equal(c.shiftRejected, true)
+  c.step({}, dt, revised)
+  assert.equal(c.shiftRejected, false)
+  c.step({ shift: 1 }, dt, revised)
+  assert.equal(c.shiftRejected, false)
 })

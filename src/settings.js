@@ -1,5 +1,6 @@
 import { button, icon, prefs, save } from './ui.js'
-import { profiles, profileFor, ranges, preferences, idle } from './controls.js'
+import { profiles, profileFor, ranges, preferences } from './controls.js'
+import { practice } from './controls-practice.js'
 import { mountPads } from './pads.js'
 import { motionSteering, requestTilt } from './motion.js'
 import { clearTelemetry } from './graph/index.js'
@@ -17,7 +18,13 @@ const options = {
   leftHanded: ['Layout', [false, 'Standard'], [true, 'Mirrored']],
 }
 for (const [key, label] of Object.entries({
-  sound: 'Engine sound',
+  sound: 'Master sound',
+  precision: 'Precision touch',
+  flickShift: 'Shift with a flick',
+  handlingV2: 'Revised handling',
+  earlyCalls: 'Early calls',
+  voice: 'Spoken calls',
+  tyreFeedback: 'Tyre feedback',
   telemetry: 'Stage coach',
   contextNotes: 'Contextual pace notes',
   haptics: 'Vibration',
@@ -28,14 +35,14 @@ for (const [key, label] of Object.entries({
   options[key] = [label, [false, 'Off'], [true, 'On']]
 }
 
-function choice(key) {
+function choice(key, disabled = false) {
   const [label, ...list] = options[key]
   const independent = key === 'pedals' && prefs.mode === 'tilt'
   return `<div class="setup-choice" role="group" aria-label="${label}"><b>${label}${key === 'profile' && prefs.profile === 'custom' ? ' · Custom' : ''}</b><div>${list
     .filter(([value]) => !independent || value !== 'rocker')
     .map(
       ([value, title]) =>
-        `<button data-key="${key}" data-val="${value}" aria-pressed="${value === prefs[key]}">${title}</button>`,
+        `<button data-key="${key}" data-val="${value}" ${disabled ? 'disabled' : ''} aria-pressed="${value === prefs[key]}">${title}</button>`,
     )
     .join('')}</div></div>`
 }
@@ -62,6 +69,12 @@ function page(tab, inRace) {
     return `
     ${choice('units')}${choice('camera')}${slider('motion', 'Camera motion')}
     ${inRace ? '' : choice('quality')}${choice('sound')}
+    ${choice('tyreFeedback')}
+    ${prefs.tyreFeedback ? slider('tyreVolume', 'Tyre volume') : ''}
+    <p>See front or rear grip loss beside the instruments and hear tyre slip.</p>
+    ${choice('earlyCalls')}${choice('voice')}
+    ${prefs.voice ? slider('voiceVolume', 'Voice volume') : ''}
+    <p>Early calls use your approach speed and grip. Spoken calls need a local English voice and master sound.</p>
     ${navigator.vibrate ? choice('haptics') : '<p>Vibration is unavailable in this browser.</p>'}
     ${choice('contextNotes')}
     <p>Show short road and landmark hints alongside bend calls on supported custom courses.</p>
@@ -74,6 +87,8 @@ function page(tab, inRace) {
     <p><a href="/geo/credits.html" target="_blank" rel="noopener">Map credits</a> · <a href="/malmo/credits.html" target="_blank" rel="noopener">Malmö credits</a> · <a href="/pikes/credits.html" target="_blank" rel="noopener">Pikes Peak credits</a> · <a href="/licenses.txt" target="_blank" rel="noopener">Third-party licenses</a></p>`
   if (tab === 'Handling')
     return `
+    ${choice('handlingV2', inRace)}
+    <p>${inRace ? 'Change handling in the main menu.' : 'Try axle-specific grip, softer shoulder transitions and revised recovery. Times are kept separately.'}</p>
     ${choice('profile')}
     <p>Beginner helps catch slides. Sport leaves you in charge of wheelspin. Simulation gives you manual shifts with all aids off.</p>
     ${choice('assist')}${choice('counter')}${choice('abs')}${choice('tc')}${choice('manual')}
@@ -83,7 +98,7 @@ function page(tab, inRace) {
     <p><b>Scandinavian flick</b> · On a loose approach, steer briefly away, lift, then turn in. Catch the slide with opposite lock and unwind as grip returns.</p>
     <p><b>Hairpins</b> · Brake first, turn, tap the handbrake and release. Feed in gas gently as you straighten. Ease back if SPIN appears.</p>`
   const tilt = prefs.mode === 'tilt'
-  const practice = `<div class="try-pads"><div class="pads-root" data-preview></div><output aria-label="Practice inputs"></output></div>`
+  const practice = `<div class="try-pads"><div class="pads-root" data-preview></div><output aria-label="Practice inputs" aria-live="off"></output></div>`
   if (tab === 'Layout')
     return `${practice}${choice('leftHanded')}
     ${slider('size', 'Button size')}${slider('opacity', 'Opacity')}${slider('lift', 'Raise')}${slider('inset', 'Move inward')}
@@ -91,7 +106,9 @@ function page(tab, inRace) {
     <button class="setup-action" id="restore">Reset layout</button>`
   return `${choice('mode')}${practice}
     ${tilt ? '<button class="setup-action" id="zero">Centre tilt</button>' : ''}
-    <p>${tips[prefs.mode]}</p>
+    <p>${tips[prefs.mode]} RAW shows your input, SET shows steering after filtering and ° shows wheel angle. Try holding 25% brake.</p>
+    ${prefs.mode === 'pad' || (!tilt && prefs.pedals === 'split') ? choice('precision') + '<p>Turn on for even steering near the edge and a coasting gap between split pedals. Lift, tap the disc and release to use the handbrake.</p>' : ''}
+    ${prefs.mode === 'pad' && prefs.manual ? choice('flickShift') + '<p>Slide up or down on the thumb pad to shift once while steering. Lift to re-arm. The + and − buttons always work.</p>' : ''}
     ${choice('pedals')}
     <p>${tilt ? 'Tilt puts one pedal under each thumb. ' + (prefs.pedals === 'buttons' ? tips.buttons : 'Press higher for more pressure.') : tips[prefs.pedals]}</p>
     ${slider('sensitivity', 'Sensitivity')}${slider('deadzone', 'Dead zone')}${slider('returnRate', 'Self-centring')}
@@ -104,6 +121,7 @@ export function openSettings(done, inRace = false) {
   let tab = inRace ? 'Controls' : 'Game',
     pads,
     sensor,
+    animation,
     mounted = true,
     request = 0
   dialog.classList.add('setup')
@@ -115,6 +133,7 @@ export function openSettings(done, inRace = false) {
   const status = find('[role=status]'),
     body = find('.setup-body')
   function release() {
+    cancelAnimationFrame(animation)
     sensor?.stop()
     pads?.destroy()
     sensor = pads = null
@@ -124,37 +143,44 @@ export function openSettings(done, inRace = false) {
     if (!preview) return
     release()
     const meter = preview.querySelector('output')
-    const state = idle()
-    let gear = 1
-    function display() {
-      const side = Math.round(100 * state.side)
-      meter.textContent = `${side < 0 ? '←' : side > 0 ? '→' : '·'} ${Math.abs(side)}%\nGAS ${Math.round(100 * state.gas)}%\nBRK ${Math.round(100 * state.brake)}%\n${state.hand ? 'HAND' : state.reverse ? 'R' : 'D' + gear}`
-      pads?.display({ reverse: state.reverse }, state)
+    const { car, driver, advance } = practice(prefs)
+    let last = performance.now()
+    const percent = (v) => Math.round(100 * v) + '%'
+    const axis = (v) => (v < 0 ? '←' : v > 0 ? '→' : '·') + percent(Math.abs(v))
+    function display(now) {
+      const rejected = advance(now, (now - last) / 1000)
+      last = now
+      const state = driver.value
+      const raw = driver.sources.get(prefs.mode === 'tilt' ? 'tilt' : 'touch')?.side ?? 0
+      const metric = prefs.units === 'km'
+      const speed = Math.round(Math.hypot(car.u, car.v) * (metric ? 3.6 : 2.23694))
+      const lines = [
+        'RAW ' + axis(raw),
+        'SET ' + axis(state.side),
+        Math.round(car.steer * 180 / Math.PI) + '°',
+        'GAS ' + percent(state.gas),
+        'BRK ' + percent(state.brake),
+        speed + (metric ? ' km/h' : ' mph'),
+        rejected ? 'BLOCKED' : state.hand ? 'HAND' : car.reverse ? 'R' : 'D' + car.gear,
+      ].join('\n')
+      if (meter.textContent !== lines) meter.textContent = lines
+      pads.display(car, state)
+      animation = requestAnimationFrame(display)
     }
-    pads = mountPads(preview.querySelector('.pads-root'), prefs, (next) => {
-      if (next.reverse) state.reverse = !state.reverse
-      if (next.shift) gear = Math.min(6, Math.max(1, gear + next.shift))
-      if (prefs.mode !== 'tilt') state.side = next.side
-      state.gas = next.gas
-      state.brake = next.brake
-      state.hand = next.hand
-      display()
+    pads = mountPads(preview.querySelector('.pads-root'), prefs, (next, time) => {
+      driver.send('touch', next, time)
     })
     if (prefs.mode === 'tilt') {
       sensor = motionSteering(
         prefs,
-        (value) => {
-          state.side = value
-          display()
-        },
+        (side) => driver.send('tilt', { side }),
         () => {
-          prefs.mode = 'pad'
-          save()
-          render('No motion readings. Thumb steering is active.')
+          status.textContent = 'No motion readings. Try Tilt again or select Thumb.'
+          body.scrollTop = 0
         },
       )
     }
-    display()
+    display(last)
   }
   function render(message = '', reset = false) {
     release()
@@ -205,6 +231,7 @@ export function openSettings(done, inRace = false) {
       }
       if (mounted && request === seq) render(text)
     } else if (key) {
+      if (key === 'handlingV2' && inRace) return
       let warning = ''
       const value = options[key].slice(1).find(([v]) => String(v) === val)[0]
       if (key === 'mode' && value === 'tilt') {

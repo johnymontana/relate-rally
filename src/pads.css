@@ -184,3 +184,19 @@
   transform: scaleY(var(--pressure));
   transform-origin: bottom;
 }
+.pad-precision .pad-key[data-control='pad'].held::after {
+  content: '';
+  position: absolute;
+  top: 7%;
+  left: var(--anchor);
+  transform: translateX(-50%);
+  width: 4px;
+  height: 15%;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 3px #111;
+  pointer-events: none;
+}
+.pad-precision .pad-key:is([data-control='gas'], [data-control='brake']).pressed {
+  box-shadow: inset 0 0 0 3px #fff;
+}

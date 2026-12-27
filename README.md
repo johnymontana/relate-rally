@@ -76,7 +76,7 @@ Start with **Settings → Controls** to try the controls before a timed run. The
 | Select reverse or drive | R/D | V | B |
 | Handbrake | Hold the brake disc, then release | Space | A |
 | Shift down / up in manual | − / + | Q / E | Left / right bumper |
-| Camera / reset | Camera / reset arrow | C / R | On-screen tools |
+| Camera / reset | Camera / hold reset arrow | C / R | On-screen tools |
 | Pause / resume | Pause / Resume | Esc or P | Start |
 
 **Reverse** is deliberate. Stop, lift off the gas and select R. Use gas to back up. Brake to stop and select D to move forward again. Holding the brake keeps the car stopped.
@@ -84,7 +84,7 @@ Start with **Settings → Controls** to try the controls before a timed run. The
 ### Set up your phone
 
 - **Steering** defaults to a relative thumb pad with a 4% dead zone and a gentle response near centre. Lift to straighten. Wheel follows an arc around the rim. Arrows build lock while held and allow a slide between directions. Adjust sensitivity, dead zone and self-centring in Controls.
-- **Tilt** frees both thumbs for pedals. Allow motion access from a secure browser, hold the phone at your normal driving angle and roll it like a steering wheel. Use Centre tilt in practice. Resuming or rotating the screen sets a fresh centre. If the sensor is blocked or stops reporting, thumb steering takes over.
+- **Tilt** frees both thumbs for pedals. Allow motion access from a secure browser, hold the phone at your normal driving angle and roll it like a steering wheel. Use Centre tilt in practice. Resuming or rotating the screen sets a fresh centre. Blocked sensors fall back to thumb steering. If motion stops mid-stage, the game pauses. Re-centre or use the thumb pad for this stage. A cancelled touch or a layout change that moves held controls also pauses the race.
 - **Pedals** default to split analog controls. Slide sideways to transfer pressure or use separate fingers to hold both. Rocker puts gas above a neutral band and brake below it. Buttons give full pressure without dragging. Tilt places independent pedals at opposite sides.
 - **Layout** mirrors the pads and adjusts size, opacity, height and distance from the edges. Controls leave room for instruments and device safe areas. Settings persist in this browser when local storage is available.
 - **Handling** offers Beginner with strong road guidance, countersteer help, ABS and traction control. Sport uses light guidance and ABS. Simulation uses sequential manual gears with all four aids off. Adjust any aid or the gearbox independently.
@@ -92,7 +92,16 @@ Start with **Settings → Controls** to try the controls before a timed run. The
 
 The clock starts on throttle after the countdown. A pace call gives direction, distance and a grade from 1 (tight) to 6 (gentle). **Into** previews a linked bend. The surface label warns of approaching changes. The lower bar shows steering position and simultaneous brake and gas demand. **LOCK**, **SPIN** and **SLIDE** indicate tyre behaviour. **ABS**, **TC** and **ASSIST** mark intervention.
 
-Barrier impacts add two seconds with a one-second cooldown. Resetting adds three seconds. Timing gates at one third and two thirds show cumulative time or the difference from your personal best.
+Hold reset for 0.45 s to recover at the current distance (+3 s). Classic barrier impacts add two seconds with a one-second cooldown. In Revised handling, rail strikes and marked course limit hits add two seconds once per qualifying contact. Timing gates at one third and two thirds compare cumulative times including penalties. The finish lists three unpenalised sector durations and a breakdown of charges.
+
+### Try the new driving options
+
+- **Controls → Precision touch** keeps small steering corrections symmetric near the edge. Slide across the gap to coast between split pedals. Moving a pedal finger onto the upper row releases pressure. Lift and tap the disc to use the handbrake. Independent fingers can still overlap gas and brake. Switch off for the classic response.
+- **Controls → Shift with a flick** appears with the manual gearbox and thumb pad. Slide up or down while steering to issue one shift. Lift before shifting again. The buttons remain available. Practise with the live input, filtered steering, wheel angle and gear readouts.
+- **Handling → Revised handling** is available before starting a race. Front and rear axles cross materials separately, shoulder drag builds progressively and reverse steering depends on grip. In unaided manual the car can roll on a slope after 0.4 s without pedals. Hold the brake to stay still. Each handling model keeps its own personal best, split times and coaching history. Open stage information to compare records. Changing controls during a timed run marks the setup as mixed.
+- **Game → Early calls** anticipates braking for speed, slope, grip and linked bends. **Spoken calls** requires master sound and an installed local English speech voice. Visual calls remain available without speech. **Tyre feedback** identifies FRONT, REAR or BOTH alongside intervention indicators. Front scrub sounds higher and rear scrub lower. Voice and tyre levels are adjustable.
+
+These options start off. See [proposed ADR 0055](docs/adr/ADR/0055.md), the [replay instructions](tests/fixtures/driving/README.md) and the [phone study](docs/phone-study.md).
 
 ### Practise rally techniques
 
@@ -113,7 +122,7 @@ Try the first tight right on Camp d’Argent, downhill braking on Route de Mouli
 
 Enable **Settings → Game → Stage coach** before starting. After a finish, expand **Corner breakdown** for braking points, steering corrections and time spent sliding, overlapping pedals or locking wheels. A turn spanning two surfaces can appear twice. **Compare setups** shows recent runs, including steering, aids and time. Repeated impacts and clean earlier braking points can inform the next tip.
 
-Coaching is off by default. [Relate analyses the run](src/graph/README.md#optional-stage-coaching) at the finish. The last eight completed coached runs per stage stay in this browser. No raw sensor stream is stored. Restarting, abandoning or changing the driving setup during a timed attempt discards that attempt’s coaching. **Clear coaching history** preserves courses and personal records. Turn coaching off separately to stop future collection.
+Coaching is off by default. [Relate analyses the run](src/graph/README.md#optional-stage-coaching) at the finish. The last eight completed coached runs per stage and handling model stay in this browser. No raw sensor stream is stored. Restarting, abandoning or changing the driving setup during a timed attempt discards that attempt’s coaching. **Clear coaching history** preserves courses and personal records. Turn coaching off separately to stop future collection.
 
 ## Data and simulation limits
 

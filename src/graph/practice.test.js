@@ -113,3 +113,14 @@ test('a close downhill gravel option can be highlighted without mutating rank, d
   assert.equal(bends(reverse)[0].approach, 'uphill')
   assert.equal(recommend([reverse], matches), null)
 })
+
+test('practice histories stay within the current ruleset on the same saved course', () => {
+  const legacy = { ...setup }
+  for (const field of ['precision', 'flickShift', 'handlingV2']) delete legacy[field]
+  assert.equal(history(Array(2).fill({ ...run, controls: legacy })).length, 1)
+  const next = { ...settings, handlingV2: true }
+  const pair = Array(2).fill({ ...run, controls: { ...setup, handlingV2: true } })
+  assert.equal(patterns(course, 'saved@g1@handling-2', pair, next).length, 1)
+  assert.deepEqual(patterns(course, 'saved@g1', pair, next), [])
+  assert.deepEqual(patterns(course, 'saved@g1@handling-2', pair, settings), [])
+})

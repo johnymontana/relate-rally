@@ -89,10 +89,27 @@ function wheel(contact, dx, dy, radius) {
   return contact.turn
 }
 
+// Keep the original anchor through minor browser chrome changes. A
+// displaced control under an active finger needs a deliberate re-grip.
+export function displaced(before, after, controls, dx = 0, dy = 0) {
+  for (const name of controls) {
+    const a = before[name],
+      b = after?.[name]
+    if (!b) return true
+    const x = dx + b.x - a.x,
+      y = dy + b.y - a.y
+    if (Math.max(Math.abs(x), Math.abs(y), Math.abs(x + b.w - a.w), Math.abs(y + b.h - a.h)) > 8)
+      return true
+  }
+  return false
+}
+
 // Capture belongs to a pointer, not to an action. Two fingers can hold different
 // pressures on the same pedal or cross from one to the other without a latch.
 export function touchInput(boxes, settings, width) {
   const contacts = new Map()
+  let serial = 0
+  const split = settings.precision && (settings.pedals ?? 'split') === 'split' && settings.mode !== 'tilt'
   function sample(contact, x, y) {
     const { control, origin } = contact
     const box = boxes[control]
@@ -103,8 +120,24 @@ export function touchInput(boxes, settings, width) {
         // Allow full lock towards the screen edge from an off-centre start,
         // keeping the original touchdown fixed even during a long slide.
         const room = x < origin ? origin : width - origin
-        const travel = Math.min(box.w * 0.39, Math.max(10, room * 0.9))
-        contact.side = steer((x - origin) / travel, settings)
+        const full = box.w * 0.39
+        const travel = Math.min(full, Math.max(settings.precision ? 1 : 10, room * 0.9))
+        let delta = x - origin
+        if (settings.precision && travel < full) {
+          // Equal small corrections in both directions. Use the remaining
+          // space to compress only the outer part of the edgeward stroke.
+          const knee = Math.min(20, travel * 0.9)
+          const outer = Math.max(0, Math.abs(delta) - knee)
+          delta += Math.sign(delta) * outer * (full - travel) / (travel - knee)
+        }
+        contact.side = steer(delta / (settings.precision ? full : travel), settings)
+        if (settings.manual && settings.flickShift && !contact.shifted) {
+          const rise = contact.startY - y
+          if (Math.abs(rise) >= Math.max(35, 0.42 * box.h)) {
+            contact.shifted = true
+            return Math.sign(rise)
+          }
+        }
         break
       }
       case 'wheel':
@@ -118,12 +151,24 @@ export function touchInput(boxes, settings, width) {
       case 'brake': {
         const digital = settings.pedals === 'buttons'
         let pedal = control
+        let pressure = digital ? 1 : clamp(0.5 - dy / (0.84 * box.h), 0, 1)
         if (!digital && settings.mode !== 'tilt') {
           const middle = (boxes.gas.x + boxes.brake.x + box.w) / 2
-          pedal = x < middle === boxes.gas.x < middle ? 'gas' : 'brake'
+          const offset = (x - middle) * Math.sign(boxes.gas.x - boxes.brake.x)
+          if (split) {
+            // Keep ownership through the 5 px neutral strip. A thumb that
+            // reaches the upper row releases, never pulling handbrake or R.
+            const gap = box.y - boxes.hand.y - boxes.hand.h
+            if (offset > 2.5) pedal = 'gas'
+            else if (offset < -2.5) pedal = 'brake'
+            else pedal = contact.pedal ?? control
+            contact.pedal = pedal
+            pressure *= clamp((Math.abs(offset) - 2.5) / 7, 0, 1)
+            pressure *= clamp((y - box.y + gap) / (0.75 * gap), 0, 1)
+          } else pedal = x < middle === boxes.gas.x < middle ? 'gas' : 'brake'
         }
         contact.gas = contact.brake = 0
-        contact[pedal] = digital ? 1 : clamp(0.5 - dy / (0.84 * box.h), 0, 1)
+        contact[pedal] = pressure
         break
       }
       case 'rocker': {
@@ -140,6 +185,10 @@ export function touchInput(boxes, settings, width) {
       // Most recent steering contact wins. Releasing it restores the earlier thumb.
       if (finger.side != null) input.side = finger.side
       if (finger.control === 'hand') input.hand = true
+      if (finger.pedal) {
+        input.split ??= []
+        input.split.push({ id: finger.id, pedal: finger.pedal, pressure: finger[finger.pedal] })
+      }
       if (finger.gas > input.gas) input.gas = finger.gas
       if (finger.brake > input.brake) input.brake = finger.brake
     }
@@ -147,7 +196,7 @@ export function touchInput(boxes, settings, width) {
   }
   return {
     start(id, control, x, y) {
-      const contact = { control, origin: x, turn: 0 }
+      const contact = { id: ++serial, control, origin: x, startY: y, turn: 0 }
       contacts.set(id, contact)
       sample(contact, x, y)
       const input = read()
@@ -159,8 +208,10 @@ export function touchInput(boxes, settings, width) {
     move(id, x, y) {
       const contact = contacts.get(id)
       if (!contact) return
-      sample(contact, x, y)
-      return read()
+      const shift = sample(contact, x, y)
+      const input = read()
+      if (shift) input.shift = shift
+      return input
     },
     end(id) {
       if (contacts.delete(id)) return read()

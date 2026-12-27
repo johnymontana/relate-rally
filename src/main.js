@@ -23,7 +23,8 @@ import {
 } from './ui.js'
 import { credits } from './geo/releases.js'
 import { presets, defaultStage } from './geo/index.js'
-import { loadCourse, listCourses, getBest, preloadGraph } from './graph/index.js'
+import { loadCourse, listCourses, record, preloadGraph } from './graph/index.js'
+import { rulesetKey, setupKey } from './graph/revision.js'
 import { unlock, mute } from './sound.js'
 const view = $('#view'),
   header = $('#head'),
@@ -153,11 +154,36 @@ function summitSummary(pilot) {
   return '<p class="copy" data-summit>' + details.join(' · ') + '</p>'
 }
 
+function bestRows(best, alternate) {
+  const rules = prefs.handlingV2 ? 'Revised' : 'Classic'
+  const other = prefs.handlingV2 ? 'Classic' : 'Revised'
+  const setup = best?.setup
+  const matching = best?.bySetup?.[setupKey(prefs)]
+  const aids = setup && [
+    '#' + liveries[setup.livery]?.number,
+    setup.manual ? 'Manual' : 'Automatic',
+    'Guidance ' + setup.assist,
+    setup.counter && 'Countersteer',
+    setup.abs && 'ABS',
+    setup.tc && 'TC',
+  ].filter(Boolean).join(' · ')
+  return `<div class="rowopt"><span>Personal best · ${rules}</span><b>${best ? clock(best.seconds) : 'No time yet'}</b></div>
+    ${setup ? '<p class="copy">' + (setup.mixed ? 'Mixed setup · finished with ' : '') + esc(aids) + '</p>' : ''}
+    ${best ? '<p class="copy">Current car, aids and gearbox · ' + (matching ? clock(matching) : 'No time yet') + '</p>' : ''}
+    ${alternate ? '<p class="copy">' + other + ' personal best · ' + clock(alternate.seconds) + '</p>' : ''}`
+}
+
 async function info() {
   const stage = stages[current]
   modal(stage.name, '<p class="copy">Loading stage…</p>')
   try {
-    const [s, best] = await Promise.all([fetchStage(stage), getBest(stage.comparison ?? stage.id)])
+    // Resolve both records afresh on every open, including after a ruleset change.
+    const base = stage.comparison ?? stage.id
+    const [s, best, alternate] = await Promise.all([
+      fetchStage(stage),
+      record(rulesetKey(base, prefs)),
+      record(rulesetKey(base, { handlingV2: !prefs.handlingV2 })),
+    ])
     if (!dialog.open || !s) return
     const winter = s.id === 'pikes'
     const arctic = liveries.findIndex(car => car.file === 'arctic')
@@ -174,7 +200,7 @@ async function info() {
       ${summitSummary(s.pilot)}
       ${s.facts?.ledger ? `<details class="copy" data-ledger><summary>Sources and permissions</summary>
         ${[s.facts.ledger.pack,...credits(s.facts.ledger)].filter(Boolean).map(row=>'<p>'+esc(row)+'</p>').join('')}</details>` : ''}
-      <div class="rowopt"><span>Personal best</span><b>${best ? clock(best) : 'No time yet'}</b></div>
+      <div data-bests>${bestRows(best, alternate)}</div>
       <p class="copy">${s.fictional ? 'Generated road · ' : ''}${esc(s.roadSource)} · ${esc(s.terrain.source)}${s.terrain.resolution ? ' (' + s.terrain.resolution + ' m grid)' : ''}${s.imagery ? ' · ' + esc(s.imagery.source) : ''} · <a href="${s.id === 'malmo' ? '/malmo/credits.html' : winter ? '/pikes/credits.html' : '/geo/credits.html'}" target="_blank" rel="noopener">Map credits</a></p>
       <button class="primary" id="infoRace">Start race ${icon('ChevronsRight')}</button>`,
     )
@@ -183,6 +209,7 @@ async function info() {
       save()
       event.currentTarget.textContent = 'Equipped'
       event.currentTarget.disabled = true
+      $('[data-bests]').innerHTML = bestRows(best, alternate)
     }
     $('#infoRace').onclick = () => {
       dialog.close()
@@ -245,7 +272,7 @@ function loading(text) {
   view.innerHTML = `<div class="loading">${slashes}<h2>${esc(text)}</h2><progress></progress></div>`
 }
 async function updateCourses(selected) {
-  const list = await listCourses()
+  const list = await listCourses(prefs)
   if (page !== 'home') return
   stages = [...presets, ...list]
   current = Math.max(

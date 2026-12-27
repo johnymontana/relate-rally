@@ -1,3 +1,4 @@
+import { linkedDisplay, malmoDisplay } from './hud.mjs'
 import { correctionChecks } from './corrections.mjs'
 import { practiceChecks } from "./practice.mjs"
 import { infrastructureChecks } from './infrastructure.mjs'
@@ -12,7 +13,7 @@ import { legacyCourse } from './legacy.mjs'
 import { basicInspector, driverInspector, inspectSaved } from './inspector.mjs'
 // Run after npm run build. Optional CHROMIUM_PATH picks a system browser.
 import { chromium } from 'playwright'
-import { settingsChecks, drivingChecks } from './phone.mjs'
+import { settingsChecks, drivingChecks, selectHandling } from './phone.mjs'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
 const server = await preview({ preview: { host: '127.0.0.1', port: 4173, open: false } })
@@ -53,6 +54,7 @@ try {
   assert.match(await page.innerText('#modal'), /Malmö Centralstation.*Neo4j.*Turning Torso/)
   await page.click('#infoRace')
   await page.waitForFunction(() => document.querySelector('.signal')?.textContent === 'GO')
+  await malmoDisplay(page)
   await page.tap('#pause')
   await page.tap('#exit')
   await page.click('#next')
@@ -67,6 +69,7 @@ try {
     await page.getByRole('img', { name: new RegExp(livery) }).waitFor()
   }
   await page.click('#choose')
+  await selectHandling(page, true)
   assert.match(await page.innerText('.focus'), /snow & ice/i)
   await page.click('#detail')
   await page.waitForSelector('#fit-arctic')
@@ -75,11 +78,13 @@ try {
   await page.click('#infoRace')
   await page.waitForFunction(() => document.querySelector('.signal')?.textContent === 'GO')
   assert.equal(await page.textContent('#surface'), 'snow')
+  await linkedDisplay(page)
   assert.equal(await page.getAttribute('#surface', 'data-altitude'), '2863 m')
   assert.match(await page.textContent('#remaining'), /19[.]75 km left.*2863 m/)
   await page.tap('#pause')
   await page.tap('#exit')
-  console.log('Pikes Peak Hill Climb and Arctic setup passed.')
+  await selectHandling(page, false)
+  console.log('Pikes Peak Hill Climb, Arctic setup and switching revised handling on and off passed.')
   await page.click('#next')
   assert.equal(await page.locator('h1').textContent(), 'Col de Turini')
   await page.click('#next')
@@ -200,6 +205,7 @@ try {
   await page.waitForFunction(() => document.querySelector('.signal')?.textContent === 'GO')
   assert.match(await page.locator('#remaining').textContent(), /left · (asphalt|gravel)/)
   await drivingChecks(page)
+  console.log('Precision pedals, practice shifts, interrupted touch, rotation and resume passed.')
   await page.tap('#pause')
   await page.tap('#restart')
   await page.tap('#pause')

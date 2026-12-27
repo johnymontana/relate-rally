@@ -1,6 +1,6 @@
 import { terrainColor, coverage, stitch } from './terrain-color.js'
 import { addRoadside } from './roadside.js'
-import { safetyPlan } from './geo/safety.js'
+import { boundaryPlan } from './geo/safety.js'
 import { structuresScene } from './structures.js'
 import { materials as roadMaterials } from './materials.js'
 import { summitScene } from './summit.js'
@@ -124,6 +124,51 @@ function landscape(scene, road, geo, course, land, maps, reduced) {
   }
 }
 
+// A low strip of red and white tape marks otherwise invisible limits. Use
+// exact gap endpoints and never place a solid obstacle on a mapped opening.
+function markLimits(scene, road, winter, strips) {
+  const white = new T.Color(0xfff5da), red = new T.Color(0xdf2922), grey = new T.Color(0x535861)
+  const material = new T.MeshBasicMaterial({ side: T.DoubleSide, vertexColors: true })
+  const xyz = [], rgb = []
+  const h = winter ? 0.62 : 0.32
+  function panel(a, b, bottom, top, color) {
+    for (const [p, y] of [[a, bottom], [b, bottom], [a, top], [a, top], [b, bottom], [b, top]]) {
+      xyz.push(p.x, p.y + y, p.z)
+      rgb.push(color.r, color.g, color.b)
+    }
+  }
+  function flush(m) {
+    if (!xyz.length) return
+    const geo = new T.BufferGeometry()
+    geo.setAttribute('position', new T.Float32BufferAttribute(xyz, 3))
+    geo.setAttribute('color', new T.Float32BufferAttribute(rgb, 3))
+    const obj = new T.Mesh(geo, material)
+    scene.add(obj)
+    if (winter) strips.push({ obj, center: road.at(m) })
+    xyz.length = rgb.length = 0
+  }
+  for (const side of [-1, 1]) {
+    const at = (m) => road.point(m, side * (road.limitAt(m, side) + 1.08))
+    let batch = 0
+    for (const { start, end } of road.boundaries.gaps(side)) {
+      const count = Math.ceil((end - start) / 1.5)
+      let a = at(start)
+      for (let i = 1; i <= count; i++) {
+        const m = start + (i * (end - start)) / count
+        if (winter && m - batch > 192) {
+          flush(batch + 96)
+          batch = m
+        }
+        const b = at(m)
+        panel(a, b, h, h + 0.09, i % 2 ? red : white)
+        if (i % 4 === 0) panel(at(m - 0.06), b, -0.12, h + 0.1, grey)
+        a = b
+      }
+    }
+    flush(batch + 96)
+  }
+}
+
 function track(scene, road, maps, mask) {
   const surfaces = [...new Set(road.surfaceSpans.map(({ surface }) => surface))]
   const paved = surfaces.includes('asphalt')
@@ -133,6 +178,7 @@ function track(scene, road, maps, mask) {
   // A summit vista spans several kilometres. Keep the long winter road
   // in short batches with a shared end row, including exact ice boundaries.
   const strips = []
+  if (road.handlingV2) markLimits(scene, road, maps.snow, strips)
   const batch = maps.snow ? 128 : samples.length
   function strip(...args) {
     for (let i = 0; i < samples.length - 1; i += batch)
@@ -363,7 +409,7 @@ function scenery(scene, road, land, maps, summit, reduced) {
   })
   const scratch = new T.Object3D()
   const objects = road.geography?.infrastructure
-  const guards = objects?.length ? safetyPlan(road, land) : null
+  const guards = road.boundaries.guards
   const rollers = objects?.some(o => !o.reason && o.kind === 'pylon') && new T.CylinderGeometry(0.5,0.5,1,12)
   const wheelMat = rollers && new T.MeshLambertMaterial()
   const sections = []
@@ -400,9 +446,7 @@ function scenery(scene, road, land, maps, summit, reduced) {
           q = road.point(m + 3, road.railAt(m + 3, side))
         if (land.mask.hit(p, 0.14, q)) continue
         const diff = wrap(road.at(m + 11).h - road.at(m - 9).h)
-        const downhill =
-          land.ground(p.x + side * Math.cos(p.h) * 7, p.z + side * Math.sin(p.h) * 7).y - p.y < -0.9
-        if (!guards && (downhill || Math.abs(diff) > 0.17 || m < 45)) {
+        if (road.boundaries.rail(m, side)) {
           const l = Math.hypot(q.x - p.x, q.z - p.z)
           const h = Math.atan2(q.x - p.x, p.z - q.z)
           const slope = Math.atan2(q.y - p.y, l)
@@ -589,6 +633,7 @@ async function previewTexture(file, signal) {
 export async function world(scene, road, geo, course, previewSignal) {
   const reduced = !!previewSignal || low()
   if (course.id === 'malmo') {
+    road.boundaries = boundaryPlan(road, 'malmo')
     const { harbour } = await import('./malmo.js')
     return harbour(scene, road, geo, course.city, reduced, track, gates)
   }
@@ -625,6 +670,7 @@ export async function world(scene, road, geo, course, previewSignal) {
   sun.shadow.camera.updateProjectionMatrix()
   scene.add(sun, sun.target, new T.HemisphereLight(0xd8e8ff, 0x90785f, 1.48))
   const land = earth(road, course, geo)
+  road.boundaries = boundaryPlan(road, 'mountain', land)
   const summit = summitScene(scene, road, geo, land, maps)
   const showLand = landscape(scene, road, geo, course, land, maps, reduced)
   track(scene, road, maps, land.mask)

@@ -86,6 +86,26 @@ export async function verify(payload) {
     throw new Error('Damaged or unsupported saved course.')
 }
 
-export function comparisonKey(id, manifest) {
-  return manifest ? id + '@' + manifest.physics : id
+// Keep course manifests stable when changing the live handling model.
+// The original key still names the original rules, including pre-manifest saves.
+export function rulesetKey(base, settings) {
+  return settings?.handlingV2 ? base + '@handling-2' : base
+}
+
+export function comparisonKey(id, manifest, settings) {
+  return rulesetKey(manifest ? id + '@' + manifest.physics : id, settings)
+}
+
+export function recordSetup(settings, mixed = false) {
+  if (!settings) return null
+  const { livery, assist, abs, tc, counter, manual, handlingV2 } = settings
+  return { livery, assist, abs, tc, counter, manual, mixed, ruleset: handlingV2 ? 2 : 1 }
+}
+
+// Within each ruleset, retain one time per car, aid and gearbox combination.
+// A run with mid-stage changes can still hold the overall personal best.
+export function setupKey(setup) {
+  if (!setup || setup.mixed) return null
+  const { livery, assist, abs, tc, counter, manual } = setup
+  return [livery, assist, +abs, +tc, +counter, +manual].join('/')
 }

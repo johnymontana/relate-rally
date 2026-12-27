@@ -1,5 +1,5 @@
 import { schedule } from './context.js'
-import { comparisonKey } from './revision.js'
+import { comparisonKey, recordSetup } from './revision.js'
 import { courseFacts, validateFacts } from './facts.js'
 import { stageGeography } from './geography.js'
 import { RelateDb } from '@relate/relate-wasm'
@@ -12,11 +12,13 @@ import { telemetry, analyseRun } from './telemetry.js'
 export function openStage(
   { id, name, surface, points, surfaceSpans, pilot, facts, manifest, context },
   previous,
+  settings,
 ) {
   if (!id) throw new Error('A stage needs an ID.')
   const samples = measure(points)
   const notes = paceNotes(samples)
-  const comparison = comparisonKey(id, manifest)
+  const comparison = comparisonKey(id, manifest, settings)
+  const handlingV2 = !!settings?.handlingV2
   const lengthM = samples.at(-1).meters
   const sections = surfaceSpans?.length ? surfaceSpans : [{ surface, end: 1 }]
   if (!facts && pilot?.version === 1 && pilot.sections?.length)
@@ -99,8 +101,9 @@ export function openStage(
     const roadway = query(`MATCH (:Stage)-[u:SURFACE_UNTIL]->(v:Surface)
       RETURN v.kind AS surface, u.fraction AS end ORDER BY u.fraction`)
 
-    if (previous) addRun(previous)
+    if (previous && (previous.id == null || previous.id === comparison)) addRun(previous)
     let best = fastest()
+    let bestSetup = best ? previous.setup ?? null : null
     const cues = []
 
     // Separate cursors let the HUD preview the next bend without evicting
@@ -122,19 +125,23 @@ export function openStage(
       return { direction: cue.direction, grade: cue.grade, distance: cue.meters - d }
     }
 
-    async function finish(seconds, splits = null) {
+    async function finish(seconds, splits = null, options = {}) {
       if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('Invalid finish time.')
-      const run = { id: comparison, seconds, splits, date: Date.now() }
+      const setup = recordSetup(options.settings ?? settings, options.mixed)
+      if (setup && (setup.ruleset === 2) !== handlingV2) throw Error('Handling changed during race.')
+      const run = { id: comparison, seconds, splits, date: Date.now(), setup }
       addRun(run, ++attempt)
       const prior = best?.seconds ?? Infinity
       best = fastest()
-      if (seconds >= prior) return false
+      if (seconds < prior) bestSetup = setup
+      else if (!setup || setup.mixed) return false
       const stored = await saveRecord(run)
-      if (stored !== run) {
+      if (stored.seconds < best.seconds) {
         if (db) addRun(stored)
-        if (best.seconds > stored.seconds) best = stored
+        best = stored
+        bestSetup = stored.setup ?? null
       }
-      return stored === run
+      return seconds < prior && stored === run
     }
 
     function profile() {
@@ -169,6 +176,9 @@ export function openStage(
       surfaceSpans: roadway,
       get best() {
         return best?.seconds ?? null
+      },
+      get bestSetup() {
+        return bestSetup
       },
       get bestSplits() {
         return best?.splits ?? null

@@ -139,11 +139,9 @@ export function street(scene, road, data, box, random, reduced) {
 
   // Low race barriers on open stretches; chevrons face the incoming car.
   for (let m = 0; m < road.length; m += 3) {
-    if (m > 878 && m < 929) continue
-    const bend = Math.abs(road.at(m).curvature) > 0.034
     for (const side of [-1, 1]) {
-      if (!bend && m % 90 >= 48 && m > 95 && m < road.length - 50) continue
-      const d = road.railAt(m, side)
+      if (!road.boundaries.rail(m, side)) continue
+      const d = road.railAt(m, side, 0.28)
       const a = road.point(m, d),
         b = road.point(m + 3, d)
       const length = Math.hypot(a.x - b.x, a.z - b.z)

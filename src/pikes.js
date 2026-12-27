@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { clamp, wrap } from './drive.js'
 import { canvasTexture, texture } from './graphics.js'
+import { boundaryPlan } from './geo/safety.js'
 import { earth } from './geo/ground.js'
 import { pikesBuildings } from './pikes-buildings.js'
 import { stitch } from './terrain-color.js'
@@ -270,11 +271,9 @@ function roadside(scene, road, geo, land, maps, reduced, random, occupied) {
         const rail = road.railAt(m, side)
         const p = road.point(m, rail)
         const above = geo.alt + p.y
-        const out = road.point(m, side * 12)
-        const cliff = land.ground(out.x, out.z).y < p.y - 1.25
         const corner = side * turn < -0.29
         const at = (y) => ({ x: p.x, y: p.y + y, z: p.z })
-        if (cliff || corner || m < 55 || m > road.length - 45) {
+        if (road.boundaries.rail(m, side)) {
           const q = road.point(m + 3, rail)
           const d = Math.hypot(q.x - p.x, p.z - q.z)
           const length = Math.hypot(d, q.y - p.y)
@@ -428,6 +427,7 @@ export async function mountain(scene, road, geo, course, reduced, track, gates) 
   sun.shadow.camera.updateProjectionMatrix()
   scene.add(sun, sun.target, new T.HemisphereLight(0xc3dfff, 0x9bafce, 1.38))
   const land = earth(road, course, geo)
+  road.boundaries = boundaryPlan(road, 'pikes', land)
   const maps = {
     rock,
     spruce,
