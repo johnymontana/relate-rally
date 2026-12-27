@@ -286,8 +286,7 @@ const volatileRecords = new Map()
 export async function record(id) {
   try {
     const saved = await (await storage()).get('records', id)
-    const pending = volatileRecords.get(id)
-    return pending && (!saved || pending.seconds < saved.seconds) ? pending : saved
+    return mergePending(saved, volatileRecords.get(id))
   } catch {
     return volatileRecords.get(id)
   }
@@ -295,6 +294,19 @@ export async function record(id) {
 
 export async function getBest(id) {
   return (await record(id))?.seconds ?? null
+}
+
+// A failed write can leave a different fastest car in each store. Preserve
+// both setup histories, but take the splits and setup from one winning run.
+function mergePending(saved, pending) {
+  if (!saved || !pending) return saved ?? pending
+  const winner = saved.seconds <= pending.seconds ? saved : pending
+  if (!pending.bySetup && !saved.bySetup) return winner
+  const bySetup = { ...saved.bySetup }
+  for (const [key, seconds] of Object.entries(pending.bySetup ?? {})) {
+    bySetup[key] = Math.min(bySetup[key] ?? Infinity, seconds)
+  }
+  return { ...winner, bySetup }
 }
 
 function mergeRecord(old, run) {
@@ -308,18 +320,21 @@ function mergeRecord(old, run) {
 }
 
 export async function saveRecord(run) {
+  let old, pending
   try {
     // Two tabs can finish the same stage. Compare within the write transaction.
-    const tx = (await storage()).transaction('records', 'readwrite')
-    const old = await tx.store.get(run.id)
-    const merged = mergeRecord(old, run)
-    if (merged !== old) await tx.store.put(merged)
-    await tx.done
-    volatileRecords.delete(run.id)
-    return old && old.seconds <= run.seconds ? old : run
+    await write(['records'], async (tx) => {
+      const records = tx.objectStore('records')
+      const saved = await records.get(run.id)
+      pending = volatileRecords.get(run.id)
+      old = mergePending(saved, pending)
+      const merged = mergeRecord(old, run)
+      if (merged !== saved) await records.put(merged)
+    })
+    if (volatileRecords.get(run.id) === pending) volatileRecords.delete(run.id)
   } catch {
-    const old = volatileRecords.get(run.id)
+    old = mergePending(old, volatileRecords.get(run.id))
     volatileRecords.set(run.id, mergeRecord(old, run))
-    return old && old.seconds <= run.seconds ? old : run
   }
+  return old && old.seconds <= run.seconds ? old : run
 }

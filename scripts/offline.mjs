@@ -122,6 +122,30 @@ export async function offlineChecks(browser) {
         await saveCourse(source)
         check((await best('a')) === 32, 'prior history')
         const original = IDBObjectStore.prototype.put
+        // A slower finish after a transient quota failure must flush the
+        // pending winner, its splits and every fixed setup's fastest time.
+        const finish = (seconds, livery) => saveRecord({
+          id: second, seconds, splits: [seconds / 3, seconds * 2 / 3],
+          setup: { ...setup, ruleset: 1, livery },
+        })
+        await finish(40, 0)
+        IDBObjectStore.prototype.put = function (...args) {
+          if (this.name === 'records') throw new DOMException('injected write failure', 'QuotaExceededError')
+          return original.apply(this, args)
+        }
+        try {
+          await finish(45, 3)
+          await finish(30, 1)
+        } finally {
+          IDBObjectStore.prototype.put = original
+        }
+        const pending = await record(second)
+        const times = (r) => Object.values(r.bySetup).sort().join(',')
+        check(pending.seconds === 30 && times(pending) === '30,40,45', 'merge pending and saved setups')
+        check((await finish(35, 2)).seconds === 30, 'recover faster pending best')
+        const recovered = await request(db.transaction('records').objectStore('records').get(second))
+        check(recovered.seconds === 30 && recovered.splits[1] === 20 && recovered.setup.livery === 1 &&
+          times(recovered) === '30,35,40,45', 'persist pending splits and setups')
         for (const cause of ['AbortError', 'QuotaExceededError']) {
           IDBObjectStore.prototype.put = function (...args) {
             if (this.name === 'catalog') throw new DOMException('injected write failure', cause)
