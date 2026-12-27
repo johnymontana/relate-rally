@@ -153,7 +153,7 @@ export function openSettings(done, inRace = false) {
       const state = driver.value
       const raw = driver.sources.get(prefs.mode === 'tilt' ? 'tilt' : 'touch')?.side ?? 0
       const metric = prefs.units === 'km'
-      const speed = Math.round(Math.abs(car.u) * (metric ? 3.6 : 2.23694))
+      const speed = Math.round(Math.hypot(car.u, car.v) * (metric ? 3.6 : 2.23694))
       const lines = [
         'RAW ' + axis(raw),
         'SET ' + axis(state.side),

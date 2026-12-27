@@ -140,9 +140,9 @@ export function mountPads(root, settings, onChange = () => {}, onInterrupt) {
     if (!captures.has(event.pointerId)) return
     release(event.pointerId)
     publish(input.end(event.pointerId), event.timeStamp)
-    if (event.type === 'lostpointercapture') {
+    if (onInterrupt && event.type !== 'pointerup') {
       clear()
-      onInterrupt?.('Touch lost. Re-grip to continue.')
+      onInterrupt('Touch lost. Re-grip to continue.')
     }
     if (!captures.size) layout()
   }
