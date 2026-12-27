@@ -233,6 +233,7 @@ export async function race(view, course, back, loading) {
   let timing = new StageClock(graph.splits),
     mixed = false,
     fallback = false,
+    calibrating = false,
     dropped = 0,
     stalls = 0,
     tipTimer,
@@ -276,6 +277,7 @@ export async function race(view, course, back, loading) {
     scrub.update('')
     keys.clear()
     pads?.clear()
+    calibrating = false
     sensor?.stop()
     sensor = null
     driver.clear()
@@ -296,14 +298,17 @@ export async function race(view, course, back, loading) {
       if (alive && launched && !pause) menu(false, false, null, reason)
     })
   }
-  function monitorTilt() {
+  function monitorTilt(onReady) {
     if (prefs.mode !== 'tilt' || fallback) return
     sensor = motionSteering(
       prefs,
       (side) => driver.send('tilt', { side }),
       () => {
-        if (!pause && alive) menu(false, false, null, 'Motion lost. Re-centre or switch to thumb steering.', true)
+        if ((!pause || calibrating) && alive)
+          menu(false, false, null, 'Motion lost. Re-centre or switch to thumb steering.', true)
       },
+      window,
+      onReady,
     )
   }
   function stopCoach() {
@@ -363,12 +368,21 @@ export async function race(view, course, back, loading) {
     help.hidden = false
   }
   function resume() {
-    if (complete) return
-    pause = false
-    last = performance.now()
-    overlay.hidden = true
+    if (complete || calibrating) return
     clearInput()
-    monitorTilt()
+    function release() {
+      calibrating = false
+      pause = false
+      last = performance.now()
+      overlay.hidden = true
+    }
+    if (prefs.mode !== 'tilt' || fallback) return release()
+    // Do not roll unattended while waiting for permission or a live sensor.
+    calibrating = true
+    $('#resume').textContent = 'Hold still · waiting for tilt'
+    $('#resume').disabled = true
+    $('#setup-race').disabled = true
+    monitorTilt(release)
   }
   function menu(finished = false, best = false, report = null, reason = '', motionLost = false) {
     pause = true
@@ -386,7 +400,7 @@ export async function race(view, course, back, loading) {
           ? `<p class="result">${clock(timing.total)}</p><div>${best ? 'New personal best' : 'Personal best ' + clock(graph.best)}</div>
       <p class="split-times">Driving ${clock(timing.raw)} · Penalties +${timing.added} s<br>
        ${timing.sectors.map((v, i) => 'S' + (i + 1) + ' ' + clock(v)).join(' / ')}<br>
-       ${prefs.handlingV2 ? 'Revised' : 'Original'} · ${mixed ? 'Mixed setup' : esc(prefs.profile)}
+       ${prefs.handlingV2 ? 'Revised' : 'Classic'} · ${mixed ? 'Mixed setup' : esc(prefs.profile)}
        ${dropped ? '<br>Frame stalls · ' + dropped.toFixed(2) + ' s outside simulation' : ''}</p>
        ${ledger ? '<details><summary>Penalties (' + timing.penalties.length + ')</summary><ol>' + ledger + '</ol></details>' : ''}
        ${debrief(report)}`
@@ -401,6 +415,7 @@ export async function race(view, course, back, loading) {
     if (!finished) {
       $('#resume').onclick = resume
       if (motionLost) $('#use-pad').onclick = () => {
+        clearInput()
         fallback = prefs.mode === 'tilt'
         if (launched) {
           mixed = true
@@ -489,10 +504,10 @@ export async function race(view, course, back, loading) {
     if (keys.delete(e.code)) driver.send('keys', keyboard(keys), e.timeStamp)
   })
   listen(window, 'blur', () => {
-    if (!pause) menu()
+    if (!pause || calibrating) menu()
   })
   listen(document, 'visibilitychange', () => {
-    if (document.hidden && !pause) menu()
+    if (document.hidden && (!pause || calibrating)) menu()
   })
   function pollGamepad() {
     if (complete || document.hidden) return

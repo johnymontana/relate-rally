@@ -31,10 +31,11 @@ export function localCalls(host = globalThis) {
   const synth = host.speechSynthesis
   let active, last = '', prior = -1
   function cancel() {
-    if (active) synth?.cancel()
+    const interrupted = active
     active = null
+    if (interrupted) synth.cancel()
   }
-  function update(settings, car, key, phrase) {
+  function update(settings, car, key, phrase, delivered) {
     if (!settings.voice || !settings.sound || !settings.voiceVolume || !synth || !host.SpeechSynthesisUtterance ||
         car.reverse || car.s < prior - 0.1 || car.u < 0) {
       cancel()
@@ -42,19 +43,33 @@ export function localCalls(host = globalThis) {
       return
     }
     prior = car.s
-    if (!phrase || key === last) return
+    // Re-evaluate pending calls against the current position on each draw.
+    // Do not interrupt a surface warning with the bend one frame later.
+    if (active || !phrase || key === last) return
     const voice = synth.getVoices().find((v) => v.localService && /^en\b/i.test(v.lang))
     if (!voice) return
-    cancel()
     const line = new host.SpeechSynthesisUtterance(phrase)
     line.voice = voice
     line.volume = settings.voiceVolume
     line.rate = 1.15
-    line.onend = line.onerror = () => { if (active === line) active = null }
+    line.onend = () => {
+      if (active !== line) return
+      active = null
+      last = key
+      delivered?.()
+    }
+    line.onerror = () => {
+      if (active === line) {
+        active = null
+        last = key // avoid retrying a failed utterance on every frame
+      }
+    }
     active = line
-    last = key
-    synth.speak(line)
-    return true
+    try {
+      synth.speak(line)
+    } catch {
+      line.onerror()
+    }
   }
   return {
     update,

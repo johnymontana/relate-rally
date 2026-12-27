@@ -194,6 +194,7 @@ test('tilt zeroes on start, explicit calibration and rotation and releases steer
   let timeout,
     watchdog,
     now = 0,
+    ready = 0,
     lost = 0
   const host = Object.assign(new EventTarget(), {
     screen: { orientation: { angle: 0 } },
@@ -212,6 +213,7 @@ test('tilt zeroes on start, explicit calibration and rotation and releases steer
     (n) => values.push(n),
     () => lost++,
     host,
+    () => ready++,
   )
   function read(beta, gamma) {
     now += 50
@@ -219,9 +221,12 @@ test('tilt zeroes on start, explicit calibration and rotation and releases steer
     return values.at(-1)
   }
   assert.equal(watchdog, 2200)
+  read(null, null)
+  assert.equal(ready, 0)
   assert.equal(read(0, 6), 0)
   assert.ok(read(0, 36) > 0.5)
   assert.equal(watchdog, 250)
+  assert.equal(ready, 1)
   sensor.center()
   assert.equal(read(0, 36), 0)
   host.screen.orientation.angle = 90

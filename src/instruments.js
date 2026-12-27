@@ -25,7 +25,7 @@ export function instruments(root, graph) {
     until = 0
   const hint = hintReader(graph.context)
   const voice = localCalls()
-  let axle = '', shown = '', since = 0, announced = '', warned = '', linkedCue = ''
+  let axle = '', shown = '', since = 0, announced = '', warned = '', linkedCue = '', earlyCue = ''
   draw.voice = voice
   draw.silence = () => {
     voice.reset()
@@ -57,7 +57,10 @@ export function instruments(root, graph) {
       ? Math.max(brakingLead(car, note), linked ? brakingLead(car, note, linked) : 0)
       : 0
     const preview = Math.max(linked?.grade <= 2 ? 100 : 58, car.u * 4.2, lead)
-    turn.classList.toggle('tight', !finish && note.grade <= 2 && note.distance < Math.max(130, car.u * 5))
+    if (car.reverse || car.u < 0 || !prefs.earlyCalls) earlyCue = ''
+    else if (note.distance <= lead) earlyCue = key
+    turn.classList.toggle('tight', !finish && note.grade <= 2 &&
+      (earlyCue === key || note.distance < Math.max(130, car.u * 5)))
     const hintText = hint(car.s, car.reverse)
     context.hidden = !hintText || !prefs.contextNotes || finish
     context.textContent = context.hidden ? '' : hintText
@@ -87,10 +90,10 @@ export function instruments(root, graph) {
         parts.push(note.direction + ' ' + note.grade)
         if (!after.hidden) parts.push('into ' + linked.direction + ' ' + linked.grade)
       }
-      if (voice.update(prefs, car, key + '/' + surfaceKey + '/' + speakTurn, parts.join(', '))) {
+      voice.update(prefs, car, key + '/' + surfaceKey + '/' + speakTurn, parts.join(', '), () => {
         if (speakTurn) announced = key
         if (speakChange) warned = surfaceKey
-      }
+      })
     }
     if (alert && !after.hidden) context.hidden = true
     surface.textContent = spans[index].surface + (alert ? ' → ' + change.surface + ' ' + metres(delta) : '')
@@ -127,7 +130,7 @@ export function instruments(root, graph) {
   draw.reset = (m) => {
     hint.reset(m)
     voice.reset()
-    announced = warned = axle = shown = linkedCue = ''
+    announced = warned = axle = shown = linkedCue = earlyCue = ''
     until = since = 0
     grip.textContent = ''
   }

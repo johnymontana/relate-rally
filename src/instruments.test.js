@@ -221,3 +221,52 @@ test('spoken calls wait for an offline voice, deduplicate and cancel on reset or
   assert.equal(cancelled, 2)
   assert.equal(voice.speaking, false)
 })
+
+test('near-simultaneous turn and surface alerts wait for speech completion in either order', async () => {
+  const { localCalls } = await import('./co-driver.js')
+  for (const [first, second] of [['ice ahead', 'left 1'], ['left 1', 'ice ahead']]) {
+    const lines = []
+    const delivered = []
+    const voice = localCalls({
+      SpeechSynthesisUtterance: class { constructor(text) { this.text = text } },
+      speechSynthesis: {
+        getVoices: () => [{ lang: 'en', localService: true }],
+        speak: (line) => lines.push(line),
+        cancel: () => assert.fail('unexpected cancellation'),
+      },
+    })
+    const settings = { voice: true, sound: true, voiceVolume: 1 }
+    const say = (phrase) => voice.update(settings, { s: 50, u: 20 }, phrase, phrase, () => delivered.push(phrase))
+    say(first)
+    say(second)
+    assert.equal(lines.length, 1)
+    assert.equal(delivered.length, 0)
+    lines[0].onend()
+    say(second)
+    assert.equal(lines[1].text, second)
+    lines[1].onerror()
+    assert.deepEqual(delivered, [first])
+    assert.equal(voice.speaking, false)
+  }
+})
+
+test('a downhill ice approach enlarges a single tight call earlier even with audio muted', (t) => {
+  const saved = { sound: prefs.sound, earlyCalls: prefs.earlyCalls }
+  t.after(() => Object.assign(prefs, saved))
+  const { nodes } = hud()
+  const car = { s: 20, u: 26, model: 0, road: { at: () => ({ slope: -0.08, surface: 'ice', curvature: 0.1 }) } }
+  prefs.sound = false
+  prefs.earlyCalls = true
+  const root = { querySelector: (selector) => nodes[selector.slice(1)] }
+  const isolated = instruments(root, {
+    length: 1000,
+    surfaceSpans: [{ surface: 'ice', end: 1 }],
+    noteAt: (s) => s < 240 ? { direction: 'left', grade: 1, distance: 240 - s }
+      : { direction: 'finish', grade: 0, distance: 1000 - s },
+  })
+  isolated(car, idle(), 0)
+  assert.ok(nodes.turn.classes.has('tight'))
+  prefs.earlyCalls = false
+  isolated(car, idle(), 100)
+  assert.ok(!nodes.turn.classes.has('tight'))
+})
