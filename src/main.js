@@ -7,6 +7,7 @@ import '@fontsource/barlow/latin-800-italic.css'
 import '@fontsource/barlow/latin-900-italic.css'
 import './style.css'
 import { openSettings } from './settings.js'
+import { setupOffline, installButton } from './install.js'
 import {
   icon,
   esc,
@@ -45,8 +46,9 @@ const tabs = [
 ]
 function drawHeader() {
   header.innerHTML = `<button class="brand" data-go="home"><img src="/mark.svg" alt="">RELATE<span>RALLY</span></button>
-    <nav>${tabs.map(([id, label, ic]) => `<button data-go="${id}" class="${id === page ? 'active' : ''}">${icon(ic, 19)}${label}</button>`).join('')}</nav>
+    <nav>${tabs.map(([id, label, ic]) => `<button data-go="${id}" aria-label="${label}" class="${id === page ? 'active' : ''}">${icon(ic, 19)}${label}</button>`).join('')}</nav>
     <div class="tools">${button('volume', prefs.sound ? 'Mute audio' : 'Enable audio', prefs.sound ? 'Volume2' : 'VolumeX')}${button('settings', 'Settings', 'Settings')}</div>`
+  installButton(header.querySelector('.tools'), modal)
   header.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)))
   $('#volume').onclick = () => {
     prefs.sound = !prefs.sound
@@ -345,5 +347,6 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight') select(current + 1)
   if (e.key === 'Enter' && e.target === document.body) start()
 })
+setupOffline()
 go('home')
 setTimeout(() => preloadGraph().catch(() => {}), 700)

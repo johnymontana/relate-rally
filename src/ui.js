@@ -1,5 +1,6 @@
 import { preferences } from './controls.js'
 import {
+  Download,
   Volume2,
   VolumeX,
   Settings,
@@ -28,6 +29,7 @@ import {
   ArrowLeft,
 } from 'lucide'
 const icons = {
+  Download,
   Volume2,
   VolumeX,
   Settings,
