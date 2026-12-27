@@ -146,7 +146,7 @@ dialog.setup[open] {
   left: 50%;
   transform: translate(-50%, -50%);
   text-align: center;
-  font: 700 17px/1.5 var(--cond);
+  font: 700 15px/1.38 var(--cond);
   color: #fff;
   letter-spacing: 0.045em;
   pointer-events: none;
@@ -191,4 +191,8 @@ dialog.setup[open] {
   .setup-tabs {
     padding-right: 60px;
   }
+}
+.setup-choice button:disabled {
+  opacity: 0.65;
+  cursor: default;
 }

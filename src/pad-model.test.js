@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { padLayout, steer, touchInput } from './pad-model.js'
+import { displaced, padLayout, steer, touchInput } from './pad-model.js'
 
 function setup(settings = {}) {
   const boxes = padLayout(390, 844, settings)
@@ -165,4 +165,90 @@ test('shift and reverse are single pulses, handbrake is momentary, clearing disc
   assert.deepEqual(clear(), neutral)
   assert.equal(move(5, ...at('gas')), undefined)
   assert.equal(end(5), undefined)
+})
+
+test('precision steering keeps equal 20 px strokes and still reaches both locks', () => {
+  for (const [width, height] of [[320, 568], [390, 844], [568, 320], [667, 375], [844, 390]]) {
+    for (const leftHanded of [true, false]) {
+      const options = { precision: true, leftHanded }
+      const boxes = padLayout(width, height, options)
+      const input = touchInput(boxes, options, width)
+      const pad = boxes.pad
+      for (let x = pad.x; x < pad.x + pad.w; x += 2) {
+        input.start(1, 'pad', x, pad.y + 30)
+        if (x >= 25 && width - x >= 25) {
+          const left = input.move(1, x - 20, pad.y).side
+          const right = input.move(1, x + 20, pad.y).side
+          assert.ok(Math.abs(left + right) < 0.05 && right > 0)
+        }
+        assert.equal(input.move(1, 1, pad.y).side, -1)
+        assert.equal(input.move(1, width - 1, pad.y).side, 1)
+        assert.deepEqual(input.end(1), neutral)
+      }
+    }
+  }
+})
+
+test('precision split pedals taper to neutral, ignore seam jitter and release over the upper row', () => {
+  for (const leftHanded of [false, true]) {
+    const { start, at, move, end } = setup({ precision: true, pedals: 'split', leftHanded })
+    for (const key of ['gas', 'brake']) {
+      const [x, y] = at(key, 0.5, 0.05)
+      const opposite = key === 'gas' ? 'brake' : 'gas'
+      const [otherX] = at(opposite)
+      const middle = (x + otherX) / 2
+      const sign = Math.sign(x - middle)
+      assert.equal(start(1, key, 0.5, 0.05)[key], 1)
+      const taper = move(1, middle + sign * 6, y)
+      assert.ok(taper[key] > 0.35 && taper[key] < 0.65)
+      for (const jitter of [2, -2, 0.5, -0.5, 0]) {
+        const coast = move(1, middle + jitter, y)
+        assert.equal(coast.gas + coast.brake, 0)
+      }
+      const cross = move(1, otherX, y)
+      assert.equal(cross[key], 0)
+      assert.equal(cross[opposite], 1)
+      for (const upper of ['hand', 'reverse']) {
+        const state = move(1, ...at(upper))
+        assert.ok(!state.gas && !state.brake && !state.hand && !state.reverse)
+      }
+      assert.deepEqual(end(1), neutral)
+    }
+  }
+})
+
+test('manual flick shifts once on deliberate vertical movement with continuous steering and gas', () => {
+  for (const leftHanded of [true, false]) {
+    const { start, move, at, end } = setup({ flickShift: true, manual: true, leftHanded })
+    start(1, 'gas', 0.5, 0.05)
+    for (const shift of [1, -1]) {
+      start(2, 'pad')
+      const [x, y] = at('pad', 0.8)
+      const steer = move(2, x, y - shift * 20)
+      assert.equal(steer.shift, undefined)
+      const flick = move(2, x, y - shift * 55)
+      assert.equal(flick.shift, shift)
+      assert.equal(flick.gas, 1)
+      assert.equal(flick.side, steer.side)
+      assert.ok(flick.side > 0.5)
+      assert.equal(move(2, x, y + shift * 60).shift, undefined)
+      end(2)
+    }
+    assert.equal(start(3, 'shiftUp').shift, 1)
+  }
+  for (const options of [{ manual: true }, { flickShift: true }]) {
+    const { start, move, at } = setup(options)
+    start(1, 'pad')
+    assert.equal(move(1, ...at('pad', 0.5, -0.7)).shift, undefined)
+  }
+})
+
+test('relayout distinguishes a displaced held target from browser chrome jitter', () => {
+  const old = padLayout(844, 390, {})
+  const held = ['pad', 'brake']
+  assert.equal(displaced(old, padLayout(844, 386, {}), held), false)
+  assert.equal(displaced(old, padLayout(390, 844, {}), held), true)
+  assert.equal(displaced(old, old, held, 23), true)
+  assert.equal(displaced(old, null, held), true)
+  assert.equal(displaced(old, null, []), false)
 })

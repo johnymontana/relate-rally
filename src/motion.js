@@ -32,6 +32,7 @@ export function motionSteering(settings, send, fallback, host = window) {
     rotation,
     last,
     timeout,
+    cadence,
     filtered = 0
   function stop() {
     host.clearTimeout(timeout)
@@ -62,8 +63,14 @@ export function motionSteering(settings, send, fallback, host = window) {
     const gain = 1 - Math.exp(-Math.min(100, now - (last ?? now)) / 32)
     filtered += (angle - zero - filtered) * gain
     send(steer(filtered / 32, settings))
+    // Allow slow sensors several sample periods while promptly neutralising a
+    // fast stream that stopped mid-corner. The race pauses on fallback.
+    if (last != null && now > last) {
+      const interval = now - last
+      cadence = cadence == null ? interval : cadence + (interval - cadence) * 0.2
+    }
     last = now
-    watchdog(1250)
+    watchdog(Math.min(600, Math.max(180, (cadence ?? 100) * 5)))
   }
   host.addEventListener('deviceorientation', read)
   watchdog(2200)

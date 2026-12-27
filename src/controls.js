@@ -16,12 +16,22 @@ export const ranges = {
   lift: [0, 15, 1],
   inset: [0, 8, 1],
   motion: [0, 1, 0.1],
+  tyreVolume: [0, 1, 0.05],
+  voiceVolume: [0, 1, 0.05],
 }
 
 const defaults = {
   ...profiles.sport,
   mode: 'pad',
   pedals: 'split',
+  precision: false,
+  flickShift: false,
+  handlingV2: false,
+  earlyCalls: false,
+  voice: false,
+  tyreFeedback: false,
+  tyreVolume: 0.6,
+  voiceVolume: 0.9,
   leftHanded: false,
   size: 1,
   opacity: 0.85,
@@ -125,6 +135,7 @@ export class Driver {
     this.events = []
     this.sources = new Map()
     this.value = idle()
+    this.pedals = new Map()
     this.remainder = 0
   }
   send(source, input, time = performance.now()) {
@@ -138,21 +149,38 @@ export class Driver {
     const { sources, settings, events, value } = this
     value.shift = 0
     value.reverse = false
-    let handTap = false
+    let handTap = 0
     while (events.length && events[0].time <= until + 1e-6) {
       const { source, input } = events.shift()
       sources.set(source, input)
       if (input.shift) value.shift = input.shift
       if (input.reverse) value.reverse = true
-      if (input.hand) handTap = true
+      handTap = Math.max(handTap, +input.hand || 0)
     }
     let target = 0,
       digital = false
     value.gas = value.brake = 0
-    value.hand = +handTap
+    value.hand = handTap
     for (const [source, state] of sources) {
-      value.gas = Math.max(value.gas, state.gas || 0)
-      value.brake = Math.max(value.brake, state.brake || 0)
+      if (source === 'touch' && state.split) {
+        // A fast swipe can cross the whole neutral band between two ticks.
+        // Give only that finger one coast tick, then at most 50% on the
+        // next tick. Fresh taps and a second finger remain immediate.
+        for (const { id, pedal, pressure } of state.split) {
+          const previous = this.pedals.get(id)
+          const crossed = previous && previous.pedal !== pedal && previous.pressure > 0
+          const applied = crossed ? 0 : previous?.crossed ? Math.min(0.5, pressure) : pressure
+          value[pedal] = Math.max(value[pedal], applied)
+          this.pedals.set(id, { pedal, pressure: applied, crossed })
+        }
+        for (const id of this.pedals.keys()) {
+          if (!state.split.some((finger) => finger.id === id)) this.pedals.delete(id)
+        }
+      } else {
+        if (source === 'touch') this.pedals.clear()
+        value.gas = Math.max(value.gas, state.gas || 0)
+        value.brake = Math.max(value.brake, state.brake || 0)
+      }
       value.hand = Math.max(value.hand, +state.hand || 0)
       if (Math.abs(state.side) > Math.abs(target)) {
         target = state.side

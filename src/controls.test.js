@@ -1,3 +1,4 @@
+import { practice } from './controls-practice.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Driver, gamepad, keyboard, preferences, profiles, idle, tick } from './controls.js'
@@ -191,6 +192,7 @@ test('roll projection follows screen rotation and rejects unavailable sensors', 
 
 test('tilt zeroes on start, explicit calibration and rotation and releases steering on a stale stream', () => {
   let timeout,
+    watchdog,
     now = 0,
     lost = 0
   const host = Object.assign(new EventTarget(), {
@@ -199,7 +201,8 @@ test('tilt zeroes on start, explicit calibration and rotation and releases steer
     clearTimeout: () => {
       timeout = null
     },
-    setTimeout: (fn) => {
+    setTimeout: (fn, delay) => {
+      watchdog = delay
       timeout = fn
     },
   })
@@ -215,8 +218,10 @@ test('tilt zeroes on start, explicit calibration and rotation and releases steer
     host.dispatchEvent(Object.assign(new Event('deviceorientation'), { beta, gamma }))
     return values.at(-1)
   }
+  assert.equal(watchdog, 2200)
   assert.equal(read(0, 6), 0)
   assert.ok(read(0, 36) > 0.5)
+  assert.equal(watchdog, 250)
   sensor.center()
   assert.equal(read(0, 36), 0)
   host.screen.orientation.angle = 90
@@ -255,4 +260,81 @@ test('vibration is optional, debounced and interrupted by barrier contact or pau
     },
   ])
     hapticFeedback(device).update(car, 'asphalt', 1200, true)
+})
+
+test('phone trial options are opt-in and saved volumes are clamped', () => {
+  for (const key of ['precision', 'flickShift', 'handlingV2', 'earlyCalls', 'voice', 'tyreFeedback']) {
+    assert.equal(preferences()[key], false)
+    assert.equal(preferences({ [key]: true })[key], true)
+    assert.equal(preferences({ [key]: 'yes' })[key], false)
+  }
+  assert.equal(preferences({ tyreVolume: -1 }).tyreVolume, 0)
+  assert.equal(preferences({ voiceVolume: 3 }).voiceVolume, 1)
+})
+
+test('a fast precision pedal crossing passes through neutral without losing a second contact', () => {
+  for (const leftHanded of [false, true]) {
+    const settings = preferences({ precision: true, leftHanded })
+    const boxes = padLayout(844, 390, settings)
+    const input = touchInput(boxes, settings, 844)
+    const driver = new Driver(settings)
+    const point = ({ x, y, w, h }, fraction) => [x + w / 2, y + fraction * h]
+    let time = 0
+    function step(next) {
+      if (next) driver.send('touch', next, time)
+      time += tick * 1000
+      const { gas, brake } = driver.sample(time)
+      return [gas, brake]
+    }
+    assert.deepEqual(step(input.start(1, 'gas', ...point(boxes.gas, 0))), [1, 0])
+    assert.deepEqual(step(input.start(2, 'brake', ...point(boxes.brake, 0.5))), [1, 0.5])
+    assert.deepEqual(step(input.move(1, ...point(boxes.brake, 0))), [0, 0.5])
+    assert.deepEqual(step(input.end(2)), [0, 0.5])
+    assert.deepEqual(step(), [0, 1])
+    assert.deepEqual(step(input.move(1, ...point(boxes.gas, 0))), [0, 0])
+    assert.deepEqual(step(), [0.5, 0])
+    assert.deepEqual(step(), [1, 0])
+    assert.deepEqual(step(input.clear()), [0, 0])
+    driver.clear()
+    assert.deepEqual(driver.sample(time), idle())
+  }
+})
+
+test('short fractional handbrake events latch peak pressure and release on the next tick', () => {
+  const driver = new Driver(preferences())
+  driver.send('touch', { hand: 0.25 }, 0)
+  driver.send('touch', { hand: 0.15 }, 3)
+  driver.send('touch', idle(), 6)
+  assert.equal(driver.sample(8).hand, 0.25)
+  assert.equal(driver.sample(16).hand, 0)
+})
+
+test('practice uses actual ramp, shift duration and direction guards with the clock running', () => {
+  const { driver, car, advance } = practice(preferences({ mode: 'arrows', manual: true }))
+  let t = 0
+  function step(input) {
+    if (input) driver.send('touch', input, t)
+    t += 1000 * tick
+    advance(t, tick)
+  }
+  step({ side: 1, shift: 1 })
+  assert.equal(car.gear, 2)
+  assert.equal(driver.value.side, 4.6 * tick)
+  step({ side: 1, shift: 1 })
+  assert.equal(car.gear, 2)
+  for (let i = 2; i < 27; i++) step()
+  assert.equal(driver.value.side, 1)
+  step({ reverse: true, gas: 0.5 })
+  assert.equal(car.reverse, false)
+  for (let i = 0; i < 120; i++) step()
+  assert.ok(car.u > 1)
+  step({ reverse: true })
+  assert.equal(car.reverse, false)
+  step({ brake: 1 })
+  for (let i = 0; i < 120; i++) step()
+  assert.equal(car.u, 0)
+  step({ reverse: true })
+  assert.equal(car.reverse, true)
+  step({ shift: 1 })
+  assert.equal(car.gear, 1)
 })
