@@ -14,6 +14,7 @@ test('recorded Sport runs agree at every tick regardless of frame cadence', asyn
       for (const fps of [30, 60]) {
         const actual = replay(stage, inputs, fps, (row) => {
           const expected = reference[row[0] - 1]
+          assert.ok(row.every(Number.isFinite))
           if (!expected || row.some((value, i) => value !== expected[i])) assert.deepEqual(row, expected)
         })
         assert.deepEqual(actual, summary)
