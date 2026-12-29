@@ -123,8 +123,8 @@ export function imageSources(bounds, access = permitted, plan = resolveProviders
     .map((product) => ({
       usage: product,
       id: product.id,
-      layer: product.id === sentinel ? 's2cloudless-2017' : 'ORTHOIMAGERY.ORTHOPHOTOS',
-      capture: product.id === sentinel ? '2017' : null,
+      layer: product.id === sentinel ? 's2cloudless-2020' : 'ORTHOIMAGERY.ORTHOPHOTOS',
+      capture: product.id === sentinel ? '2020' : null,
       native: product.native,
       pitch: product.pitch,
       max: product.id === sentinel ? 1536 : 2048,

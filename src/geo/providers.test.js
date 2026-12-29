@@ -1,6 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveProviders, services, mapzen, sentinel, receipt, download, report } from './providers.js'
+import {
+  resolveProviders,
+  services,
+  mapzen,
+  sentinel,
+  receipt,
+  download,
+  report,
+  overpass,
+  overpassEndpoints,
+} from './providers.js'
 import { liveTerrain } from './build.js'
 import { terrarium } from './sources.js'
 
@@ -119,4 +129,58 @@ test('Terrarium joins four tiles and rejects a single masked or implausible heig
   await assert.rejects(load(), /Incomplete terrain tile/)
   await assert.rejects(load(AbortSignal.abort()), { name: 'AbortError' })
   assert.equal(product.requests, 12)
+})
+
+test('road lookups hedge across Overpass instances, skip partial answers and stop on cancellation', async (t) => {
+  const host = (url) => overpassEndpoints.findIndex((e) => url.startsWith(e + '?data='))
+  const complete = { osm3s: { timestamp_osm_base: '2026-12-29T00:00:00Z' }, elements: [] }
+  const answers = [
+    () => new Response('busy', { status: 429 }),
+    () => Response.json({ elements: [], remark: 'runtime error: Query timed out' }),
+    () => Response.json(complete),
+  ]
+  const seen = []
+  t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+    seen.push(host(url))
+    return answers[host(url)](signal)
+  })
+  let product = resolveProviders(forest).roads[0]
+  assert.deepEqual(await overpass('way(1);out;', undefined, product), complete)
+  assert.deepEqual(seen, [0, 1, 2])
+  assert.deepEqual(receipt({ roads: [product] }), [
+    { id: 'overpass', layer: 'roads', release: null, bytes: product.bytes, requests: 3 },
+  ])
+  assert.doesNotMatch(JSON.stringify(receipt({ roads: [product] })), /https|coffee|openstreetmap\.fr/)
+
+  // A silent first instance must not consume the whole road timeout.
+  const hung = []
+  answers[0] = (signal) =>
+    new Promise((_, reject) => {
+      hung.push(signal)
+      signal.addEventListener('abort', () => reject(signal.reason))
+    })
+  answers[1] = () => Response.json(complete)
+  seen.length = 0
+  product = resolveProviders(forest).roads[0]
+  assert.deepEqual(await overpass('way(1);out;', undefined, product, { hedge: 5 }), complete)
+  assert.deepEqual(seen, [0, 1])
+  assert.equal(hung[0].aborted, true)
+  assert.equal(product.failure, undefined)
+
+  answers[0] = answers[1] = answers[2] = () => new Response('', { status: 504 })
+  product = resolveProviders(forest).roads[0]
+  await assert.rejects(overpass('way(1);out;', undefined, product))
+  assert.equal(product.requests, 3)
+  assert.equal(product.failure, 'incomplete response')
+
+  seen.length = 0
+  const controller = new AbortController()
+  answers[0] = (signal) => {
+    controller.abort()
+    throw signal.reason
+  }
+  product = resolveProviders(forest).roads[0]
+  await assert.rejects(overpass('way(1);out;', controller.signal, product, { hedge: 5 }))
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.deepEqual(seen, [0])
 })

@@ -4,7 +4,9 @@ const globe = [-180, -85, 180, 85]
 const france = [-5.3, 41.2, 9.7, 51.3]
 const usa = [-125, 24, -66, 50]
 const MiB = 1024 * 1024
-export const sentinel = 'EOxCloudless · Sentinel-2 (2017)'
+// The 2017 mosaic is blank over much of the globe on this service. The 2020
+// mosaic is CC BY-NC-SA 4.0: non-commercial use, attribution and share-alike.
+export const sentinel = 'EOxCloudless · Sentinel-2 (2020)'
 export const mapzen = 'Mapzen Terrain Tiles'
 
 // Bounding boxes are request hints. No entry certifies actual coverage. A
@@ -90,6 +92,78 @@ export async function download(url, signal, product) {
   } finally {
     reader?.releaseLock()
   }
+}
+
+// Public Overpass instances that answer the same query from the planet-wide
+// OSM database with CORS. A single instance is often rate limited or down, so
+// hedge: start the next one when the previous fails or stays silent. The first
+// complete answer wins. A partial answer (remark) never counts as a result.
+export const overpassEndpoints = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.openstreetmap.fr/api/interpreter',
+]
+
+export function overpass(query, signal, product, { hedge = 2500, endpoints = overpassEndpoints } = {}) {
+  const stop = new AbortController()
+  const cancel = () => stop.abort()
+  signal?.addEventListener('abort', cancel, { once: true })
+  const data = '?data=' + encodeURIComponent(query)
+  return new Promise((resolve, reject) => {
+    let next = 0,
+      pending = 0,
+      done = false,
+      timer
+    const finish = (settle, value) => {
+      done = true
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', cancel)
+      stop.abort()
+      settle(value)
+    }
+    const start = () => {
+      clearTimeout(timer)
+      if (done || next >= endpoints.length) return
+      const url = endpoints[next++] + data
+      // Each instance draws on what is left of the shared layer budget.
+      const part = { requests: 0, bytes: 0, limit: product.limit - product.bytes }
+      product.requests++
+      pending++
+      if (next < endpoints.length) timer = setTimeout(start, hedge)
+      download(url, stop.signal, part)
+        .then((body) => body.text())
+        .then((text) => {
+          const json = JSON.parse(text)
+          if (json.remark || !Array.isArray(json.elements)) {
+            part.failure = 'incomplete response'
+            throw Error('Incomplete Overpass data')
+          }
+          return json
+        })
+        .then(
+          (json) => {
+            pending--
+            if (done) return
+            product.bytes += part.bytes
+            delete product.failure
+            finish(resolve, json)
+          },
+          (error) => {
+            pending--
+            if (done) return
+            product.bytes += part.bytes
+            product.failure = part.failure ?? 'unavailable'
+            if (signal?.aborted) return finish(reject, error)
+            if (next < endpoints.length) start()
+            else if (!pending) finish(reject, error)
+          },
+        )
+    }
+    if (signal?.aborted) {
+      product.failure ??= 'interrupted'
+      reject(signal.reason)
+    } else start()
+  })
 }
 
 export function receipt(plan) {

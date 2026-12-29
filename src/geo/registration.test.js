@@ -47,7 +47,7 @@ test('pixel centres, south axis, alpha, cloud-like returns, rights and imagery f
   assert.equal(imageSources(bounds, () => false).length, 0)
   assert.deepEqual(
     imageSources([-116, 37, -115.9, 37.1]).map((p) => p.layer),
-    ['s2cloudless-2017'],
+    ['s2cloudless-2020'],
   )
   const urls = []
   const result = await imagery(bounds, null, async (url, b, source) => {
@@ -57,9 +57,9 @@ test('pixel centres, south axis, alpha, cloud-like returns, rights and imagery f
     return { source, canvas: { width: Number(params.get('WIDTH')), height: Number(params.get('HEIGHT')) } }
   })
   assert.match(urls[0], /ORTHOIMAGERY/)
-  assert.match(urls[1], /s2cloudless-2017/)
+  assert.match(urls[1], /s2cloudless-2020/)
   assert.equal(result.profile.native, 10)
-  assert.equal(result.profile.capture, '2017')
+  assert.equal(result.profile.capture, '2020')
   assert.equal(await imagery(bounds, null, async () => null), null)
   await assert.rejects(imagery(bounds, AbortSignal.abort()), /abort/i)
 })

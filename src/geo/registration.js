@@ -126,7 +126,7 @@ export function imageProfile(source, bounds, canvas) {
     pitchY: ((n - s) * 111132) / canvas.height,
     frame: 'OGC:CRS84',
     pixel: 'center',
-    capture: source.includes('2017') ? '2017' : null,
+    capture: /Sentinel-2 \((\d{4})\)/.exec(source)?.[1] ?? null,
     resampling: 'WMS source resampling unknown · mipmapped linear display',
     mask: '16 × 16 blank and brightness screen · provider cloud mask unavailable',
   }

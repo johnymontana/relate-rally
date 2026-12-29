@@ -1,4 +1,4 @@
-import { download, resolveProviders, receipt, mapzen } from './providers.js'
+import { overpass, resolveProviders, receipt, mapzen } from './providers.js'
 import { loadLandscape } from './landscape.js'
 import { requestedGoals } from '../graph/goals.js'
 import { summit } from './summit-data.js'
@@ -60,14 +60,13 @@ async function attempt(signal, ms, fn) {
   }
 }
 
+// Long enough for the last hedged Overpass instance to finish a 12 s query.
+const roadWait = 20000
+
 async function queryRoads(bounds, signal, product = resolveProviders(bounds).roads[0]) {
   if (!product) throw Error('Road lookup disabled')
-  const query = overpassQuery(bounds)
-  const url = 'https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(query)
-  const response = await download(url, signal, product)
-  const json = JSON.parse(await response.text())
+  const json = await overpass(overpassQuery(bounds), signal, product)
   product.release = json.osm3s?.timestamp_osm_base ?? null
-  if (json.remark || !Array.isArray(json.elements)) throw new Error('Incomplete road data')
   return asWays(json).map((way) => ({ ...way, timestamp: json.osm3s?.timestamp_osm_base }))
 }
 
@@ -75,7 +74,7 @@ export async function pinsNetwork(ring, signal) {
   const [w, s, e, n] = validate(ring)
   const [west, south, east, north] = turiniBounds
   if (w >= west && e <= east && s >= south && n <= north) return localNetwork()
-  const ways = await attempt(signal, 16000, (s) => queryRoads(extent(ring, 180), s))
+  const ways = await attempt(signal, roadWait, (s) => queryRoads(extent(ring, 180), s))
   if (!ways) throw Error('Mapped roads unavailable. Try pins later or generate without pins.')
   return ways
 }
@@ -84,7 +83,8 @@ export async function pinsNetwork(ring, signal) {
 export async function liveTerrain(bounds, signal, plan = resolveProviders(bounds)) {
   for (const product of plan.terrain) {
     const broad = product.id === mapzen
-    const grid = await attempt(signal, broad ? 6500 : 10000, (s) =>
+    // A national 1 m grid of a 4 km town is several MiB and can take over 10 s.
+    const grid = await attempt(signal, broad ? 6500 : 20000, (s) =>
       (broad ? terrarium : highResolution)(bounds, s, product),
     )
     signal?.throwIfAborted()
@@ -122,7 +122,7 @@ export async function build(ring, { onProgress = () => {}, signal, preferences, 
     ways =
       pinWays ??
       (plan.roads.length
-        ? await attempt(signal, 16000, (s) => queryRoads(extent(ring, 180), s, plan.roads[0]))
+        ? await attempt(signal, roadWait, (s) => queryRoads(extent(ring, 180), s, plan.roads[0]))
         : null)
     signal?.throwIfAborted()
     if (!ways) {

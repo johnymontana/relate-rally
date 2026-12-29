@@ -1,4 +1,4 @@
-import { download, resolveProviders } from './providers.js'
+import { overpass, resolveProviders } from './providers.js'
 
 // This optional response is never mixed with the routable way list.
 // Reject partial results and oversize layers atomically.
@@ -55,10 +55,5 @@ export async function loadLandscape(area, keys, signal, product = resolveProvide
     '[out:json][timeout:5][maxsize:4194304];(' +
     filters.map((f) => 'way' + f + '(' + box + ');').join('') +
     ');out geom 501;'
-  const response = await download(
-    'https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(query),
-    signal,
-    product,
-  )
-  return landscapeZones(JSON.parse(await response.text()))
+  return landscapeZones(await overpass(query, signal, product, { hedge: 1500 }))
 }
