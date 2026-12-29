@@ -4,7 +4,9 @@ const globe = [-180, -85, 180, 85]
 const france = [-5.3, 41.2, 9.7, 51.3]
 const usa = [-125, 24, -66, 50]
 const MiB = 1024 * 1024
-export const sentinel = 'EOxCloudless · Sentinel-2 (2017)'
+// The 2017 mosaic is blank over much of the globe on this service. The 2020
+// mosaic is CC BY-NC-SA 4.0: non-commercial use, attribution and share-alike.
+export const sentinel = 'EOxCloudless · Sentinel-2 (2020)'
 export const mapzen = 'Mapzen Terrain Tiles'
 
 // Bounding boxes are request hints. No entry certifies actual coverage. A

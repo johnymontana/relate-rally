@@ -69,6 +69,15 @@ export const registry = {
     'Mapzen on AWS · regional credits in Map credits',
     live,
   ),
+  'EOxCloudless · Sentinel-2 (2020)': source(
+    'EOX',
+    'EOxCloudless',
+    '2020',
+    'EOX · modified Copernicus Sentinel 2020 · CC BY-NC-SA 4.0 · non-commercial use only',
+    live,
+    { reviewed: '2026-12-29' },
+  ),
+  // Retained for courses saved before the 2020 mosaic replaced it.
   'EOxCloudless · Sentinel-2 (2017)': source(
     'EOX',
     'EOxCloudless',
