@@ -45,10 +45,10 @@ Live bytes count response body chunks accepted by the browser before image and e
 
 | Layer | Provider and maximum response | Next choice |
 | --- | --- | --- |
-| Roads | OSM Overpass 16 MiB | Labelled practice or error for pinned routes |
+| Roads | OSM Overpass 16 MiB across up to three public instances ([proposed ADR 0059](adr/ADR/0059.md)) | Labelled practice or error for pinned routes |
 | Terrain | IGN LiDAR HD or USGS 3DEP 12 MiB, up to 1,536 px per side | Mapzen 4 MiB total, then simulated |
 | Image | IGN BD ORTHO 8 MiB, up to 2,048 px per side | EOX 2017 4 MiB, then standard scenery |
-| Requested landscape goals | OSM Overpass 4 MiB | Unknown coverage |
+| Requested landscape goals | OSM Overpass 4 MiB across the same instances | Unknown coverage |
 
 Disable a product or a layer for a live build with e.g. `buildStage(ring, { providers: { disabled: ['USGS 3DEP', 'imagery'] } })`. Set its service entry's `enabled` to false to hold it in a release. An explicit ISO expiry at or before the build time or an invalid expiry excludes it. Null means no fixed expiry is recorded. Review again when a service, release or terms change. A layer switch cannot authorize an unreviewed source. The local pack has separate [withdrawal and rollback rules](regional-packs.md). Summit detail and roadside imagery are optional.
 

@@ -6,7 +6,7 @@
 
 - Submitted non-local names go to Nominatim with q, format and limit. Typing searches only local names. The browser caches results in memory and rate limits submissions.
 - Visible street tiles use OpenStreetMap tile coordinates. Tiles stay outside the downloadable pack. No bulk download or offline prefetch runs.
-- The local planner reads Turini files. For a live selection, Overpass receives a rectangle expanded by 180 m. Height and image requests use a rectangle expanded by 350 m. Providers receive bounds or tile coordinates plus the layer and format options. Providers also see normal connection metadata.
+- The local planner reads Turini files. For a live selection, Overpass receives a rectangle expanded by 180 m. Under [proposed ADR 0059](adr/ADR/0059.md) the same request can go to the three public instances listed in [providers.js](../src/geo/providers.js) when the first is slow or fails. Height and image requests use a rectangle expanded by 350 m. Providers receive bounds or tile coordinates plus the layer and format options. Providers also see normal connection metadata.
 - Personal bests, settings, coaching, player names and recorded drives are outside the request and pack schemas. The course ledger records product and method without saving request URLs.
 
 ## Product and delivery decisions
