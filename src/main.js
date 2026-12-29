@@ -8,6 +8,7 @@ import '@fontsource/barlow/latin-900-italic.css'
 import './style.css'
 import { openSettings } from './settings.js'
 import { setupOffline, installButton } from './install.js'
+import { setupAnalytics } from './analytics.js'
 import {
   icon,
   esc,
@@ -348,5 +349,6 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target === document.body) start()
 })
 setupOffline()
+setupAnalytics()
 go('home')
 setTimeout(() => preloadGraph().catch(() => {}), 700)
