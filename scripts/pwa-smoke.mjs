@@ -47,7 +47,7 @@ export async function pwaChecks(browser, url) {
     await ready(page)
     assert.equal(await page.evaluate(() => navigator.onLine), false)
     assert.equal(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL), new URL('sw.js', url).href)
-    assert.equal(await page.textContent('h1'), 'Malmö Harbour')
+    assert.equal(await page.textContent('h1'), 'Malmö Harbor')
     const keys = await page.evaluate(async () => {
       const urls = []
       for (const name of await caches.keys()) {

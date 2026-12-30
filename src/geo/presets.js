@@ -37,7 +37,7 @@ const winter = [
 ].map((end, i) => ({ surface: i % 2 ? 'ice' : 'snow', end: end / 10000 }))
 
 export const presets = [
-  { ...lineStage('malmo', 'Malmö Harbour', 'Skeppsbron', malmo.route), location: 'Skåne, Sweden' },
+  { ...lineStage('malmo', 'Malmö Harbor', 'Skeppsbron', malmo.route), location: 'Skåne, Sweden' },
   {
     id: 'pikes',
     name: 'Pikes Peak',

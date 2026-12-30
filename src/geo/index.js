@@ -88,7 +88,7 @@ export async function defaultStage(id = presets[0].id) {
   if (id === 'malmo') {
     const terrain = {
       bounds: [12.972, 55.601, 13.008, 55.623], width: 2, height: 2,
-      data: new Float32Array(4), source: 'Flat harbour datum (estimated)',
+      data: new Float32Array(4), source: 'Flat harbor datum (estimated)',
     }
     return { ...preset, terrain, route: drape(preset.route, terrain), roadSource: '© OpenStreetMap contributors' }
   }

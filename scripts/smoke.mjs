@@ -53,7 +53,7 @@ try {
     return r.request().url().startsWith(url) ? r.continue() : r.abort()
   })
   await page.goto(url)
-  assert.equal(await page.locator('h1').textContent(), 'Malmö Harbour')
+  assert.equal(await page.locator('h1').textContent(), 'Malmö Harbor')
   assert.equal(await page.locator('#install, link[rel=manifest]').count(), 2 * perPage)
   await page.click('#detail')
   await page.waitForSelector(".diagram image")
