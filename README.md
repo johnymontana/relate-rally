@@ -17,7 +17,7 @@ Race all six built-in stages and generate courses using the bundled Turini roads
 
 ## Run
 
-Use a current WebGL 2 browser with hardware acceleration, WebAssembly, DecompressionStream and IndexedDB. The standalone build includes Malmö Harbour, Pikes Peak, four Turini stages and about 114 km of roads for custom routes. Open `Relate-Rally.html` in a browser that permits local pages to run JavaScript. If your browser restricts local files or storage, use a static server. For phones and tablets, serving the game at an HTTPS origin gives consistent access to browser storage and online maps.
+Use a current WebGL 2 browser with hardware acceleration, WebAssembly, DecompressionStream and IndexedDB. The standalone build includes Malmö Harbor, Pikes Peak, four Turini stages and about 114 km of roads for custom routes. Open `Relate-Rally.html` in a browser that permits local pages to run JavaScript. If your browser restricts local files or storage, use a static server. For phones and tablets, serving the game at an HTTPS origin gives consistent access to browser storage and online maps.
 
 For development use Node.js 22.12 or newer with npm.
 
@@ -44,7 +44,7 @@ In the Vercel project, track `vercel-production` under **Settings → Environmen
 
 ## Play
 
-**Quick Race** starts on [Malmö Harbour](docs/malmo.md) in Sweden. Leave Malmö Centralstation, turn onto Neptunigatan, pass the Neo4j office in Story Hotel and cross Klaffbron on the way to Turning Torso. Pick another stage using the cards or arrow keys. Open the map button beside Start Race to see the route, elevation change, personal best and source credits. Green marks the start and red marks the finish.
+**Quick Race** starts on [Malmö Harbor](docs/malmo.md) in Sweden. Leave Malmö Centralstation, turn onto Neptunigatan, pass the Neo4j office in Story Hotel and cross Klaffbron on the way to Turning Torso. Pick another stage using the cards or arrow keys. Open the map button beside Start Race to see the route, elevation change, personal best and source credits. Green marks the start and red marks the finish.
 
 **Pikes Peak** is the second stage. Choose **#46 R1 Arctic** in the Garage or open the Pikes Peak map and select **Equip #46**. The studded tyres give better grip on snow and ice, with gentler acceleration in low gears and a 45/55 front/rear drive split. Any car can enter. Blue sections on the map mark ice. Brake on packed snow before the surface changes, then ease onto the throttle as you straighten the car.
 
@@ -143,7 +143,7 @@ Coaching is off by default. [Relate analyses the run](src/graph/README.md#option
 
 ## Data and simulation limits
 
-- Malmö Harbour uses [OpenStreetMap](public/malmo/credits.html) streets and waterfront geometry. The 2.29 km route is a fictional closed event including a transit-only bridge. Race width, flat elevation, architecture and event signs are estimates. [Proposed ADR 0053](docs/adr/ADR/0053.md) describes the offline stage and Blender landmarks.
+- Malmö Harbor uses [OpenStreetMap](public/malmo/credits.html) streets and waterfront geometry. The 2.29 km route is a fictional closed event including a transit-only bridge. Race width, flat elevation, architecture and event signs are estimates. [Proposed ADR 0053](docs/adr/ADR/0053.md) describes the offline stage and Blender landmarks.
 - [Pikes Peak](docs/pikes-data.md) follows the uphill highway through Glen Cove to the summit using [OpenStreetMap and USGS 3DEP](public/pikes/credits.html). The game measures 19.75 km and a net climb of 1,436 m. The advertised hill climb is 19.99 km. The mapped timing positions, roadside architecture and winter conditions are estimates or artistic choices. [Proposed ADR 0054](docs/adr/ADR/0054.md) keeps these snow and ice patches fixed across runs and separate from mapped road materials.
 - Four stages use OpenStreetMap centerlines near Col de Turini. The pack includes IGN BD ORTHO imagery and IGN LiDAR HD elevation sampled on an approximately 1 m grid along the roads, with a 10 m background grid. Mesh detail varies with distance. The 3D road is smoothed and graded. Its length may differ slightly from the source polyline.
 - The builder accepts areas up to 15 km per side and looks for a connected stage 300 m to 8 km long. The browser searches a bounded sample of endpoint pairs on large graphs, so an exact match is not guaranteed. Very dense selections may need a smaller box. The race renders the chosen corridor. Surface and elevation estimates depend on the available data. Where surface tags are missing, the builder estimates them from road class and track grade and reports the estimated share.

@@ -1,6 +1,6 @@
-# Malmö Harbour
+# Malmö Harbor
 
-The default Quick Race follows Skeppsbron beside Malmö Centralstation, Neptunigatan past Malmö Live, Nordenskiöldsgatan past Orkanen and STUDIO, Tyfongatan, Klaffbron, Stora Varvsgatan, Einar Hansens esplanad and Lilla Varvsgatan. Turning Torso stands to the right near the finish. Open Stage information for the harbour map. Gold footprints have custom models.
+The default Quick Race follows Skeppsbron beside Malmö Centralstation, Neptunigatan past Malmö Live, Nordenskiöldsgatan past Orkanen and STUDIO, Tyfongatan, Klaffbron, Stora Varvsgatan, Einar Hansens esplanad and Lilla Varvsgatan. Turning Torso stands to the right near the finish. Open Stage information for the harbor map. Gold footprints have custom models.
 
 ## What the data supports
 
